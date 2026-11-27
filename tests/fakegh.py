@@ -35,6 +35,7 @@ stampa per riga `status<TAB>conclusion<TAB>app.id`. Poi `commits/<sha>/statuses`
 `pull_request`, che il filtro scarta), un valore per riga; il `--jq` non si valuta: i dati hanno
 già la forma che il filtro produce. Le liste paginano come GitHub: senza `--paginate` il finto
 dà solo la prima pagina (`per_page` della query, 30 se manca), con `--paginate` tutte.
+`rate_limit` risponde con l'intestazione `X-OAuth-Scopes` dal dato `scopes` (`board token check`).
 `api_flaky` simula i 5xx transitori di GitHub (prova P4): `{"<percorso senza ?query>": ["<stderr>",
 ...]}`; ogni `gh api` su quel percorso consuma il primo messaggio (riscrive il file dei dati), lo
 scrive su stderr ed esce con 1 senza stdout; finita la lista risponde normalmente. La chiave
@@ -152,6 +153,21 @@ def _api_status(entry, include):
     if status >= 400:
         sys.stderr.write(f"gh: {entry.get('message', '')} (HTTP {status})\n")
         return 1
+    return 0
+
+
+def _rate_limit(data, argv):
+    """`gh api [--hostname h] --include rate_limit` (C4a, `board token check`): 200 con
+    l'intestazione `X-OAuth-Scopes` dal dato `scopes` (una stringa come la scrive GitHub,
+    `"project, repo"`); senza il dato l'intestazione manca, come per un token a grana fine."""
+    body = json.dumps({"resources": {}, "rate": {"limit": 5000, "remaining": 4999}},
+                      separators=(",", ":"))
+    if "--include" in argv:
+        scopes = f"X-Oauth-Scopes: {data['scopes']}\r\n" if "scopes" in data else ""
+        sys.stdout.write("HTTP/2.0 200 OK\nContent-Type: application/json; charset=utf-8\r\n"
+                         + scopes + "\r\n" + body)
+    else:
+        print(body)
     return 0
 
 
@@ -404,6 +420,8 @@ def main(argv):
         entry = next((e for a in argv[1:] if (e := (data.get("api_status") or {}).get(a))), None)
         if entry is not None:
             return _api_status(entry, "--include" in argv)
+        if argv[-1] == "rate_limit":
+            return _rate_limit(data, argv)
         if _flag(argv, "--method") in ("POST", "PATCH", "PUT"):
             done = _api_write(data, path, argv)
             if done is not None:

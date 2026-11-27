@@ -15,6 +15,8 @@ FAKE_BIN = textwrap.dedent('''\
     #!/usr/bin/env python3
     import os, sys, time
     sys.stdin.read()
+    if os.environ.get("FAKE_SIGNAL"):
+        open(os.environ["FAKE_SIGNAL"], "w").close()
     m = os.environ.get("FAKE_MODE", "0")
     if m == "sleep":
         time.sleep(30)
@@ -306,6 +308,70 @@ class WrapperTest(unittest.TestCase):
         run.write_text(run.read_text().replace('UNNAMED_TOOLS=""', 'UNNAMED_TOOLS="WebFetch"'))
         self.assertEqual(self.post("WebFetch").stdout.strip(), "OUT")
         self.assertEqual(self.post("Read").stdout.strip(), "")
+
+    # Uscita rapida di PreToolUse per Read e Grep (C4a, decisione 10 (c), D5, D7). La cartella
+    # personale è temporanea: i percorsi del token sono solo testo nell'input.
+    def pre_read(self, tool, tool_input, *, mode="2", cwd=None):
+        home = self.tmp / "casa"
+        signal = self.tmp / "segnale"
+        signal.unlink(missing_ok=True)
+        payload = {"hook_event_name": "PreToolUse", "session_id": "s1",
+                   "cwd": str(cwd or self.repo), "tool_name": tool, "tool_input": tool_input}
+        env = self.ts.env()
+        env.update(FAKE_MODE=mode, FAKE_SIGNAL=str(signal), HOME=str(home))
+        r = subprocess.run([str(self.plugin / "hooks" / "run"), "PreToolUse"],
+                           input=json.dumps(payload), capture_output=True, text=True, env=env,
+                           cwd=str(cwd or self.repo), timeout=30)
+        return r, signal.exists()
+
+    def test_pretool_read_exits_before_python(self):
+        for tool, ti in (("Read", {"file_path": str(self.repo / "a.txt")}),
+                         ("Read", {"file_path": "a.txt"}),
+                         ("Grep", {"pattern": "x", "path": str(self.repo)}),
+                         ("Grep", {"pattern": "x"}),
+                         ("Grep", {"pattern": '"path": "/x/.config/tollgate"'})):
+            with self.subTest(tool=tool, ti=ti):
+                r, ran = self.pre_read(tool, ti)
+                self.assertEqual((r.returncode, r.stdout, r.stderr, ran), (0, "", "", False))
+
+    def test_pretool_read_naming_token_runs_python(self):
+        home = self.tmp / "casa"
+        for path in (f"{home}/.config/tollgate/board-token",
+                     f"{home}/.config/./tollgate/board-token",
+                     f"{home}/.config//tollgate/board-token", "../tollgate/board-token"):
+            with self.subTest(path=path):
+                r, ran = self.pre_read("Read", {"file_path": path})
+                self.assertEqual((r.returncode, ran), (2, True))
+        for path in (f"{home}/.config/tollgate", f"{home}/.config//tollgate/"):
+            with self.subTest(grep=path):
+                r, ran = self.pre_read("Grep", {"pattern": "x", "path": path})
+                self.assertEqual((r.returncode, ran), (2, True))
+        # prosegue nei passi normali: con OFF attivo nessun controllo
+        (self.ts.dir / "OFF").touch()
+        r, ran = self.pre_read("Read", {"file_path": f"{home}/.config/tollgate/board-token"})
+        self.assertEqual((r.returncode, ran), (0, False))
+
+    def test_pretool_read_relative_to_cwd(self):
+        """Un percorso relativo si unisce alla cartella corrente prima del confronto."""
+        cfg = self.repo / ".config"
+        cfg.mkdir()
+        r, ran = self.pre_read("Grep", {"pattern": "x", "path": "tollgate"}, cwd=cfg)
+        self.assertEqual((r.returncode, ran), (2, True))
+        r, ran = self.pre_read("Grep", {"pattern": "x"}, cwd=cfg)
+        self.assertEqual((r.returncode, ran), (0, False))
+
+    def test_pretool_grep_parent_exits_before_python(self):
+        """Limiti dichiarati: un Grep da una cartella che contiene quella del token, un `..` che
+        passa da un'altra cartella, un collegamento alla cartella del token (D5)."""
+        home = self.tmp / "casa"
+        tokdir = home / ".config" / "tollgate"
+        tokdir.mkdir(parents=True)
+        link = self.tmp / "collegamento"
+        link.symlink_to(tokdir)
+        for path in (str(home), "/", f"{home}/.config/git/../tollgate", str(link)):
+            with self.subTest(path=path):
+                r, ran = self.pre_read("Grep", {"pattern": "x", "path": path})
+                self.assertEqual((r.returncode, r.stdout, ran), (0, "", False))
 
     def _path_without_python(self):
         d = self.tmp / "nopy"

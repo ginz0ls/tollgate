@@ -10,7 +10,10 @@ from typing import Mapping
 
 STATE_ENV = "TOLLGATE_STATE"
 SENTINEL = ".tollgate-test"
-TEST_ENVS = ("TOLLGATE_STATE", "TOLLGATE_GH", "TOLLGATE_TEST_CONFIG", "TOLLGATE_GH_RETRY_DELAYS")
+# `TOLLGATE_BOARD_TOKEN_FILE`: il file del token delle bacheche dei test; `TOLLGATE_BOARD_KICK`:
+# `1` permette di avviare lo svuotamento della coda in modo di test (C4a, decisione 32).
+TEST_ENVS = ("TOLLGATE_STATE", "TOLLGATE_GH", "TOLLGATE_TEST_CONFIG", "TOLLGATE_GH_RETRY_DELAYS",
+             "TOLLGATE_BOARD_TOKEN_FILE", "TOLLGATE_BOARD_KICK")
 
 
 def program_command(bin_path) -> str:

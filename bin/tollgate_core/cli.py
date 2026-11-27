@@ -95,6 +95,14 @@ def build_parser() -> argparse.ArgumentParser:
                                        "superati o in ritiro")
     mc.add_argument("--refresh", action="store_true",
                     help="ignora la cache di un giorno e rilegge gli elenchi")
+    bdp = sub.add_parser("board", help="ponte con le bacheche di GitHub")
+    bdsub = bdp.add_subparsers(dest="board_cmd", required=True)
+    btp = bdsub.add_parser("token", help="il token delle bacheche, in un file protetto")
+    btsub = btp.add_subparsers(dest="board_token_cmd", required=True)
+    btsub.add_parser("set", help="salva il token (solo da terminale, non compare)")
+    btsub.add_parser("status", help="dice se il token c'è ed è sicuro, senza leggerlo")
+    btsub.add_parser("check", help="chiede a GitHub gli scope del token (rete)")
+    btsub.add_parser("remove", help="cancella il token (solo da terminale, con conferma)")
     sa = sub.add_parser("start", help="avvia o riprende il lavoro su un'issue (6.1)")
     sa.add_argument("issue", type=_issue_number, metavar="N")
     sa.add_argument("--level", choices=("L1", "L2"), help="livello scelto dall'utente")
@@ -274,6 +282,21 @@ def _restore(state) -> int:
     return 0
 
 
+def _board(state, args) -> int:
+    """`board token …` (C4a, decisione 4): prima dell'apertura del DB, che non si crea."""
+    import getpass
+    from . import board_cli
+    sub = args.board_token_cmd
+    if sub == "set":
+        return board_cli.token_set(state, stdin=sys.stdin, ask=getpass.getpass, out=sys.stdout,
+                                   err=sys.stderr)
+    if sub == "status":
+        return board_cli.token_status(state, out=sys.stdout)
+    if sub == "check":
+        return board_cli.token_check(state, out=sys.stdout, err=sys.stderr)
+    return board_cli.token_remove(state, stdin=sys.stdin, ask=input, out=sys.stdout)
+
+
 def _stats(conn, args) -> int:
     work = None
     if args.work is not None:
@@ -354,6 +377,8 @@ def main(argv: list[str]) -> int:
             return _restore(state)
         if args.cmd == "models":
             return _models_check(state, args.refresh)
+        if args.cmd == "board":
+            return _board(state, args)
         if args.cmd == "verify":
             code, lines = verify.run_verify(state, Path.cwd(), related=args.related)
             print("\n".join(lines))

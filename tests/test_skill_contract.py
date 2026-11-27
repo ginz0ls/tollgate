@@ -142,6 +142,17 @@ class SkillContractTest(unittest.TestCase):
         self.assertLess(text.index("può portare dati fuori"), text.index('"WebFetch"'))
         self.assertRegex(text, r"(?i)scelta dell'utente")
 
+    def test_setup_board_token_calls_exist(self):
+        """C4a, decisione 5: `board token status` e `board token set` della skill di setup sono
+        comandi del parser (il controllo generico guarda due livelli: qui anche il terzo)."""
+        text = skill_text("setup")
+        self.assertEqual(call_problems(text), [])
+        board = _subparsers(_subparsers(cli.build_parser())["board"])["token"]
+        for name in re.findall(r"<programma> board token ([a-z]+)", text):
+            with self.subTest(name=name):
+                self.assertIn(name, _subparsers(board))
+        self.assertEqual(set(_subparsers(board)), {"set", "status", "check", "remove"})
+
     def test_caps_section_says_resolve_always_suspends(self):
         text = squash(section(skill_text("spec-audit"), "## I tetti"))
         self.assertIn("In entrambi i casi il `resolve` sospende; per l'audit a lenti la "

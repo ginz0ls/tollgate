@@ -210,6 +210,19 @@ class CliCallsTest(unittest.TestCase):
                 self.assertEqual(self.lab.bash(cmd).exit, 0)
         self.assertFalse(self.signal.exists())    # `audit` non legge la sessione: nessun segnale
 
+    def test_board_coordinator_only(self):
+        """C4a, decisione 4: `board` è del coordinatore (e `set`/`remove` vogliono un terminale)."""
+        for cmd in (f"'{PROGRAM}' board token status", f"python3 '{PROGRAM}' board token check",
+                    f"'{PROGRAM}' board token set", f"'{PROGRAM}' board token remove"):
+            with self.subTest(cmd=cmd):
+                r = self.lab.bash(cmd, agent_id="ag-1")
+                self.assertEqual(r.exit, 2)
+                self.assertIn("tollgate board è un comando del coordinatore", r.stderr)
+                self.assertEqual(self.lab.bash(cmd).exit, 0)
+        r = self.lab.bash(f"python3 '{PROGRAM}' board token status \"unchiuso", agent_id="ag-1")
+        self.assertEqual(r.exit, 2)
+        self.assertFalse(self.signal.exists())    # `board` non legge la sessione: nessun segnale
+
     def test_parse_failure_message_explains(self):
         r = self.lab.bash(f"python3 '{PROGRAM}' task done 1 \"unchiuso", agent_id="ag-1")
         self.assertEqual(r.exit, 2)

@@ -72,6 +72,25 @@ if [ "$EVENT" = "PostToolUse" ]; then
   esac
 fi
 
+# PreToolUse di Read e Grep (C4a, decisione 10 (c)): Python parte solo se il percorso chiesto (per
+# un Grep senza path, la cartella corrente), unito alla cartella corrente se relativo e con `/./` e
+# `//` compressi, contiene come testo `.config/tollgate` o `board-token`. Tutto il resto esce qui,
+# prima di OFF e della ricerca del repo; un percorso che nomina il token segue i passi normali.
+if [ "$EVENT" = "PreToolUse" ]; then
+  TOOL="$(json_str tool_name)"
+  case "$TOOL" in
+    Read|Grep)
+      if [ "$TOOL" = Read ]; then P="$(json_str file_path)"; else P="$(json_str path)"; fi
+      C="$(json_str cwd)"
+      [ -n "$P" ] || P="$C"
+      case "$P" in /*) ;; *) P="$C/$P" ;; esac
+      while [[ "$P" == *'/./'* || "$P" == *'//'* ]]; do
+        P="${P//\/.\//\/}"; P="${P//\/\//\/}"
+      done
+      case "$P" in *.config/tollgate*|*board-token*) ;; *) exit 0 ;; esac ;;
+  esac
+fi
+
 # Messaggio per l'utente e per il modello dei rami off/on (D2 del Task 1: stderr con uscita 0
 # viene scartato da Claude Code). Un solo oggetto JSON su stdout, escape di virgolette e backslash.
 expansion_json() {

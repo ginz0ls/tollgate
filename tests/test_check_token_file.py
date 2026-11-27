@@ -1,0 +1,215 @@
+"""Il modello non legge il file del token chiamandolo per nome (C4a, decisione 10).
+
+Ogni test usa una cartella personale temporanea (`HOME` e `Path.home`): la cartella del token qui
+è `<home temporanea>/.config/tollgate`, mai quella vera. I comandi Bash sono solo testo dato al
+controllo: nessuno viene eseguito."""
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tests.hookkit import SESSION, Lab, sample
+from tollgate_checks import token_file
+from tollgate_core import sessions
+from tollgate_hooks import adapter
+
+FAKE = "PROVA-123"
+
+
+class TokenHomeCase(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="tollgate-home-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+        home = mock.patch.object(Path, "home", lambda: self.home)
+        home.start()
+        self.addCleanup(home.stop)
+        self.config = self.home / ".config"
+        self.tokdir = self.config / "tollgate"
+        self.tokdir.mkdir(parents=True, mode=0o700)
+        self.token = self.tokdir / "board-token"
+        self.token.write_text(FAKE)
+        os.chmod(self.token, 0o600)
+        (self.config / "git").mkdir()
+        (self.config / "git" / "config").write_text("[core]\n")
+        self.ctx = SimpleNamespace(plugin_bin=Path("/plugin/bin/tollgate"))
+
+    def event(self, tool, tool_input, cwd):
+        hook = "PreToolUse"
+        raw = sample(f"{hook}-{tool}", tool_name=tool, tool_input=tool_input, cwd=str(cwd))
+        return adapter.to_event(hook, raw)
+
+    def decide(self, tool, tool_input, cwd):
+        return token_file.decide(self.event(tool, tool_input, cwd), self.ctx)
+
+    def assert_denied(self, decisions, what):
+        self.assertEqual([(d.kind, d.rule) for d in decisions], [("deny", "token_file")], what)
+
+    def assert_allowed(self, decisions, what):
+        self.assertEqual(decisions, [], what)
+
+
+class CheckAloneTest(TokenHomeCase):
+    def test_registered_for_read_and_bash(self):
+        self.assertEqual(token_file.CHECK, {"api": 1, "events": ["pre_read", "pre_bash"],
+                                            "component": None, "order": 5})
+        self.assertEqual(token_file.TOKEN_MENTION,
+                         r"(?:^|/)\.config/tollgate(?:/|$)|(?:^|/)board-token$")
+
+    def test_read_of_token_denied(self):
+        cwd = self.home / "progetto"
+        cwd.mkdir()
+        for p in (self.token, self.tokdir / "altro", self.tokdir, "~/.config/tollgate/board-token",
+                  self.config / "." / "tollgate" / "board-token",
+                  "../.config/tollgate/board-token"):
+            with self.subTest(path=str(p)):
+                self.assert_denied(self.decide("Read", {"file_path": str(p)}, cwd), str(p))
+
+    def test_grep_in_token_dir_denied(self):
+        self.assert_denied(self.decide("Grep", {"pattern": "x", "path": str(self.tokdir)},
+                                       self.home), "cartella assoluta")
+        self.assert_denied(self.decide("Grep", {"pattern": "x", "path": "tollgate"},
+                                       self.config), "relativo da ~/.config")
+        self.assert_denied(self.decide("Grep", {"pattern": "x"}, self.tokdir), "senza path")
+
+    def test_read_via_symlink_denied(self):
+        link = self.home / "collegamento"
+        link.symlink_to(self.tokdir)
+        self.assert_denied(self.decide("Read", {"file_path": str(link / "board-token")},
+                                       self.home), "Read dal collegamento")
+        self.assert_denied(self.decide("Grep", {"pattern": "x", "path": str(link)}, self.home),
+                           "Grep sul collegamento (Python lo nega; il wrapper no: D5)")
+
+    def test_read_other_files_allowed(self):
+        for p in (self.config / "git" / "config", self.home / "board-token.md",
+                  self.home / "onboard-token" / "x", self.config):
+            with self.subTest(path=str(p)):
+                self.assert_allowed(self.decide("Read", {"file_path": str(p)}, self.home), str(p))
+
+    def test_bash_naming_token_denied(self):
+        for cmd in ("cat ~/.config/tollgate/board-token",
+                    'cat "$HOME/.config/tollgate/board-token"',
+                    "cat ${HOME}/.config/tollgate/board-token",
+                    "cd ~/.config && cat tollgate/board-token",
+                    "cat board-token", "cat < ~/.config/tollgate/board-token",
+                    "cat ~/.config/./tollgate/board-token",
+                    "cat ~/.config//tollgate/board-token",
+                    'cat ~/.config/tollgate/board-token "',
+                    "ls ~/.config/tollgate", "x=$(cat board-token)",
+                    "cat ~/.config/tollgate/board-token.abc123"):
+            with self.subTest(cmd=cmd):
+                self.assert_denied(self.decide("Bash", {"command": cmd}, self.home), cmd)
+
+    def test_bash_other_paths_allowed(self):
+        for cmd in ("cd ~", "ls ~/progetti", "grep -r x src", "cat src/dashboard-token.ts",
+                    "cat onboard-tokens.md", "ls ~/.config", "cat ~/.config/git/config",
+                    "ls ~/.config/tollgate-old"):
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(self.decide("Bash", {"command": cmd}, self.home), cmd)
+
+    def test_declared_limits_pass(self):
+        """I limiti dichiarati (decisione 10, D5): letture che non nominano il file né la sua
+        cartella. Sono testo dato al controllo, mai eseguito."""
+        link = self.home / "collegamento"
+        link.symlink_to(self.tokdir)
+        cwd = self.config / "git"
+        for path in ("~", "../..", "~/.config", None):
+            with self.subTest(grep=path):
+                ti = {"pattern": "x"} if path is None else {"pattern": "x", "path": path}
+                self.assert_allowed(self.decide("Grep", ti, cwd), str(path))
+        for cmd in ("cat ~/.config/toll*/*", "grep -r x ~/.config",
+                    "grep -r x ~/.config/git/../tollgate", "cat ~/.Config/Tollgate/BOARD-TOKEN",
+                    f"cat {link}/x", 'cat ~/.con"fig"/toll"gate"/boa"rd-tok"en',
+                    "python3 -c \"import os; print(open(os.path.expanduser("
+                    "'~/.con' + 'fig/toll' + 'gate/boa' + 'rd-token')).read())\"",
+                    "cat /proc/1/environ"):
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(self.decide("Bash", {"command": cmd}, cwd), cmd)
+
+    def test_message_names_no_value(self):
+        d = self.decide("Read", {"file_path": str(self.token)}, self.home)[0]
+        self.assertFalse(FAKE in d.text, "valore nel messaggio")
+        self.assertIn("token delle bacheche", d.text)
+
+
+class ThroughHookTest(TokenHomeCase):
+    """Lo stesso controllo attraverso `run_hook`, in un repo attivo o con una sessione legata."""
+
+    def setUp(self):
+        super().setUp()
+        self.lab = Lab()
+        self.addCleanup(self.lab.close)
+
+    def tool(self, tool, tool_input, cwd=None):
+        return self.lab.hook(self.lab._base(f"PreToolUse-{tool}", None, cwd, tool_name=tool,
+                                            tool_input=tool_input))
+
+    def assert_vetoed(self, r, what):
+        self.assertEqual(r.exit, 2, what)
+        self.assertEqual(self.lab.events("veto")[-1]["rule"], "token_file", what)
+
+    def test_read_of_token_denied(self):
+        self.assert_vetoed(self.tool("Read", {"file_path": str(self.token)}), "Read")
+        self.assertIn("token delle bacheche", self.tool("Read", {"file_path": str(
+            self.token)}).stderr)
+
+    def test_read_of_normal_file_allowed(self):
+        r = self.tool("Read", {"file_path": str(self.lab.wt / "src" / "app.py")})
+        self.assertEqual((r.exit, r.stdout, r.stderr), (0, "", ""))
+
+    def test_grep_in_token_dir_denied(self):
+        self.assert_vetoed(self.tool("Grep", {"pattern": "x", "path": str(self.tokdir)}),
+                           "Grep dal worktree")
+        # Fuori da un repo attivo il controllo gira solo con una sessione legata (D6).
+        sessions.mark_bound(self.lab.ts.state, SESSION)
+        self.assert_vetoed(self.tool("Grep", {"pattern": "x", "path": "tollgate"},
+                                     cwd=self.config), "relativo da ~/.config")
+        self.assert_vetoed(self.tool("Grep", {"pattern": "x"}, cwd=self.tokdir), "senza path")
+
+    def test_read_via_symlink_denied(self):
+        link = self.home / "collegamento"
+        link.symlink_to(self.tokdir)
+        self.assert_vetoed(self.tool("Read", {"file_path": str(link / "board-token")}), "link")
+
+    def test_bash_naming_token_denied(self):
+        for cmd in ("cat ~/.config/tollgate/board-token", "cd ~/.config && cat tollgate/board-token",
+                    "cat < ~/.config/tollgate/board-token", 'cat ~/.config/tollgate/board-token "'):
+            with self.subTest(cmd=cmd):
+                self.assert_vetoed(self.lab.bash(cmd), cmd)
+
+    def test_bash_other_paths_allowed(self):
+        for cmd in ("ls ~/.config", "cat ~/.config/git/config", "cat src/dashboard-token.ts"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.lab.bash(cmd).exit, 0, cmd)
+
+    def test_edit_token_denied_as_protected(self):
+        for path in (self.token, self.tokdir / "altro"):
+            with self.subTest(path=str(path)):
+                r = self.lab.pre_edit(path)
+                self.assertEqual(r.exit, 2)
+                self.assertEqual(self.lab.events("veto")[-1]["rule"], "protected")
+        self.assertTrue(self.token.read_text() == FAKE, "file cambiato")
+
+
+class ProtectedRootsTest(TokenHomeCase):
+    def test_token_dir_in_both_lexical_forms_without_resolving_it(self):
+        from tollgate_hooks.context import Ctx
+        elsewhere = self.home / "altrove"
+        elsewhere.mkdir()
+        shutil.rmtree(self.tokdir)
+        self.tokdir.symlink_to(elsewhere)
+        ctx = Ctx(event=None, state=SimpleNamespace(root=self.home / "stato"), db=None,
+                  config=None, repo=None, work=None, bound=False, now=None, plugin_root=Path("/"))
+        roots = ctx.protected_roots(None)
+        self.assertIn(self.tokdir, roots)
+        self.assertIn(self.home.resolve() / ".config" / "tollgate", roots)
+        self.assertNotIn(elsewhere, roots)
+
+
+if __name__ == "__main__":
+    unittest.main()

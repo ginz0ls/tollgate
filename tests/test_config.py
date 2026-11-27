@@ -89,6 +89,40 @@ class LoadTextTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "components.nuovo"):
             load_config_text(MIN + '[components]\nnuovo = "no"\n')
 
+    def test_board_enabled_default_true(self):
+        c = load_config_text(MIN)
+        self.assertIs(c.get("board.enabled"), True)
+        self.assertIs(load_config_text(MIN + "[board]\nenabled = false\n").get("board.enabled"),
+                      False)
+        self.assertEqual(c.warnings, [])
+
+    def test_board_enabled_not_bool_error(self):
+        for value in ("1", '"sì"', "[]"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ConfigError, "board.enabled"):
+                    load_config_text(MIN + f"[board]\nenabled = {value}\n")
+        c = load_config_text(MIN + "[board]\nnuova = 1\n")
+        self.assertIn("chiave sconosciuta: board.nuova", c.warnings)
+
+    def test_review_models_non_alias_warns(self):
+        c = load_config_text(MIN + '[review]\nmodels = {"tollgate:implementer" = '
+                                   '"claude-opus-5-5"}\n')
+        self.assertEqual(c.get("review.models"), {"tollgate:implementer": "claude-opus-5-5"})
+        self.assertEqual(len(c.warnings), 1)
+        self.assertIn("review.models", c.warnings[0])
+        self.assertIn("claude-opus-5-5", c.warnings[0])
+        self.assertNotIn("\n", c.warnings[0])
+        for alias in ("fable", "opus", "sonnet", "haiku"):
+            with self.subTest(alias=alias):
+                c = load_config_text(MIN + f'[review]\nmodels = {{"tollgate:implementer" = '
+                                           f'"{alias}"}}\n')
+                self.assertEqual(c.warnings, [])
+        # valore lungo che finisce con un a capo (l'escape `\\n` di TOML)
+        c = load_config_text(MIN + '[review]\nmodels = {"a" = "' + "x" * 500 + '\\n"}\n')
+        self.assertTrue(c.get("review.models")["a"].endswith("\n"))
+        self.assertLess(len(c.warnings[0]), 300)
+        self.assertNotIn("\n", c.warnings[0])
+
     def test_research_note_component_default_true(self):
         self.assertIs(load_config_text(MIN).get("components.research_note"), True)
 
