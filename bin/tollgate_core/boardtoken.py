@@ -39,28 +39,37 @@ def default_token_path() -> Path:
     return Path.home() / TOKEN_DIR_REL / TOKEN_NAME
 
 
-def _real_forms() -> tuple[set[Path], set[Path]]:
-    """Il file vero e la sua cartella, nella forma lessicale e con la sola cartella personale
-    risolta (D15: mai `resolve()` né `lstat` sul percorso vero)."""
-    files = {Path(os.path.abspath(default_token_path())),
-             Path.home().resolve() / TOKEN_DIR_REL / TOKEN_NAME}
-    return files, {f.parent for f in files}
+def token_dir_forms() -> list[Path]:
+    """La cartella vera del token: lessicale, con la cartella personale risolta e con la sola
+    cartella di configurazione risolta (`~/.config` può essere un collegamento a dei dotfile).
+    Mai `resolve()` né `lstat` sulla cartella del token o sul file (D15)."""
+    home = Path(os.path.abspath(Path.home()))
+    forms = [home / TOKEN_DIR_REL, home.resolve() / TOKEN_DIR_REL,
+             (home / TOKEN_DIR_REL.parent).resolve() / TOKEN_DIR_REL.name]
+    return list(dict.fromkeys(forms))
+
+
+def _under(p: Path, dirs) -> bool:
+    return any(p == d or d in p.parents for d in dirs)
 
 
 def token_path(state) -> Path | None:
     """Il percorso del token: quello vero fuori dai test; in modo di test quello di
-    `TOLLGATE_BOARD_TOKEN_FILE`, o `None` se manca o porta al file vero o nella sua cartella."""
+    `TOLLGATE_BOARD_TOKEN_FILE` (il file si chiama sempre `board-token`), o `None` se manca, ha un
+    altro nome o porta al file vero o sotto la sua cartella."""
     if not state.test_mode:
         return default_token_path()
     raw = paths.test_env(state, TOKEN_ENV)
     if not raw:
         return None
     lexical = Path(os.path.abspath(raw))
-    resolved = Path(raw).resolve()
-    files, dirs = _real_forms()
-    for form in (lexical, resolved):
-        if form in files or form in dirs or form.parent in dirs:
-            return None
+    if lexical.name != TOKEN_NAME:
+        return None
+    if _under(lexical, [Path(os.path.abspath(default_token_path().parent))]):
+        return None                     # il percorso vero, senza risolvere niente
+    dirs = token_dir_forms()
+    if _under(lexical, dirs) or _under(Path(raw).resolve(), dirs):
+        return None
     return lexical
 
 
@@ -116,7 +125,8 @@ def status(state) -> tuple[str, str | None]:
 
 
 def read(state) -> Secret | None:
-    """Il token in un `Secret`, o `None` se assente, non sicuro o vuoto. Apre senza seguire i
+    """Il token in un `Secret`, o `None` se assente, non sicuro o con un contenuto che `set` non
+    accetterebbe (vuoto, troppo lungo, con spazi o caratteri di controllo). Apre senza seguire i
     collegamenti e ricontrolla il descrittore: tra `status` e l'apertura il file può cambiare."""
     p = token_path(state)
     if p is None or status(state)[0] != "present":
@@ -133,11 +143,15 @@ def read(state) -> Secret | None:
         return None
     finally:
         os.close(fd)
+    if len(data) > TOKEN_MAX_LEN + 2:   # oltre il massimo (più un a capo): mai troncato
+        return None
     try:
         value = data.decode("utf-8").strip()
     except UnicodeDecodeError:
         return None
-    return Secret(value) if value else None
+    if check_value(value)[0] is not None or not value.isprintable():
+        return None                     # vuoto, spazi, a capo interni, NUL, grana fine
+    return Secret(value)
 
 
 def check_value(value: str) -> tuple[str | None, str | None]:

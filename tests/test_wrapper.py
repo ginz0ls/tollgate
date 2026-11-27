@@ -311,7 +311,7 @@ class WrapperTest(unittest.TestCase):
 
     # Uscita rapida di PreToolUse per Read e Grep (C4a, decisione 10 (c), D5, D7). La cartella
     # personale è temporanea: i percorsi del token sono solo testo nell'input.
-    def pre_read(self, tool, tool_input, *, mode="2", cwd=None):
+    def pre_read(self, tool, tool_input, *, mode="2", cwd=None, extra_env=None):
         home = self.tmp / "casa"
         signal = self.tmp / "segnale"
         signal.unlink(missing_ok=True)
@@ -319,6 +319,7 @@ class WrapperTest(unittest.TestCase):
                    "cwd": str(cwd or self.repo), "tool_name": tool, "tool_input": tool_input}
         env = self.ts.env()
         env.update(FAKE_MODE=mode, FAKE_SIGNAL=str(signal), HOME=str(home))
+        env.update(extra_env or {})
         r = subprocess.run([str(self.plugin / "hooks" / "run"), "PreToolUse"],
                            input=json.dumps(payload), capture_output=True, text=True, env=env,
                            cwd=str(cwd or self.repo), timeout=30)
@@ -360,6 +361,25 @@ class WrapperTest(unittest.TestCase):
         r, ran = self.pre_read("Grep", {"pattern": "x"}, cwd=cfg)
         self.assertEqual((r.returncode, ran), (0, False))
 
+    def test_pretool_compression_with_old_bash_semantics(self):
+        """Fix round 1, I1: con la semantica di bash 3.2 (il bash di serie di macOS) la
+        compressione di `/./` e `//` non lascia barre rovesciate e Python parte lo stesso."""
+        home = self.tmp / "casa"
+        cfg = self.repo / ".config"
+        cfg.mkdir()
+        old = {"BASH_COMPAT": "3.2"}
+        for path in (f"{home}/.config/tollgate/board-token", f"{home}/.config/./tollgate/board-token",
+                     f"{home}/.config//tollgate/board-token", "../tollgate/board-token"):
+            with self.subTest(read=path):
+                r, ran = self.pre_read("Read", {"file_path": path}, extra_env=old)
+                self.assertEqual((r.returncode, ran), (2, True))
+        for path, cwd in ((f"{home}/.config/./tollgate", None), (f"{home}/.config//tollgate", None),
+                          ("./tollgate", cfg), (".//tollgate", cfg)):
+            with self.subTest(grep=path):
+                r, ran = self.pre_read("Grep", {"pattern": "x", "path": path}, cwd=cwd,
+                                       extra_env=old)
+                self.assertEqual((r.returncode, ran), (2, True))
+
     def test_pretool_grep_parent_exits_before_python(self):
         """Limiti dichiarati: un Grep da una cartella che contiene quella del token, un `..` che
         passa da un'altra cartella, un collegamento alla cartella del token (D5)."""
@@ -371,6 +391,20 @@ class WrapperTest(unittest.TestCase):
         for path in (str(home), "/", f"{home}/.config/git/../tollgate", str(link)):
             with self.subTest(path=path):
                 r, ran = self.pre_read("Grep", {"pattern": "x", "path": path})
+                self.assertEqual((r.returncode, r.stdout, ran), (0, "", False))
+        # Fix round 1, m5: altri limiti del wrapper (il testo non nomina file né cartella):
+        # un collegamento al file, uno alla cartella di configurazione, la cartella corrente
+        # raggiunta da un collegamento. Python li negherebbe, ma non parte.
+        (tokdir / "board-token").write_text("x")
+        file_link = self.tmp / "colle-file"
+        file_link.symlink_to(tokdir / "board-token")
+        cfg_link = self.tmp / "colle-config"
+        cfg_link.symlink_to(home / ".config")
+        for tool, ti, cwd in (("Read", {"file_path": str(file_link)}, None),
+                              ("Grep", {"pattern": "x", "path": f"{cfg_link}/tollgate"}, None),
+                              ("Grep", {"pattern": "x"}, link)):
+            with self.subTest(tool=tool, ti=ti, cwd=cwd):
+                r, ran = self.pre_read(tool, ti, cwd=cwd)
                 self.assertEqual((r.returncode, r.stdout, ran), (0, "", False))
 
     def _path_without_python(self):

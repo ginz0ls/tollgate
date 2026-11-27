@@ -121,6 +121,25 @@ class StatusTest(HomeCase):
         with mock.patch.object(os, "lstat", other_owner):
             self.assertEqual(boardtoken.status(self.state), ("unsafe", "owner"))
 
+    def test_status_dir_owner(self):
+        """Fix round 1, m11: il proprietario della cartella."""
+        self.use_path()
+        self.put()
+        real = os.lstat
+        uid = os.getuid()
+
+        def other_owner(path, *a, **kw):
+            st = real(path, *a, **kw)
+            if Path(path) == self.tokdir:
+                return os.stat_result((st.st_mode, st.st_ino, st.st_dev, st.st_nlink, uid + 1,
+                                       st.st_gid, st.st_size, st.st_atime, st.st_mtime,
+                                       st.st_ctime))
+            return st
+        with mock.patch.object(os, "lstat", other_owner):
+            self.assertEqual(boardtoken.status(self.state), ("unsafe", "owner"))
+            with self.assertRaises(boardtoken.TokenPathError):
+                boardtoken.write(self.state, TOKEN)
+
 
 class ReadTest(HomeCase):
     def test_read_present(self):
@@ -136,6 +155,17 @@ class ReadTest(HomeCase):
         self.assertIsNone(boardtoken.read(self.state))
         self.put("\n")
         self.assertIsNone(boardtoken.read(self.state))
+
+    def test_read_refuses_bad_content(self):
+        """Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL."""
+        self.use_path()
+        for text in ("A" * 3000, "A" * (boardtoken.TOKEN_MAX_LEN + 1), "", "PROVA 123",
+                     "PROVA\n123", "PROVA\x00123", "github" + "_pat_x"):
+            with self.subTest(size=len(text)):
+                self.put(text)
+                self.assertIsNone(boardtoken.read(self.state))
+        self.put("A" * boardtoken.TOKEN_MAX_LEN + "\n")
+        self.assertIsNotNone(boardtoken.read(self.state))
 
     def test_read_refuses_unsafe(self):
         self.use_path()
@@ -267,6 +297,29 @@ class TestModeTest(HomeCase):
         self.assertEqual(boardtoken.default_token_path(),
                          self.home / ".config" / "tollgate" / "board-token")
 
+    def test_test_mode_file_is_always_board_token(self):
+        """Fix round 1, m4: in modo di test il file si chiama sempre `board-token`."""
+        self.use_path(self.tokdir / "altro-nome")
+        self.assertIsNone(boardtoken.token_path(self.state))
+        with self.assertRaises(boardtoken.TokenPathError):
+            boardtoken.write(self.state, TOKEN)
+        self.assertFalse(self.tokdir.exists())
+
+    def test_test_mode_real_path_refused_without_resolving(self):
+        """Fix round 1, m2: la variabile che nomina il percorso vero esce prima di `resolve()`."""
+        os.environ[boardtoken.TOKEN_ENV] = str(boardtoken.default_token_path())
+        with mock.patch.object(Path, "resolve", side_effect=AssertionError("resolve chiamato")):
+            self.assertIsNone(boardtoken.token_path(self.state))
+
+    def test_test_mode_refuses_real_dir_reached_by_config_link(self):
+        """Fix round 1, I2: con `~/.config` collegamento, il percorso reale della cartella è
+        anch'esso «vero»."""
+        elsewhere = self.dir / "dotfile"
+        (elsewhere / "tollgate").mkdir(parents=True)
+        (self.home / ".config").symlink_to(elsewhere)
+        self.use_path(elsewhere / "tollgate" / "board-token")
+        self.assertIsNone(boardtoken.token_path(self.state))
+
     def test_test_path_only_in_test_mode(self):
         self.use_path()
         real = State(self.dir / "stato", False)
@@ -280,12 +333,18 @@ class TestModeTest(HomeCase):
         real.parent.mkdir(mode=0o700, parents=True)
         real.write_text(TOKEN)
         os.chmod(real, 0o600)
-        link = self.dir / "link"
+        (self.dir / "l").mkdir()
+        link = self.dir / "l" / "board-token"
         link.symlink_to(real)
         dir_link = self.dir / "dirlink"
         dir_link.symlink_to(real.parent)
-        for value in (None, str(real), str(real.parent / "." / "board-token"), str(link),
-                      str(dir_link / "board-token"), str(real.parent / "altro")):
+        # Fix round 1, m3: il `/./` si scrive a mano (pathlib lo toglierebbe).
+        dotted = str(real.parent) + "/./board-token"
+        self.assertIn("/./", dotted)
+        # m2: anche più in basso nella cartella vera, non solo i figli diretti.
+        for value in (None, str(real), dotted, str(link), str(dir_link / "board-token"),
+                      str(real.parent / "board-token" / "board-token"),
+                      str(real.parent / "sub" / "board-token")):
             with self.subTest(value=value):
                 if value is None:
                     os.environ.pop(boardtoken.TOKEN_ENV, None)

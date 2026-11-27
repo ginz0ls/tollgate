@@ -84,8 +84,10 @@ if [ "$EVENT" = "PreToolUse" ]; then
       C="$(json_str cwd)"
       [ -n "$P" ] || P="$C"
       case "$P" in /*) ;; *) P="$C/$P" ;; esac
+      # Sostituzione senza barra rovesciata: fino a bash 4.2 (il 3.2 di macOS) tra virgolette
+      # doppie la barra rovesciata della sostituzione resterebbe nel risultato.
       while [[ "$P" == *'/./'* || "$P" == *'//'* ]]; do
-        P="${P//\/.\//\/}"; P="${P//\/\//\/}"
+        P="${P//\/.\///}"; P="${P//\/\///}"
       done
       case "$P" in *.config/tollgate*|*board-token*) ;; *) exit 0 ;; esac ;;
   esac

@@ -22,7 +22,7 @@ disable-model-invocation: true
    - nelle impostazioni per sviluppatori di GitHub, sotto **Tokens (classic)**, crea un token classico con il solo scope `project` e una scadenza: un token a grana fine non dà accesso ai Projects di un utente;
    - in un terminale a parte, non in questa chat, lancia `<programma> board token set` e incolla il token quando lo chiede: non compare mentre lo scrivi e finisce in un file che legge solo il suo utente;
    - mai incollare il token nella chat: se succede, revocalo su GitHub e rifallo;
-   - con `non sicuro (<motivo>)` il file o la sua cartella hanno una forma o dei permessi sbagliati: `board token set` riscrive il file come serve; con il motivo `dir`, `dir_mode` o `owner` va sistemata prima la cartella.
+   - con `non sicuro (<motivo>)` il file o la sua cartella hanno una forma o dei permessi sbagliati: con `symlink` o `mode` `board token set` riscrive il file come serve; con `not_file` (una cartella al posto del file), `dir`, `dir_mode` o `owner` (del file o della cartella) va sistemato prima il percorso a mano.
    Quando il token scade, l'avvio di sessione dice `coda ferma: token rifiutato`: si rifà il token e lo si salva di nuovo con `<programma> board token set`. Senza token tollgate funziona come prima, senza bacheche: questo passo non blocca il setup.
 
 Non eseguire altri comandi oltre a `board token status` e non scrivere in `~/.claude/`.

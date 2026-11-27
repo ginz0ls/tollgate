@@ -123,6 +123,8 @@ class CheckAloneTest(TokenHomeCase):
                 ti = {"pattern": "x"} if path is None else {"pattern": "x", "path": path}
                 self.assert_allowed(self.decide("Grep", ti, cwd), str(path))
         for cmd in ("cat ~/.config/toll*/*", "grep -r x ~/.config",
+                    # Fix round 1, m5: il nome relativo in due parole
+                    "cd ~/.config && grep -r . tollgate", "tar -C ~/.config -c tollgate",
                     "grep -r x ~/.config/git/../tollgate", "cat ~/.Config/Tollgate/BOARD-TOKEN",
                     f"cat {link}/x", 'cat ~/.con"fig"/toll"gate"/boa"rd-tok"en',
                     "python3 -c \"import os; print(open(os.path.expanduser("
@@ -196,6 +198,54 @@ class ThroughHookTest(TokenHomeCase):
         self.assertTrue(self.token.read_text() == FAKE, "file cambiato")
 
 
+class ConfigLinkTest(unittest.TestCase):
+    """Fix round 1, I2: `~/.config` è un collegamento a un'altra cartella (dotfile): il file e la
+    cartella nominati per il percorso reale sono negati come quelli per il percorso usuale."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-home-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "casa"
+        self.home.mkdir()
+        self.real_config = self.tmp / "dotfile"
+        (self.real_config / "tollgate").mkdir(parents=True, mode=0o700)
+        self.real_token = self.real_config / "tollgate" / "board-token"
+        self.real_token.write_text(FAKE)
+        os.chmod(self.real_token, 0o600)
+        (self.home / ".config").symlink_to(self.real_config)
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+        home = mock.patch.object(Path, "home", lambda: self.home)
+        home.start()
+        self.addCleanup(home.stop)
+        self.ctx = SimpleNamespace(plugin_bin=Path("/plugin/bin/tollgate"))
+
+    def decide(self, tool, tool_input, cwd):
+        raw = sample(f"PreToolUse-{tool}", tool_name=tool, tool_input=tool_input, cwd=str(cwd))
+        return token_file.decide(adapter.to_event("PreToolUse", raw), self.ctx)
+
+    def test_real_path_denied_by_check(self):
+        for tool, ti in (("Read", {"file_path": str(self.real_token)}),
+                         ("Grep", {"pattern": "x", "path": str(self.real_config / "tollgate")}),
+                         ("Grep", {"pattern": "x", "path": "tollgate"})):
+            with self.subTest(tool=tool, ti=ti):
+                ds = self.decide(tool, ti, self.real_config)
+                self.assertEqual([(d.kind, d.rule) for d in ds], [("deny", "token_file")])
+
+    def test_real_path_denied_through_hook(self):
+        lab = Lab()
+        self.addCleanup(lab.close)
+        r = lab.hook(lab._base("PreToolUse-Read", None, None, tool_name="Read",
+                               tool_input={"file_path": str(self.real_token)}))
+        self.assertEqual(r.exit, 2)
+        self.assertEqual(lab.events("veto")[-1]["rule"], "token_file")
+        r = lab.pre_edit(self.real_token)
+        self.assertEqual(r.exit, 2)
+        self.assertEqual(lab.events("veto")[-1]["rule"], "protected")
+        self.assertTrue(self.real_token.read_text() == FAKE, "file cambiato")
+
+
 class ProtectedRootsTest(TokenHomeCase):
     def test_token_dir_in_both_lexical_forms_without_resolving_it(self):
         from tollgate_hooks.context import Ctx
@@ -208,6 +258,7 @@ class ProtectedRootsTest(TokenHomeCase):
         roots = ctx.protected_roots(None)
         self.assertIn(self.tokdir, roots)
         self.assertIn(self.home.resolve() / ".config" / "tollgate", roots)
+        self.assertIn(self.config.resolve() / "tollgate", roots)
         self.assertNotIn(elsewhere, roots)
 
 

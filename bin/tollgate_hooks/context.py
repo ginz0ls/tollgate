@@ -87,9 +87,9 @@ class Ctx:
                  home / ".claude" / "settings.json", home / ".claude" / "settings.local.json"]
         # Anche con la cartella personale raggiunta da un collegamento (forma risolta).
         roots += [home.resolve() / ".claude" / n for n in ("settings.json", "settings.local.json")]
-        # La cartella del token delle bacheche (C4a, decisione 10 (a)), nelle due forme lessicali:
-        # mai `resolve()` sulla cartella stessa (D15).
-        roots += [home / boardtoken.TOKEN_DIR_REL, home.resolve() / boardtoken.TOKEN_DIR_REL]
+        # La cartella del token delle bacheche (C4a, decisione 10 (a)), senza `resolve()` sulla
+        # cartella stessa (D15): lessicale, con la cartella personale o di configurazione risolta.
+        roots += boardtoken.token_dir_forms()
         if repo is not None:
             try:
                 common = git.common_dir(repo)

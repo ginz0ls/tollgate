@@ -29,9 +29,9 @@ _SPLIT = re.compile(r"[\s'\"`<>|;&()]+")
 
 
 def _token_dirs() -> list[Path]:
-    """La cartella del token nelle due forme lessicali (cartella personale com'è e risolta)."""
-    home = Path.home()
-    return [home / boardtoken.TOKEN_DIR_REL, home.resolve() / boardtoken.TOKEN_DIR_REL]
+    """La cartella del token: lessicale, con la cartella personale risolta e con la sola cartella
+    di configurazione risolta (`~/.config` può essere un collegamento); mai risolta lei stessa."""
+    return boardtoken.token_dir_forms()
 
 
 def _expand(word: str, home: str) -> str:
