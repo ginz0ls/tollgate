@@ -89,7 +89,13 @@ if [ "$EVENT" = "PreToolUse" ]; then
       while [[ "$P" == *'/./'* || "$P" == *'//'* ]]; do
         P="${P//\/.\///}"; P="${P//\/\///}"
       done
-      case "$P" in *.config/tollgate*|*board-token*) ;; *) exit 0 ;; esac ;;
+      # Con `~/.config` collegamento il percorso reale della cartella del token non contiene
+      # `.config/tollgate`: allora basta `/tollgate` (test interno, nessun processo in più).
+      case "$P" in
+        *.config/tollgate*|*board-token*) ;;
+        */tollgate*) [ -L "${HOME:-}/.config" ] || exit 0 ;;
+        *) exit 0 ;;
+      esac ;;
   esac
 fi
 

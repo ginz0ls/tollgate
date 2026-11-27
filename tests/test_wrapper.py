@@ -407,6 +407,97 @@ class WrapperTest(unittest.TestCase):
                 r, ran = self.pre_read(tool, ti, cwd=cwd)
                 self.assertEqual((r.returncode, r.stdout, ran), (0, "", False))
 
+    def linked_config_home(self):
+        """Fix round 2, I2: una `HOME` temporanea la cui `.config` è un collegamento a una
+        cartella di dotfile, con dentro la cartella del token."""
+        home = self.tmp / "casa-collegata"
+        home.mkdir()
+        dotfile = self.tmp / "dotfile"
+        (dotfile / "tollgate").mkdir(parents=True)
+        (dotfile / "tollgate" / "board-token").write_text("x")
+        (home / ".config").symlink_to(dotfile)
+        return home, dotfile
+
+    def test_pretool_linked_config_real_path_runs_python(self):
+        """Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+        conosce il percorso reale della cartella del token. Anche con la semantica di bash 3.2."""
+        home, dotfile = self.linked_config_home()
+        real = dotfile / "tollgate"
+        self.register_active(self.repo)     # così una cartella corrente fuori dal repo prosegue
+        for compat in ({}, {"BASH_COMPAT": "3.2"}):
+            env = {"HOME": str(home), **compat}
+            for tool, ti, cwd in (("Grep", {"pattern": "x", "path": str(real)}, None),
+                                  ("Grep", {"pattern": "x", "path": "tollgate"}, dotfile),
+                                  ("Grep", {"pattern": "x"}, real),
+                                  ("Read", {"file_path": str(real / "altro")}, None),
+                                  ("Grep", {"pattern": "x", "path": f"{dotfile}/./tollgate"},
+                                   None)):
+                with self.subTest(compat=compat, tool=tool, ti=ti, cwd=str(cwd)):
+                    r, ran = self.pre_read(tool, ti, cwd=cwd, extra_env=env)
+                    self.assertTrue(ran, "Python non è partito")
+
+    def test_pretool_tollgate_dir_costs_nothing_without_linked_config(self):
+        """Controllo opposto: con `.config` cartella vera, un percorso con `/tollgate/` (per
+        esempio un checkout che si chiama così) esce dal wrapper senza Python."""
+        home = self.tmp / "casa"
+        (home / ".config").mkdir(parents=True)
+        for compat in ({}, {"BASH_COMPAT": "3.2"}):
+            for tool, ti in (("Read", {"file_path": str(self.tmp / "tollgate" / "src" / "a.py")}),
+                             ("Grep", {"pattern": "x", "path": str(self.tmp / "tollgate")})):
+                with self.subTest(compat=compat, tool=tool):
+                    r, ran = self.pre_read(tool, ti, extra_env=compat)
+                    self.assertEqual((r.returncode, r.stdout, ran), (0, "", False))
+
+    def test_pretool_linked_home_needs_nothing_more(self):
+        """Un collegamento più su (la cartella personale stessa): il percorso reale contiene
+        ancora `.config/tollgate`, quindi Python parte senza il controllo di `-L`."""
+        real_home = self.tmp / "casa-vera"
+        (real_home / ".config" / "tollgate").mkdir(parents=True)
+        home = self.tmp / "casa-link"
+        home.symlink_to(real_home)
+        r, ran = self.pre_read("Grep", {"pattern": "x",
+                                        "path": str(real_home / ".config" / "tollgate")},
+                               extra_env={"HOME": str(home)})
+        self.assertTrue(ran, "Python non è partito")
+
+    def test_pretool_without_home_is_a_declared_limit(self):
+        """Limite dichiarato: un ambiente degli hook senza `HOME`. Il wrapper si ferma già alla
+        riga dello stato (`set -u`) con un'uscita che non è 2, prima di ogni controllo."""
+        signal = self.tmp / "segnale"
+        payload = {"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": str(self.repo),
+                   "tool_name": "Read",
+                   "tool_input": {"file_path": "/x/.config/tollgate/board-token"}}
+        env = {k: v for k, v in self.ts.env().items() if k != "HOME"}
+        env.update(FAKE_MODE="2", FAKE_SIGNAL=str(signal))
+        r = subprocess.run([str(self.plugin / "hooks" / "run"), "PreToolUse"],
+                           input=json.dumps(payload), capture_output=True, text=True, env=env,
+                           cwd=str(self.repo), timeout=30)
+        self.assertNotEqual(r.returncode, 2)
+        self.assertFalse(signal.exists())
+
+    def test_linked_config_real_path_denied_by_whole_chain(self):
+        """La catena intera (wrapper vero, programma vero) nega il `Grep` sulla cartella reale e
+        il `Read` del file reale, con `~/.config` collegamento. Nulla viene letto davvero."""
+        home, dotfile = self.linked_config_home()
+        real = dotfile / "tollgate"
+        plugin = self.tmp / "vero"
+        (plugin / "hooks").mkdir(parents=True)
+        shutil.copy(ROOT / "hooks" / "run", plugin / "hooks" / "run")
+        (plugin / "bin").symlink_to(ROOT / "bin")
+        env = self.ts.env()
+        env["HOME"] = str(home)
+        for tool, ti in (("Grep", {"pattern": "x", "path": str(real), "output_mode": "content"}),
+                         ("Read", {"file_path": str(real / "board-token")})):
+            with self.subTest(tool=tool):
+                payload = {"hook_event_name": "PreToolUse", "session_id": "s1",
+                           "cwd": str(self.repo), "tool_name": tool, "tool_input": ti}
+                r = subprocess.run([str(plugin / "hooks" / "run"), "PreToolUse"],
+                                   input=json.dumps(payload), capture_output=True, text=True,
+                                   env={**env, "PYTHONDONTWRITEBYTECODE": "1"},
+                                   cwd=str(self.repo), timeout=60)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("token delle bacheche", r.stderr)
+
     def _path_without_python(self):
         d = self.tmp / "nopy"
         d.mkdir(exist_ok=True)

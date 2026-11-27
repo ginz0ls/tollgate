@@ -233,7 +233,9 @@ class ConfigLinkTest(unittest.TestCase):
                 ds = self.decide(tool, ti, self.real_config)
                 self.assertEqual([(d.kind, d.rule) for d in ds], [("deny", "token_file")])
 
-    def test_real_path_denied_through_hook(self):
+    def test_real_path_denied_by_run_hook(self):
+        """`run_hook` in processo, senza wrapper: la catena intera è in
+        `tests/test_wrapper.py` (`test_linked_config_real_path_denied_by_whole_chain`)."""
         lab = Lab()
         self.addCleanup(lab.close)
         r = lab.hook(lab._base("PreToolUse-Read", None, None, tool_name="Read",
