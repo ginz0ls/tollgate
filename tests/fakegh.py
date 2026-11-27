@@ -51,13 +51,34 @@ elenca i comandi (le prime due parole, "pr create") che escono con 1 senza fare 
 simulare i guasti. Un campo di `--json` che `gh` non ha per le PR esce con 1: un nome sbagliato
 nel codice fa fallire i test.
 
-Ogni chiamata si registra in $TOLLGATE_FAKEGH_LOG (una riga JSON). Una risposta che manca dai
-dati esce con 1: un test che chiede qualcosa di non previsto fallisce, non passa in silenzio."""
-import json
-import os
-import re
-import subprocess
+GraphQL e REST di C4a (`tollgate_core.ghqueries`, decisione 9). `api [--hostname h] --method POST
+--include --input <file> graphql` riconosce il documento dal nome dell'operazione: deve essere
+identico a uno di `ghqueries.GRAPHQL` o, se `spikes/c4/queries.py` c'è (non nella copia degli
+eval, che non ha `spikes/`), di `PROBE_GRAPHQL`; un documento sconosciuto esce con 1. Risponde con
+HTTP 200 e, per un errore GraphQL, `errors` nel corpo, il primo messaggio su stderr e uscita 1. Dati:
+`viewer` (`{id, login}`), `projects` (Project con `fields`, `items`, `deleted`: dopo
+`C4DeleteProject` un documento con il suo id dà `NOT_FOUND`), `repository` (`{id, default_branch,
+oid}`), `board_token` (il valore che `GH_TOKEN` ha per il client `board`), `board_scopes` e
+`agent_scopes` (come `X-OAuth-Scopes`; senza `project` un documento dei Projects dà
+`INSUFFICIENT_SCOPES`, senza `repo` il repo privato non si risolve). Le chiamate REST nella forma di
+`ghcli` (`--include`, corpo solo in `--input`) sui modelli di `ghqueries.REST` e sulle forme di
+`PROBE_REST` della sonda (chiusura di issue e PR, sotto-issue e dipendenze da togliere, ramo, file,
+PR) lavorano su `open_issues` (con `id`, `node_id`, `state`, `user`, `assignees`, `sub_issues`,
+`blocked_by`), sui commenti e su `refs`; le liste danno tutto alla pagina 1 e niente dopo (le
+pagine, i guasti e le forme viste dalla sonda sono del Task 5).
+
+Ogni chiamata si registra in $TOLLGATE_FAKEGH_LOG (una riga JSON con `argv`, `cwd`, `auth`:
+`board` se `GH_TOKEN` è il dato `board_token`, `agent` altrimenti, mai il valore; e `inputs`, il
+contenuto dei file `--input`). Una risposta che manca dai dati esce con 1: un test che chiede
+qualcosa di non previsto fallisce, non passa in silenzio."""
 import sys
+
+sys.dont_write_bytecode = True      # importa moduli di bin/: niente __pycache__ (D4)
+
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
 
 _COMMITS_STATUS = re.compile(r"^repos/[^/]+/[^/]+/commits/([^/]+)/status$")
 _ISSUE_REST = re.compile(r"^repos/[^/]+/[^/]+/issues/(\d+)$")
@@ -137,7 +158,8 @@ def _remote_oid(branch):
     return r.stdout.split()[0] if r.returncode == 0 and r.stdout.split() else None
 
 
-_REASONS = {200: "OK", 403: "Forbidden", 404: "Not Found"}
+_REASONS = {200: "OK", 201: "Created", 204: "No Content", 403: "Forbidden", 404: "Not Found",
+            422: "Unprocessable Entity"}
 
 
 def _api_status(entry, include):
@@ -315,25 +337,784 @@ def _api_list(data, argv):
     return 0
 
 
+# ---------------------------------------------------------------- C4a: GraphQL e REST di `ghqueries`
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_GQL_NAME = re.compile(r"\s*(?:query|mutation)\s+([A-Za-z0-9_]+)")
+DEFAULT_VIEWER = {"id": "U_prova", "login": "prova"}
+DEFAULT_REPOSITORY = {"id": "R_prova", "default_branch": "main", "oid": "c" * 40}
+STATUS_OPTIONS = ("Todo", "In Progress", "Done")
+FIELD_VALUE_KEYS = ("text", "number", "date", "singleSelectOptionId", "iterationId")
+
+
+def _ghqueries():
+    """`tollgate_core.ghqueries` dalla `bin/` accanto a `tests/` (c'è anche nella copia degli eval)."""
+    bin_dir = os.path.join(_ROOT, "bin")
+    if bin_dir not in sys.path:
+        sys.path.insert(0, bin_dir)
+    from tollgate_core import ghqueries
+    return ghqueries
+
+
+def _documents():
+    """I documenti che il finto conosce: del prodotto e, se `spikes/c4/queries.py` c'è, della sola sonda."""
+    docs = dict(_ghqueries().GRAPHQL)
+    probe = os.path.join(_ROOT, "spikes", "c4", "queries.py")
+    if os.path.isfile(probe):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("c4_queries", probe)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        docs.update(module.PROBE_GRAPHQL)
+    return docs
+
+
+def _auth(data):
+    """`board` se `GH_TOKEN` è il dato `board_token` (solo il confronto, mai il valore), `agent` altrimenti."""
+    token = data.get("board_token") if isinstance(data, dict) else None
+    return "board" if token is not None and os.environ.get("GH_TOKEN") == token else "agent"
+
+
+def _viewer(data):
+    return data.get("viewer") or DEFAULT_VIEWER
+
+
+def _seq(data):
+    data["seq"] = data.get("seq", 0) + 1
+    return data["seq"]
+
+
+class _GqlError(Exception):
+    def __init__(self, message, kind=None):
+        super().__init__(message)
+        self.message, self.kind = message, kind
+
+    def as_dict(self, path):
+        out = {"message": self.message, "path": path, "locations": [{"line": 1, "column": 1}]}
+        if self.kind:
+            out["type"] = self.kind
+        return out
+
+
+def _not_found(node_id):
+    return _GqlError(f"Could not resolve to a node with the global id of '{node_id}'", "NOT_FOUND")
+
+
+class _Gql:
+    """Lo stato di una chiamata GraphQL: i dati, gli scope del client, gli errori per radice."""
+
+    def __init__(self, data, auth):
+        self.data, self.auth, self.errors, self.changed = data, auth, [], False
+        raw = (data.get("board_scopes", "project") if auth == "board"
+               else data.get("agent_scopes", "repo, read:org, gist"))
+        self.scopes = {s.strip() for s in raw.split(",") if s.strip()}
+
+    def need_projects(self, write):
+        if "project" not in self.scopes and (write or "read:project" not in self.scopes):
+            raise _GqlError("Your token has not been granted the required scopes: project", "INSUFFICIENT_SCOPES")
+
+    def need_repo(self, owner, name):
+        if "repo" not in self.scopes:
+            raise _GqlError(f"Could not resolve to a Repository with the name '{owner}/{name}'.", "NOT_FOUND")
+
+    def new_id(self, prefix):
+        self.changed = True
+        return f"{prefix}_{_seq(self.data)}"
+
+    def projects(self):
+        return [p for p in self.data.setdefault("projects", []) if not p.get("deleted")]
+
+    def project(self, project_id):
+        found = next((p for p in self.projects() if p["id"] == project_id), None)
+        if found is None:
+            raise _not_found(project_id)
+        return found
+
+    def field(self, project, field_id):
+        found = next((f for f in project.get("fields") or [] if f["id"] == field_id), None)
+        if found is None:
+            raise _not_found(field_id)
+        return found
+
+    def item(self, project, item_id):
+        found = next((i for i in project.get("items") or [] if i["id"] == item_id), None)
+        if found is None:
+            raise _not_found(item_id)
+        return found
+
+    def draft(self, draft_id):
+        for project in self.projects():
+            for item in project.get("items") or []:
+                if (item.get("draft") or {}).get("id") == draft_id:
+                    return item["draft"]
+        raise _not_found(draft_id)
+
+    def root(self, out, key, fn):
+        """Una radice del documento: il suo valore, o `None` con l'errore nel suo percorso."""
+        try:
+            out[key] = fn()
+        except _GqlError as e:
+            out[key] = None
+            self.errors.append(e.as_dict([key]))
+
+
+def _field_out(field, colors=False):
+    out = {"id": field["id"], "name": field["name"], "dataType": field["dataType"]}
+    if field["dataType"] == "SINGLE_SELECT":
+        keys = ("id", "name", "color", "description") if colors else ("id", "name")
+        out["options"] = [{k: o.get(k) for k in keys} for o in field.get("options") or []]
+    return out
+
+
+def _new_options(g, options, keep=()):
+    """Le opzioni di un campo a scelta singola: `color` e `description` obbligatori; un `id` in `keep` resta."""
+    if not isinstance(options, list) or not options:
+        raise _GqlError("Argument 'singleSelectOptions' requires at least one option")
+    out = []
+    for o in options:
+        if not isinstance(o, dict) or not o.get("name") or o.get("color") is None or o.get("description") is None:
+            raise _GqlError("Argument 'singleSelectOptions' has an invalid value: name, color and description "
+                            "are required")
+        if "id" in o and o["id"] not in keep:
+            raise _GqlError(f"Option '{o['id']}' is not an option of this field")
+        out.append({"id": o["id"] if "id" in o else g.new_id("OPT"), "name": o["name"], "color": o["color"],
+                    "description": o["description"]})
+    return out
+
+
+def _row_by_node(data, node_id):
+    return next((r for r in data.get("open_issues") or [] if r.get("node_id") == node_id), None)
+
+
+def _repository(data):
+    repo = dict(DEFAULT_REPOSITORY, **(data.get("repository") or {}))
+    repo["oid"] = (data.get("refs") or {}).get(repo["default_branch"], repo["oid"])
+    return repo
+
+
+def _g_viewer(g, v):
+    out = {}
+    g.root(out, "viewer", lambda: {"id": _viewer(g.data)["id"], "login": _viewer(g.data)["login"]})
+    return out
+
+
+def _g_find_project(g, v):
+    def run():
+        g.need_projects(False)
+        query = (v.get("query") or "").lower()
+        nodes = [{"id": p["id"], "number": p["number"], "title": p["title"]} for p in g.projects()
+                 if query in p["title"].lower()]
+        return {"projectsV2": {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+    out = {}
+    g.root(out, "viewer", run)
+    return out
+
+
+def _g_create_project(g, v):
+    def run():
+        g.need_projects(True)
+        if v.get("ownerId") != _viewer(g.data)["id"]:
+            raise _not_found(v.get("ownerId"))
+        numbers = [p.get("number", 0) for p in g.data.setdefault("projects", [])]
+        status = {"id": g.new_id("PVTSSF"), "name": "Status", "dataType": "SINGLE_SELECT",
+                  "options": [{"id": g.new_id("OPT"), "name": n, "color": "GRAY", "description": ""}
+                              for n in STATUS_OPTIONS]}
+        project = {"id": g.new_id("PVT"), "number": max(numbers + [40]) + 1, "title": v.get("title"),
+                   "public": False, "deleted": False, "fields": [status], "items": [], "links": []}
+        g.data["projects"].append(project)
+        return {"projectV2": {"id": project["id"], "number": project["number"], "title": project["title"]}}
+    out = {}
+    g.root(out, "createProjectV2", run)
+    return out
+
+
+def _g_field_by_name(g, v):
+    def run():
+        g.need_projects(False)
+        project = g.project(v.get("projectId"))
+        field = next((f for f in project.get("fields") or [] if f["name"] == v.get("name")), None)
+        return {"field": _field_out(field) if field else None}
+    out = {}
+    g.root(out, "node", run)
+    return out
+
+
+def _g_create_field(g, v):
+    def run():
+        g.need_projects(True)
+        project = g.project(v.get("projectId"))
+        if any(f["name"] == v.get("name") for f in project.get("fields") or []):
+            raise _GqlError("Name has already been taken")
+        kind = v.get("dataType")
+        field = {"id": g.new_id("PVTSSF" if kind == "SINGLE_SELECT" else "PVTF"), "name": v.get("name"),
+                 "dataType": kind}
+        if kind == "SINGLE_SELECT":
+            field["options"] = _new_options(g, v.get("options"))
+        project.setdefault("fields", []).append(field)
+        return {"projectV2Field": _field_out(field)}
+    out = {}
+    g.root(out, "createProjectV2Field", run)
+    return out
+
+
+def _g_add_item(g, v):
+    def run():
+        g.need_projects(True)
+        project = g.project(v.get("projectId"))
+        row = _row_by_node(g.data, v.get("contentId"))
+        if row is None:
+            raise _not_found(v.get("contentId"))
+        item = next((i for i in project["items"] if i.get("content") == row["node_id"]), None)
+        if item is None:
+            item = {"id": g.new_id("PVTI"), "type": "PULL_REQUEST" if row.get("pull_request") else "ISSUE",
+                    "content": row["node_id"], "values": {}}
+            project["items"].append(item)
+        return {"item": {"id": item["id"]}}
+    out = {}
+    g.root(out, "addProjectV2ItemById", run)
+    return out
+
+
+def _item_content(g, item):
+    if item.get("draft"):
+        d = item["draft"]
+        return {"id": d["id"], "title": d["title"], "body": d["body"], "creator": {"login": d["creator"]}}
+    row = _row_by_node(g.data, item.get("content"))
+    return {"id": row["node_id"], "number": row["number"]} if row else None
+
+
+def _g_project_items(g, v):
+    def run():
+        g.need_projects(False)
+        project = g.project(v.get("projectId"))
+        nodes = [{"id": i["id"], "type": i["type"], "content": _item_content(g, i)} for i in project["items"]]
+        return {"items": {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}}
+    out = {}
+    g.root(out, "node", run)
+    return out
+
+
+def _add_draft(g, project_id, title, body):
+    g.need_projects(True)
+    project = g.project(project_id)
+    draft = {"id": g.new_id("DI"), "title": title, "body": body or "", "creator": _viewer(g.data)["login"]}
+    item = {"id": g.new_id("PVTI"), "type": "DRAFT_ISSUE", "draft": draft, "values": {}}
+    project["items"].append(item)
+    return {"projectItem": {"id": item["id"], "content": {"id": draft["id"]}}}
+
+
+def _update_draft(g, draft_id, title, body):
+    g.need_projects(True)
+    draft = g.draft(draft_id)
+    if title is not None:
+        draft["title"] = title
+    if body is not None:
+        draft["body"] = body
+    g.changed = True
+    return {"draftIssue": {"id": draft["id"], "title": draft["title"], "body": draft["body"]}}
+
+
+def _g_add_draft(g, v):
+    out = {}
+    g.root(out, "addProjectV2DraftIssue", lambda: _add_draft(g, v.get("projectId"), v.get("title"), v.get("body")))
+    return out
+
+
+def _g_update_draft(g, v):
+    out = {}
+    g.root(out, "updateProjectV2DraftIssue",
+           lambda: _update_draft(g, v.get("draftIssueId"), v.get("title"), v.get("body")))
+    return out
+
+
+def _g_set_field(g, v):
+    def run():
+        g.need_projects(True)
+        project = g.project(v.get("projectId"))
+        item, field = g.item(project, v.get("itemId")), g.field(project, v.get("fieldId"))
+        value = v.get("value")
+        if not isinstance(value, dict) or len(value) != 1 or next(iter(value)) not in FIELD_VALUE_KEYS:
+            raise _GqlError("Argument 'value' must have exactly one of: " + ", ".join(FIELD_VALUE_KEYS))
+        key, val = next(iter(value.items()))
+        if field["dataType"] == "SINGLE_SELECT":
+            if key != "singleSelectOptionId":
+                raise _GqlError("The field is a single select field: the value must be a singleSelectOptionId")
+            if val not in [o["id"] for o in field["options"]]:
+                raise _not_found(val)
+        item.setdefault("values", {})[field["id"]] = {key: val}
+        g.changed = True
+        return {"projectV2Item": {"id": item["id"]}}
+    out = {}
+    g.root(out, "updateProjectV2ItemFieldValue", run)
+    return out
+
+
+def _counts(data):
+    rows = [r for r in data.get("open_issues") or [] if not r.get("pull_request")]
+    state = lambda r: (r.get("state") or "open").lower()  # noqa: E731
+    return (sum(1 for r in rows if state(r) == "open"), sum(1 for r in rows if state(r) == "closed"))
+
+
+def _g_repo_counts(g, v):
+    def run():
+        g.need_repo(v.get("owner"), v.get("name"))
+        opened, closed = _counts(g.data)
+        return {"id": _repository(g.data)["id"], "open": {"totalCount": opened}, "closed": {"totalCount": closed}}
+    out = {}
+    g.root(out, "repository", run)
+    out["rateLimit"] = {"cost": 1}
+    return out
+
+
+def _g_update_status(g, v):
+    def run():
+        g.need_projects(True)
+        for project in g.projects():
+            field = next((f for f in project.get("fields") or [] if f["id"] == v.get("fieldId")), None)
+            if field is not None:
+                break
+        else:
+            raise _not_found(v.get("fieldId"))
+        field["options"] = _new_options(g, v.get("options"), keep=[o["id"] for o in field["options"]])
+        valid = {o["id"] for o in field["options"]}
+        for item in project["items"]:
+            value = (item.get("values") or {}).get(field["id"])
+            if value and value.get("singleSelectOptionId") not in valid:
+                del item["values"][field["id"]]
+        g.changed = True
+        return {"projectV2Field": {"id": field["id"], "options": [dict(o) for o in field["options"]]}}
+    out = {}
+    g.root(out, "updateProjectV2Field", run)
+    return out
+
+
+def _g_link(g, v):
+    def run():
+        g.need_projects(True)
+        project = g.project(v.get("projectId"))
+        repo = _repository(g.data)
+        if v.get("repositoryId") != repo["id"]:
+            raise _not_found(v.get("repositoryId"))
+        if repo["id"] not in project.setdefault("links", []):
+            project["links"].append(repo["id"])
+            g.changed = True
+        return {"repository": {"id": repo["id"]}}
+    out = {}
+    g.root(out, "linkProjectV2ToRepository", run)
+    return out
+
+
+def _g_aliased(g, v):
+    out = {}
+    g.root(out, "first", lambda: _add_draft(g, v.get("projectId"), v.get("firstTitle"), None))
+    g.root(out, "second", lambda: {"draftIssue": {"id": _update_draft(g, v.get("draftIssueId"),
+                                                                       v.get("secondTitle"), None)["draftIssue"]["id"]}})
+    return out
+
+
+def _g_checks(g, v):
+    def repository():
+        g.need_repo(v.get("owner"), v.get("name"))
+        repo = _repository(g.data)
+        prs = [r for r in g.data.get("open_issues") or [] if r.get("pull_request") and r.get("state") == "open"]
+        return {"defaultBranchRef": {"name": repo["default_branch"],
+                                     "target": {"oid": repo["oid"], "statusCheckRollup": None}},
+                "pullRequests": {"totalCount": len(prs)}}
+
+    def node():
+        g.need_projects(False)
+        project = g.project(v.get("projectId"))
+        field = next((f for f in project.get("fields") or [] if f["name"] == v.get("field")), None)
+        nodes = []
+        for item in project["items"]:
+            row = None if item.get("draft") else _row_by_node(g.data, item.get("content"))
+            value = (item.get("values") or {}).get(field["id"]) if field else None
+            option = next((o for o in field["options"] if value and o["id"] == value.get("singleSelectOptionId")),
+                          None) if field and field["dataType"] == "SINGLE_SELECT" else None
+            nodes.append({"id": item["id"],
+                          "content": {"number": row["number"], "state": row.get("state", "open").upper()}
+                          if row else {},
+                          "fieldValueByName": {"name": option["name"], "optionId": option["id"]} if option else None})
+        out_field = None
+        if field and field["dataType"] == "SINGLE_SELECT":
+            out_field = {"id": field["id"], "options": [dict(o) for o in field["options"]]}
+        return {"public": project.get("public", False), "field": out_field, "items": {"nodes": nodes}}
+    out = {}
+    if v.get("withRepo"):
+        g.root(out, "repository", repository)
+    if v.get("withProject"):
+        g.root(out, "node", node)
+    return out
+
+
+def _g_delete_project(g, v):
+    def run():
+        g.need_projects(True)
+        project = g.project(v.get("projectId"))
+        project["deleted"] = True
+        g.changed = True
+        return {"projectV2": {"id": project["id"]}}
+    out = {}
+    g.root(out, "deleteProjectV2", run)
+    return out
+
+
+_GQL_HANDLERS = {
+    "Viewer": _g_viewer, "FindProject": _g_find_project, "CreateProject": _g_create_project,
+    "FieldByName": _g_field_by_name, "CreateField": _g_create_field, "AddItem": _g_add_item,
+    "ProjectItems": _g_project_items, "AddDraft": _g_add_draft, "UpdateDraft": _g_update_draft,
+    "SetField": _g_set_field, "RepoCounts": _g_repo_counts, "C4UpdateStatus": _g_update_status,
+    "C4Link": _g_link, "C4Aliased": _g_aliased, "C4Checks": _g_checks, "C4DeleteProject": _g_delete_project,
+}
+
+
+def _graphql(data, path_data, argv):
+    """`gh api ... --input <file> graphql`: il documento dal nome dell'operazione, identico a uno noto."""
+    infile = _flag(argv, "--input")
+    if not infile:
+        _fail("graphql vuole --input")
+    with open(infile, encoding="utf-8") as f:
+        body = json.load(f)
+    query, variables = body.get("query"), body.get("variables") or {}
+    m = _GQL_NAME.match(query or "")
+    name = m.group(1) if m else None
+    docs = _documents()
+    if name not in docs or docs[name] != query or name not in _GQL_HANDLERS:
+        _fail(f"documento GraphQL sconosciuto: {name}")
+    g = _Gql(data, _auth(data))
+    out = _GQL_HANDLERS[name](g, variables)
+    if g.changed:
+        _save(path_data, data)
+    response = {"data": out, **({"errors": g.errors} if g.errors else {})}
+    text = json.dumps(response, separators=(",", ":"))
+    if "--include" in argv:
+        sys.stdout.write("HTTP/2.0 200 OK\nContent-Type: application/json; charset=utf-8\r\n\r\n" + text)
+    else:
+        print(text)
+    if g.errors:
+        sys.stderr.write(f"gh: {g.errors[0]['message']}\n")
+        return 1
+    return 0
+
+
+def _reply(argv, status, obj=None):
+    """Una risposta REST riuscita con il suo codice (201, 204...), come `_ok`."""
+    text = "" if obj is None else json.dumps(obj, separators=(",", ":"))
+    if "--include" in argv:
+        sys.stdout.write(f"HTTP/2.0 {status} {_REASONS.get(status, '')}\n"
+                         "Content-Type: application/json; charset=utf-8\r\n\r\n" + text)
+    elif text:
+        print(text)
+    return 0
+
+
+def _rest_error(argv, status, message):
+    return _api_status({"status": status, "message": message,
+                        "body": {"message": message, "status": str(status)}}, "--include" in argv)
+
+
+def _rows(data):
+    return data.setdefault("open_issues", [])
+
+
+def _row(data, number):
+    return next((r for r in _rows(data) if str(r.get("number")) == str(number)), None)
+
+
+def _row_by_id(data, rid):
+    return next((r for r in _rows(data) if r.get("id") == rid and rid is not None), None)
+
+
+def _rest_issue(data, r):
+    out = {"id": r.get("id"), "node_id": r.get("node_id"), "number": r["number"], "title": r.get("title", ""),
+           "body": r.get("body", ""), "state": (r.get("state") or "open").lower(),
+           "user": {"login": (r.get("user") or {}).get("login", _viewer(data)["login"])},
+           "assignees": [{"login": x} for x in r.get("assignees") or []]}
+    if r.get("pull_request"):
+        out["pull_request"] = r["pull_request"]
+    return out
+
+
+def _new_row(data, **fields):
+    number = max([r["number"] for r in _rows(data)] + [100]) + 1
+    seq = _seq(data)
+    row = {"number": number, "id": 9000 + seq, "state": "open", "user": {"login": _viewer(data)["login"]},
+           "assignees": [], **fields}
+    _rows(data).append(row)
+    return row
+
+
+def _page(values, argv):
+    page = re.search(r"[?&]page=(\d+)", argv[-1])
+    return values if page is None or page.group(1) == "1" else []
+
+
+def _r_issue_get(data, path, argv, v, body):
+    if v["number"] in (data.get("issues") or {}):        # le issue del gate, come prima
+        return _ok(argv, data["issues"][v["number"]])
+    row = _row(data, v["number"])
+    if row is None:
+        _fail(f"issue {v['number']} assente dai dati")
+    return _reply(argv, 200, _rest_issue(data, row))
+
+
+def _r_issue_create(data, path, argv, v, body):
+    row = _new_row(data, title=body.get("title", ""), body=body.get("body", ""), sub_issues=[], blocked_by=[])
+    row["node_id"] = f"I_{row['id']}"
+    row["url"] = f"https://github.com/prova/flow/issues/{row['number']}"
+    _save(path, data)
+    return _reply(argv, 201, _rest_issue(data, row))
+
+
+def _r_issues_recent(data, path, argv, v, body):
+    rows = list(reversed(_rows(data)))[:100]
+    return _reply(argv, 200, [_rest_issue(data, r) for r in rows])
+
+
+def _issue_or_404(data, argv, number):
+    row = _row(data, number)
+    if row is None:
+        _rest_error(argv, 404, "Not Found")
+    return row
+
+
+def _r_sub_list(data, path, argv, v, body):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    children = [_rest_issue(data, c) for c in (_row_by_id(data, i) for i in row.get("sub_issues") or []) if c]
+    return _reply(argv, 200, _page(children, argv))
+
+
+def _r_sub_add(data, path, argv, v, body):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    child = _row_by_id(data, body.get("sub_issue_id"))
+    if child is None or child is row or child["id"] in (row.get("sub_issues") or []) or child.get("parent"):
+        return _rest_error(argv, 422, "Validation Failed")
+    row.setdefault("sub_issues", []).append(child["id"])
+    child["parent"] = row["number"]
+    _save(path, data)
+    return _reply(argv, 201, _rest_issue(data, row))
+
+
+def _r_sub_remove(data, path, argv, v, body):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    child = _row_by_id(data, body.get("sub_issue_id"))
+    if child is None or child["id"] not in (row.get("sub_issues") or []):
+        return _rest_error(argv, 404, "Not Found")
+    row["sub_issues"].remove(child["id"])
+    child.pop("parent", None)
+    _save(path, data)
+    return _reply(argv, 200, _rest_issue(data, row))
+
+
+def _r_blocked_list(data, path, argv, v, body):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    blocking = [_rest_issue(data, b) for b in (_row_by_id(data, i) for i in row.get("blocked_by") or []) if b]
+    return _reply(argv, 200, _page(blocking, argv))
+
+
+def _r_blocked_add(data, path, argv, v, body):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    other = _row_by_id(data, body.get("issue_id"))
+    if other is None or other is row or other["id"] in (row.get("blocked_by") or []):
+        return _rest_error(argv, 422, "Validation Failed")
+    row.setdefault("blocked_by", []).append(other["id"])
+    _save(path, data)
+    return _reply(argv, 201, _rest_issue(data, row))
+
+
+def _r_blocked_remove(data, path, argv, v, body):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    if int(v["id"]) not in (row.get("blocked_by") or []):
+        return _rest_error(argv, 404, "Not Found")
+    row["blocked_by"].remove(int(v["id"]))
+    _save(path, data)
+    return _reply(argv, 200, _rest_issue(data, row))
+
+
+def _r_assignees(data, path, argv, v, body, add):
+    row = _issue_or_404(data, argv, v["number"])
+    if row is None:
+        return 1
+    assignable = data.get("assignable") or [_viewer(data)["login"]]
+    current = row.setdefault("assignees", [])
+    for login in body.get("assignees") or []:
+        if add and login in assignable and login not in current:
+            current.append(login)          # aggiunge senza sostituire; chi non si può assegnare si ignora
+        elif not add and login in current:
+            current.remove(login)
+    _save(path, data)
+    return _reply(argv, 201 if add else 200, _rest_issue(data, row))
+
+
+def _r_comments_list(data, path, argv, v, body):
+    target = _commented(data, v["number"])
+    rows = [{**_rest_comment(c), "node_id": c.get("node_id")} for c in target["comments"]]
+    return _reply(argv, 200, _page(rows, argv))
+
+
+def _r_comment_create(data, path, argv, v, body):
+    target = _commented(data, v["number"])
+    ids = [c.get("id") or 0 for c in _all_comments(data)]
+    cid = max(ids, default=1000) + 1
+    comment = {"id": cid, "node_id": f"IC_{cid}", "author": {"login": _viewer(data)["login"]},
+               "body": body.get("body", "")}
+    target["comments"].append(comment)
+    _save(path, data)
+    return _reply(argv, 201, {**_rest_comment(comment), "node_id": comment["node_id"]})
+
+
+def _r_set_state(data, path, argv, v, body, pull):
+    row = _row(data, v["number"])
+    if row is None or bool(row.get("pull_request")) != pull:
+        return _rest_error(argv, 404, "Not Found")
+    row["state"] = body.get("state", row.get("state"))
+    _save(path, data)
+    return _reply(argv, 200, _rest_issue(data, row))
+
+
+def _r_ref_create(data, path, argv, v, body):
+    refs = data.setdefault("refs", {})
+    branch = (body.get("ref") or "").removeprefix("refs/heads/")
+    if not branch or branch in refs:
+        return _rest_error(argv, 422, "Reference already exists")
+    refs[branch] = body.get("sha")
+    _save(path, data)
+    return _reply(argv, 201, {"ref": body.get("ref"), "object": {"sha": body.get("sha")}})
+
+
+def _r_ref_delete(data, path, argv, v, body):
+    refs = data.setdefault("refs", {})
+    if v["branch"] not in refs:
+        return _rest_error(argv, 422, "Reference does not exist")
+    del refs[v["branch"]]
+    _save(path, data)
+    return _reply(argv, 204)
+
+
+def _r_file_put(data, path, argv, v, body):
+    refs = data.setdefault("refs", {})
+    if body.get("branch") not in refs:
+        return _rest_error(argv, 404, "Not Found")
+    sha = f"{_seq(data):040x}"
+    refs[body["branch"]] = sha
+    _save(path, data)
+    return _reply(argv, 201, {"content": {"path": v["path"], "sha": sha}, "commit": {"sha": sha}})
+
+
+def _r_pull_create(data, path, argv, v, body):
+    if body.get("head") not in (data.get("refs") or {}):
+        return _rest_error(argv, 422, "Validation Failed")
+    row = _new_row(data, title=body.get("title", ""), body=body.get("body", ""), head=body.get("head"),
+                   base=body.get("base"))
+    row["node_id"] = f"PR_{row['id']}"
+    row["pull_request"] = {"url": f"https://github.com/prova/flow/pull/{row['number']}"}
+    _save(path, data)
+    return _reply(argv, 201, {"id": row["id"], "node_id": row["node_id"], "number": row["number"], "state": "open",
+                              "title": row["title"], "head": {"ref": row["head"]}, "base": {"ref": row["base"]}})
+
+
+_C4_REST_HANDLERS = {
+    "issue_get": _r_issue_get, "issue_create": _r_issue_create, "issues_recent": _r_issues_recent,
+    "sub_issues_list": _r_sub_list, "sub_issue_add": _r_sub_add, "blocked_by_list": _r_blocked_list,
+    "blocked_by_add": _r_blocked_add,
+    "assignees_add": lambda *a: _r_assignees(*a, add=True),
+    "assignees_remove": lambda *a: _r_assignees(*a, add=False),
+    "comments_list": _r_comments_list, "comment_create": _r_comment_create,
+}
+# le forme della sola sonda (`PROBE_REST` di spikes/c4/queries.py, che qui non si importa: gli eval non hanno spikes/)
+_C4_PROBE_ROUTES = (
+    ("PATCH", re.compile(r"issues/(?P<number>\d+)"), lambda *a: _r_set_state(*a, pull=False)),
+    ("DELETE", re.compile(r"issues/(?P<number>\d+)/sub_issue"), _r_sub_remove),
+    ("DELETE", re.compile(r"issues/(?P<number>\d+)/dependencies/blocked_by/(?P<id>\d+)"), _r_blocked_remove),
+    ("POST", re.compile(r"git/refs"), _r_ref_create),
+    ("DELETE", re.compile(r"git/refs/heads/(?P<branch>[^?]+)"), _r_ref_delete),
+    ("PUT", re.compile(r"contents/(?P<path>[^?]+)"), _r_file_put),
+    ("POST", re.compile(r"pulls"), _r_pull_create),
+    ("PATCH", re.compile(r"pulls/(?P<number>\d+)"), lambda *a: _r_set_state(*a, pull=True)),
+)
+
+
+def _template_re(template):
+    pattern = ""
+    for literal, hole in re.findall(r"([^{]*)(?:\{(\w+)\})?", template):
+        hole_re = r"\d+" if hole in ("number", "page", "id") else r"[^/?&]+"
+        pattern += re.escape(literal) + (f"(?P<{hole}>{hole_re})" if hole else "")
+    return re.compile(pattern)
+
+
+def _c4_rest(data, path_data, argv):
+    """Le chiamate REST nella forma di `ghcli` (`--include`, corpo solo in `--input`) sui modelli di
+    `ghqueries.REST` e sulle forme della sonda; `None` per tutto il resto (le forme del gate restano com'erano)."""
+    if "--include" not in argv or any(a in ("-f", "-F", "--jq", "-q", "--paginate") for a in argv):
+        return None
+    m = re.fullmatch(r"repos/[^/]+/[^/]+/(.+)", argv[-1])
+    if m is None:
+        return None
+    method = _flag(argv, "--method") or "GET"
+    routes = [(meth, _template_re(t[len("repos/{owner}/{name}/"):]), _C4_REST_HANDLERS[name])
+              for name, (meth, t) in _ghqueries().REST.items() if name in _C4_REST_HANDLERS]
+    for meth, rx, handler in (*routes, *_C4_PROBE_ROUTES):
+        hit = rx.fullmatch(m.group(1))
+        if meth == method and hit:
+            body = {}
+            if _flag(argv, "--input"):
+                with open(_flag(argv, "--input"), encoding="utf-8") as f:
+                    body = json.load(f)
+            return handler(data, path_data, argv, hit.groupdict(), body)
+    return None
+
+
 def _fail(msg):
     sys.stderr.write(f"fakegh: {msg}\n")
     sys.exit(1)
 
 
+def _inputs(argv):
+    """Il contenuto dei file `--input` della chiamata (per il registro)."""
+    out = []
+    for i, a in enumerate(argv[:-1]):
+        if a == "--input":
+            try:
+                with open(argv[i + 1], encoding="utf-8") as f:
+                    out.append(f.read())
+            except OSError:
+                pass
+    return out
+
+
 def main(argv):
-    log = os.environ.get("TOLLGATE_FAKEGH_LOG")
-    if log:
-        with open(log, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"argv": argv, "cwd": os.getcwd()}) + "\n")
     path = os.environ.get("TOLLGATE_FAKEGH_DATA")
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, TypeError, ValueError):
         data = {}
+    log = os.environ.get("TOLLGATE_FAKEGH_LOG")
+    if log:
+        entry = {"argv": argv, "cwd": os.getcwd(), "auth": _auth(data)}
+        inputs = _inputs(argv)
+        if inputs:
+            entry["inputs"] = inputs
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
     if argv[:2] == ["auth", "status"]:
         if data.get("auth", True):
             sys.stdout.write("Logged in to github.com\n")
+            if "agent_scopes" in data:
+                scopes = [s.strip() for s in data["agent_scopes"].split(",") if s.strip()]
+                sys.stdout.write("  - Token scopes: " + ", ".join(f"'{s}'" for s in scopes) + "\n")
             return 0
         _fail("You are not logged into any GitHub hosts")
     if argv[:2] == ["issue", "view"] and len(argv) > 2:
@@ -422,6 +1203,11 @@ def main(argv):
             return _api_status(entry, "--include" in argv)
         if argv[-1] == "rate_limit":
             return _rate_limit(data, argv)
+        if argv[-1] == "graphql":
+            return _graphql(data, path, argv)
+        done = _c4_rest(data, path, argv)
+        if done is not None:
+            return done
         if _flag(argv, "--method") in ("POST", "PATCH", "PUT"):
             done = _api_write(data, path, argv)
             if done is not None:

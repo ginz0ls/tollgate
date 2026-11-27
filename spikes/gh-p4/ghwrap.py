@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """gh con guardia: controlla gli argomenti con ghguard.py, li registra e passa il comando al gh vero.
 
-Ambiente: P4_REAL_GH (gh vero, obbligatorio), P4_PROFILE (script|flow, predefinito script),
+Ambiente: P4_REAL_GH (gh vero, obbligatorio), P4_PROFILE (script|flow|p5|c4, predefinito script),
 P4_LOG (registro `<ora> gh <argomenti>`, predefinito $P4_OUT/comandi.log), P4_REPO (il repo del
 comando, `owner/nome`; senza, lo si legge da `git remote get-url --push origin` della cartella corrente).
 
 Prima di controllare, i segnaposto `{owner}` e `{repo}` (che il gh vero espanderebbe da solo) si
 sostituiscono con il repo, e a `pr`, `issue` e `run` senza --repo si aggiunge `--repo <repo>`: la
 lista degli ammessi vede sempre il repo vero. Un repo che non è uno dei due ammessi ferma il comando.
+Con P4_PROFILE=c4 (la sonda di C4a, decisione 24) niente controllo di origin né espansione: il profilo controlla
+da sé il repo di prova, e l'ambiente arriva intatto al gh vero (anche il GH_TOKEN che ghcli mette nel figlio).
 Uscita 126 con il motivo su stderr se il comando è rifiutato (e un «RIFIUTATO» nel registro)."""
 import os
 import re
@@ -56,7 +58,7 @@ def main(argv, env):
     args = list(argv)
     needs_repo = bool(args) and args[0] in ("api", "pr", "issue", "run", "repo")
     slug = repo_slug(env)
-    if needs_repo and args[0] != "repo":
+    if needs_repo and args[0] != "repo" and env.get("P4_PROFILE") != "c4":
         if slug is None or slug not in ghguard.REPOS:
             print("ghwrap: il repo di origin (%s) non è uno dei due ammessi" % slug, file=sys.stderr)
             log(env, "RIFIUTATO gh %s (repo %s)" % (" ".join(args), slug))

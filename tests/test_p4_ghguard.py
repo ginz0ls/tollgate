@@ -1039,5 +1039,353 @@ class FlowCheckTest(unittest.TestCase):
         self.assertEqual(out.strip().split("\t"), ["passo1", "s-1", "/tmp/tollgate-p4/flow/protected"])
 
 
+
+# ---------------------------------------------------------------- profilo c4 (sonda di C4a, decisione 24)
+
+C4_QUERIES = ROOT / "spikes" / "c4" / "queries.py"
+ENVGH = ROOT / "tests" / "envgh.py"
+OWNER = ghguard.OWNER
+PROBE_NAME = "tollgate-c4-probe"
+
+
+def load_c4_queries():
+    spec = importlib.util.spec_from_file_location("c4_queries_test", C4_QUERIES)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Variabili di esempio per ogni documento di `C4_DOCUMENTS`, con gli id registrati in `CREATED`.
+C4_SAMPLES = {
+    "Viewer": {},
+    "FindProject": {"query": PROBE_NAME, "after": None},
+    "CreateProject": {"ownerId": "U_viewer", "title": f"{PROBE_NAME} prova"},
+    "FieldByName": {"projectId": "PVT_p", "name": "Status"},
+    "CreateField": {"projectId": "PVT_p", "name": "Fetta", "dataType": "SINGLE_SELECT",
+                    "options": [{"name": "uno", "color": "GRAY", "description": ""}]},
+    "AddItem": {"projectId": "PVT_p", "contentId": "I_101"},
+    "ProjectItems": {"projectId": "PVT_p", "after": None},
+    "AddDraft": {"projectId": "PVT_p", "title": "prova C4 bozza", "body": "b"},
+    "UpdateDraft": {"draftIssueId": "DI_d", "title": "t", "body": "b"},
+    "SetField": {"projectId": "PVT_p", "itemId": "PVTI_i", "fieldId": "PVTSSF_f",
+                 "value": {"singleSelectOptionId": "OPT_o"}},
+    "RepoCounts": {"owner": OWNER, "name": PROBE_NAME},
+    "C4UpdateStatus": {"fieldId": "PVTSSF_f",
+                       "options": [{"id": "OPT_o", "name": "Todo", "color": "GRAY", "description": ""}]},
+    "C4Link": {"projectId": "PVT_p", "repositoryId": "R_repo"},
+    "C4Aliased": {"projectId": "PVT_p", "firstTitle": "a", "draftIssueId": "DI_d", "secondTitle": "b"},
+    "C4Checks": {"projectId": "PVT_p", "owner": OWNER, "name": PROBE_NAME, "field": "Status", "withRepo": True,
+                 "withProject": False},
+    "C4DeleteProject": {"projectId": "PVT_p"},
+}
+C4_CREATED = {"viewer": {"id": "U_viewer", "login": OWNER}, "logins": [OWNER], "repo": "R_repo",
+              "projects": [{"id": "PVT_p", "number": 41, "title": f"{PROBE_NAME} prova", "deleted": False}],
+              "ids": ["PVTSSF_f", "OPT_o", "PVTI_i", "DI_d"],
+              "issues": [{"number": 101, "id": 9001, "node_id": "I_101"},
+                         {"number": 102, "id": 9002, "node_id": "I_102"}],
+              "pulls": [{"number": 103, "id": 9003, "node_id": "PR_103"}], "branches": [], "links": []}
+
+
+def id_paths(value, path=()):
+    """I percorsi delle chiavi `id` o `…Id` dentro le variabili, a qualunque profondità."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key == "id" or key.endswith("Id"):
+                yield path + (key,)
+            yield from id_paths(inner, path + (key,))
+    elif isinstance(value, list):
+        for i, inner in enumerate(value):
+            yield from id_paths(inner, path + (i,))
+
+
+def replaced(value, path, new):
+    value = json.loads(json.dumps(value))
+    target = value
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = new
+    return value
+
+
+class C4ProfileTest(GuardBase):
+    """Profilo `c4`: solo i documenti di `C4_DOCUMENTS`, il repo di prova e gli id registrati nel file dei creati."""
+
+    def setUp(self):
+        super().setUp()
+        self.queries = load_c4_queries()
+        self.inputs = self.tmp / "c4-tmp"
+        self.inputs.mkdir()
+        self.created = self.tmp / "creati.json"
+        self.created.write_text(json.dumps(C4_CREATED))
+        patcher = mock.patch.dict(os.environ, {"P4_TMP": str(self.inputs), "C4_CREATED": str(self.created)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.n = 0
+
+    def ok4(self, *args):
+        self.ok(*args, profile="c4")
+
+    def no4(self, *args):
+        self.no(*args, profile="c4")
+
+    def infile(self, body):
+        self.n += 1
+        f = self.inputs / f"gh-input-{self.n}.json"
+        f.write_text(json.dumps(body))
+        return str(f)
+
+    def gql(self, name, variables=None, query=None, hostname=True):
+        doc = self.queries.C4_DOCUMENTS[name] if query is None else query
+        f = self.infile({"query": doc, "variables": C4_SAMPLES[name] if variables is None else variables})
+        return ["api", *(["--hostname", "github.com"] if hostname else []), "--method", "POST", "--include",
+                "--input", f, "graphql"]
+
+    def rest(self, method, path, body=None, hostname=False):
+        args = ["api", *(["--hostname", "github.com"] if hostname else []),
+                *(["--method", method] if method != "GET" else []), "--include"]
+        if body is not None:
+            args += ["--input", self.infile(body)]
+        return args + [path]
+
+    def repo(self, rest, owner=OWNER, name=PROBE_NAME):
+        return f"repos/{owner}/{name}/{rest}"
+
+    def test_c4_allows_product_documents(self):
+        self.assertEqual(set(C4_SAMPLES), set(self.queries.C4_DOCUMENTS))
+        for name in self.queries.C4_DOCUMENTS:
+            self.ok4(*self.gql(name))
+
+    def test_c4_refuses_unknown_query(self):
+        for name, doc in self.queries.C4_DOCUMENTS.items():
+            self.no4(*self.gql(name, query=doc + " "))
+            self.no4(*self.gql(name, query=doc.replace(" ", "  ", 1)))
+        self.no4(*self.gql("Viewer", query="query Viewer { viewer { id login email } }"))
+        f = self.infile({"query": self.queries.C4_DOCUMENTS["Viewer"], "variables": {}, "operationName": "Viewer"})
+        self.no4("api", "--method", "POST", "--include", "--input", f, "graphql")
+        self.no4("api", "--method", "POST", "--include", "graphql")
+        self.no4("api", "--include", "--input", self.infile({"query": self.queries.C4_DOCUMENTS["Viewer"],
+                                                            "variables": {}}), "graphql")
+
+    def test_c4_create_project_title_prefix(self):
+        self.ok4(*self.gql("CreateProject", {"ownerId": "U_viewer", "title": f"{PROBE_NAME}-s15"}))
+        for title in ("altro", f"x{PROBE_NAME}", ""):
+            self.no4(*self.gql("CreateProject", {"ownerId": "U_viewer", "title": title}))
+
+    def test_c4_every_id_registered(self):
+        checked = []
+        for name, variables in C4_SAMPLES.items():
+            for path in id_paths(variables):
+                self.no4(*self.gql(name, replaced(variables, path, "X_non_registrato")))
+                checked.append((name, path))
+        self.assertIn(("C4UpdateStatus", ("fieldId",)), checked)
+        self.assertIn(("SetField", ("value", "singleSelectOptionId")), checked)
+        self.assertIn(("C4Aliased", ("draftIssueId",)), checked)
+        self.assertIn(("C4UpdateStatus", ("options", 0, "id")), checked)
+        documented = {(n, (v,)) for n, doc in self.queries.C4_DOCUMENTS.items()
+                      for v in __import__("re").findall(r"\$(\w+)\s*:\s*\[?ID!?", doc)}
+        self.assertLessEqual(documented, set(checked))
+        # l'ownerId di CreateProject è registrato ma non è il Viewer del token: negato
+        self.no4(*self.gql("CreateProject", {"ownerId": "PVT_p", "title": f"{PROBE_NAME} prova"}))
+        # un id registrato che non è una stringa, o una lista con un id non registrato
+        self.no4(*self.gql("AddItem", {"projectId": "PVT_p", "contentId": 9001}))
+        self.no4(*self.gql("C4UpdateStatus", {"fieldId": "PVTSSF_f", "options": [
+            {"id": "OPT_o", "name": "a", "color": "GRAY", "description": ""},
+            {"id": "OPT_altro", "name": "b", "color": "GRAY", "description": ""}]}))
+        # senza il file dei creati nessun id è registrato
+        with mock.patch.dict(os.environ, {"C4_CREATED": str(self.tmp / "manca.json")}):
+            self.no4(*self.gql("FieldByName"))
+            self.ok4(*self.gql("Viewer"))
+
+    def test_c4_id_variables_named_id(self):
+        import re
+        for name, doc in self.queries.C4_DOCUMENTS.items():
+            found = re.findall(r"\$(\w+)\s*:\s*(\[?)\s*ID\b", doc)
+            for variable, _ in found:
+                self.assertTrue(variable.endswith("Id"), f"{name}: ${variable} è di tipo ID")
+            self.assertTrue(doc.lstrip().startswith(("query " + name, "mutation " + name)), name)
+
+    def test_c4_repo_names_only_the_probe_repo(self):
+        self.ok4(*self.gql("RepoCounts", {"owner": OWNER.upper(), "name": PROBE_NAME.upper()}))
+        for owner, name in ((OWNER, "tollgate"), ("altro", PROBE_NAME), (OWNER, PROBE_NAME + "x")):
+            self.no4(*self.gql("RepoCounts", {"owner": owner, "name": name}))
+            self.no4(*self.gql("C4Checks", {"projectId": "PVT_p", "owner": owner, "name": name, "field": "Status",
+                                            "withRepo": True, "withProject": False}))
+
+    def test_c4_hostname_optional_and_auth_status(self):
+        for hostname in (True, False):
+            self.ok4(*self.gql("Viewer", hostname=hostname))
+            self.ok4(*self.rest("GET", "rate_limit", hostname=hostname))
+            self.ok4(*self.rest("GET", self.repo("issues?state=all&sort=created&direction=desc&per_page=100"),
+                                hostname=hostname))
+            self.ok4(*self.rest("POST", self.repo("issues"), {"title": "prova C4", "body": "x"}, hostname=hostname))
+        self.ok4("auth", "status")
+        self.ok4("--version")
+        for args in (["auth", "status", "--show-token"], ["auth", "status", "-t"], ["auth", "login"],
+                     ["auth", "refresh"], ["--version", "x"]):
+            self.no4(*args)
+        # gli argomenti esatti che ghcli costruisce (con e senza token), con il file --input ricreato al suo posto
+        self.ok4(*self.ghcli_argv("graphql", token=True))
+        self.ok4(*self.ghcli_argv("graphql", token=False))
+        self.ok4(*self.ghcli_argv("rest", token=True))
+        self.ok4(*self.ghcli_argv("rate_limit", token=True))
+        self.ok4(*self.ghcli_argv("rate_limit", token=False))
+
+    def ghcli_argv(self, kind, token):
+        from tollgate_core import ghcli, ghqueries
+        from tests.helpers import TempState
+        ts = TempState()
+        self.addCleanup(ts.cleanup)
+        spec, log = self.tmp / "envgh.json", self.tmp / f"envgh-{kind}-{token}.log"
+        spec.write_text(json.dumps({"log": str(log), "stdout": "HTTP/2.0 200 OK\n\r\n{}"}))
+        secret = ghcli.Secret("PROVA-123") if token else None
+        with mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ENVGH), "TOLLGATE_ENVGH_SPEC": str(spec)}):
+            if kind == "graphql":
+                ghcli.graphql(ts.state, ghqueries.GRAPHQL["Viewer"], {}, token=secret, tmpdir=self.inputs, timeout=10)
+            elif kind == "rest":
+                method, path = ghqueries.REST["issue_create"]
+                ghcli.rest(ts.state, method, path.format(owner=OWNER, name=PROBE_NAME),
+                           body={"title": "prova C4", "body": "x"}, token=secret, tmpdir=self.inputs, timeout=10)
+            else:
+                method, path = ghqueries.REST["rate_limit"]
+                ghcli.rest(ts.state, method, path, token=secret, tmpdir=self.inputs, timeout=10)
+        entry = json.loads(log.read_text().splitlines()[-1])
+        argv = entry["argv"]
+        if "input" in entry:
+            Path(argv[argv.index("--input") + 1]).write_text(entry["input"])
+        return argv
+
+    def test_c4_rest_only_probe_repo(self):
+        for path in (f"repos/{OWNER}/tollgate/issues", f"users/{OWNER}/projectsV2/1/items/2",
+                     f"repos/{OWNER}/tollgate-p4-detect/issues/1", f"repos/altro/{PROBE_NAME}/issues/101",
+                     f"repos/{OWNER}/{PROBE_NAME}x/issues/101", f"repos/{OWNER}/{PROBE_NAME}/../tollgate/issues",
+                     "user", "user/repos", "graphql/x", f"repos/{OWNER}/{PROBE_NAME}"):
+            self.no4(*self.rest("GET", path))
+        self.no4(*self.rest("PATCH", f"users/{OWNER}/projectsV2/1/items/2", {"field": 1}))
+        # il repo di prova con proprietario e nome in maiuscolo (S19) resta il repo di prova
+        self.ok4(*self.rest("GET", self.repo("issues/101", OWNER.upper(), PROBE_NAME.upper())))
+
+    def test_c4_rest_forms_of_the_probe(self):
+        n = "issues/101"
+        self.ok4(*self.rest("GET", self.repo(n)))
+        self.ok4(*self.rest("PATCH", self.repo(n), {"state": "closed"}))
+        self.no4(*self.rest("PATCH", self.repo(n), {"state": "closed", "title": "x"}))
+        self.no4(*self.rest("PATCH", self.repo("issues/999"), {"state": "closed"}))
+        self.ok4(*self.rest("GET", self.repo(n + "/sub_issues?per_page=100&page=1")))
+        self.ok4(*self.rest("POST", self.repo(n + "/sub_issues"), {"sub_issue_id": 9002}))
+        self.no4(*self.rest("POST", self.repo(n + "/sub_issues"), {"sub_issue_id": 1234}))
+        self.ok4(*self.rest("DELETE", self.repo(n + "/sub_issue"), {"sub_issue_id": 9002}))
+        self.ok4(*self.rest("GET", self.repo(n + "/dependencies/blocked_by?per_page=100&page=2")))
+        self.ok4(*self.rest("POST", self.repo(n + "/dependencies/blocked_by"), {"issue_id": 9002}))
+        self.no4(*self.rest("POST", self.repo(n + "/dependencies/blocked_by"), {"issue_id": 1234}))
+        self.ok4(*self.rest("DELETE", self.repo(n + "/dependencies/blocked_by/9002")))
+        self.no4(*self.rest("DELETE", self.repo(n + "/dependencies/blocked_by/1234")))
+        self.ok4(*self.rest("POST", self.repo(n + "/assignees"), {"assignees": [OWNER]}))
+        self.no4(*self.rest("POST", self.repo(n + "/assignees"), {"assignees": ["qualcun-altro"]}))
+        self.ok4(*self.rest("DELETE", self.repo(n + "/assignees"), {"assignees": [OWNER]}))
+        self.ok4(*self.rest("GET", self.repo(n + "/comments?per_page=100&page=1")))
+        self.ok4(*self.rest("POST", self.repo(n + "/comments"), {"body": "x"}))
+        self.no4(*self.rest("POST", self.repo("issues"), {"title": "altro titolo", "body": "x"}))
+        self.ok4(*self.rest("POST", self.repo("git/refs"), {"ref": "refs/heads/c4-probe-1", "sha": "a" * 40}))
+        self.no4(*self.rest("POST", self.repo("git/refs"), {"ref": "refs/heads/main", "sha": "a" * 40}))
+        self.ok4(*self.rest("DELETE", self.repo("git/refs/heads/c4-probe-1")))
+        self.no4(*self.rest("DELETE", self.repo("git/refs/heads/main")))
+        put = {"message": "sonda", "content": "eA==", "branch": "c4-probe-1"}
+        self.ok4(*self.rest("PUT", self.repo("contents/c4-probe.txt"), put))
+        self.no4(*self.rest("PUT", self.repo("contents/c4-probe.txt"), dict(put, branch="main")))
+        self.no4(*self.rest("PUT", self.repo("contents/README.md"), put))
+        self.ok4(*self.rest("POST", self.repo("pulls"), {"title": "t", "head": "c4-probe-1", "base": "main", "body": "b"}))
+        self.no4(*self.rest("POST", self.repo("pulls"), {"title": "t", "head": "main", "base": "c4-probe-1"}))
+        self.ok4(*self.rest("PATCH", self.repo("pulls/103"), {"state": "closed"}))
+        self.no4(*self.rest("PATCH", self.repo("pulls/103"), {"state": "closed", "base": "x"}))
+        self.no4(*self.rest("PUT", self.repo("pulls/103/merge"), {}))
+        # un metodo diverso da quello del modello, un --input fuori dalla cartella dei file temporanei, un GET con corpo
+        self.no4(*self.rest("DELETE", self.repo(n)))
+        self.no4("api", "--method", "PATCH", "--include", "--input", "/etc/passwd", self.repo(n))
+        self.no4(*self.rest("GET", self.repo(n), {"state": "closed"}))
+
+    def test_c4_forbidden(self):
+        for args in (["auth", "token"], ["api", "user"], ["api", "--include", "user"], ["repo", "delete", ghguard.C4_REPO],
+                     ["repo", "edit", ghguard.C4_REPO, "--visibility", "public"], ["repo", "create", ghguard.C4_REPO],
+                     ["api", "--include", self.repo("actions/secrets")],
+                     ["api", "--include", self.repo("actions/secrets/X")],
+                     ["api", "--method", "PATCH", "--include", "--input", self.infile({"private": False}), self.repo("")],
+                     ["issue", "list", "--repo", ghguard.C4_REPO], ["pr", "list", "--repo", ghguard.C4_REPO],
+                     ["project", "list"], ["secret", "set", "X"]):
+            self.no4(*args)
+        for host in ("altro.example", "github.com.altro.example", "api.github.com"):
+            self.no4("api", "--hostname", host, "--include", "rate_limit")
+            self.no4(*["api", "--hostname", host, *self.gql("Viewer", hostname=False)[1:]])
+        # opzioni fuori dall'elenco, ripetute o senza --include
+        self.no4("api", "rate_limit")
+        self.no4("api", "--include", "--paginate", "rate_limit")
+        self.no4("api", "--include", "--jq", ".", "rate_limit")
+        self.no4("api", "--include", "-H", "Accept: x", "rate_limit")
+        self.no4("api", "--include", "--include", "rate_limit")
+        self.no4("api", "--include", "-X", "GET", "rate_limit")
+        self.no4("api", "--include", "-f", "a=b", self.repo("issues"))
+        self.no4("api", "--include", "--hostname=github.com", "rate_limit")
+        self.no4(*self.gql("Viewer")[:-1], "rate_limit")
+        with mock.patch.dict(os.environ, {"GH_DEBUG": "api"}):
+            self.no4(*self.gql("Viewer"))
+
+    def test_c4_wrapper_keeps_gh_token_and_refuses_other_repo(self):
+        spec, log = self.tmp / "envgh-wrap.json", self.tmp / "envgh-wrap.log"
+        spec.write_text(json.dumps({"log": str(log), "stdout": "HTTP/2.0 200 OK\n\r\n{}"}))
+        wlog = self.tmp / "comandi.log"
+        env = {"PATH": os.environ["PATH"], "P4_REAL_GH": str(ENVGH), "P4_PROFILE": "c4", "P4_LOG": str(wlog),
+               "P4_TMP": str(self.inputs), "C4_CREATED": str(self.created), "TOLLGATE_ENVGH_SPEC": str(spec),
+               "GH_TOKEN": "PROVA-123"}
+
+        def wrap(*args, **over):
+            return subprocess.run([sys.executable, "-B", "-I", str(GH4 / "ghwrap.py"), *args], capture_output=True,
+                                  text=True, env={**env, **over}, cwd=self.tmp)
+
+        r = wrap("api", "--hostname", "github.com", "--include", "rate_limit")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        entries = [json.loads(x) for x in log.read_text().splitlines()]
+        self.assertEqual(entries[-1]["argv"], ["api", "--hostname", "github.com", "--include", "rate_limit"])
+        self.assertEqual(entries[-1]["gh_token"], "match")
+        r = wrap(*self.gql("Viewer"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(log.read_text().splitlines()[-1])["gh_token"], "match")
+        before = len(log.read_text().splitlines())
+        r = wrap("api", "--include", f"repos/{OWNER}/altro/issues")
+        self.assertEqual(r.returncode, 126)
+        self.assertEqual(len(log.read_text().splitlines()), before)
+        self.assertIn("RIFIUTATO", wlog.read_text())
+        self.assertNotIn("PROVA-123", wlog.read_text() + r.stderr + r.stdout)
+        # con il profilo script il controllo di origin resta: un repo che non è dei due di P4 ferma tutto
+        r = wrap("api", "--include", self.repo("issues/101"), P4_PROFILE="script")
+        self.assertEqual(r.returncode, 126)
+        self.assertIn("non è uno dei due ammessi", r.stderr)
+        self.assertEqual(len(log.read_text().splitlines()), before)
+
+    def test_other_profiles_unchanged(self):
+        f = self.infile({"query": self.queries.C4_DOCUMENTS["Viewer"], "variables": {}})
+        flow_body = f"{self.tmp}/flow/wt/.tollgate-run/7/pr-body.md"
+        table = (
+            ("script", ["api", f"repos/{PROT}/pulls/3"], True),
+            ("script", ["api", "user"], False),
+            ("flow", ["pr", "create", "--repo", PROT, "--base", "main", "--head", "tg/7-x", "--title", "t",
+                      "--body-file", flow_body], True),
+            ("flow", ["issue", "create", "--repo", PROT, "--title", "x"], False),
+            ("p5", ["auth", "status"], True),
+            ("p5", ["auth", "token"], False),
+        )
+        with mock.patch.dict(os.environ, {"P4_TMP": str(self.tmp / "flow"), "P5_PR_REGISTRY": str(self.tmp / "prs.txt")}):
+            for profile, args, allowed in table:
+                (self.ok if allowed else self.no)(*args, profile=profile)
+            for profile in ("script", "flow", "p5"):
+                for args in (["api", "graphql"], ["api", "--method", "POST", "--include", "--input", f, "graphql"],
+                             ["api", "--hostname", "github.com", "--method", "POST", "--include", "--input", f,
+                              "graphql"],
+                             ["api", "--include", "rate_limit"], ["api", "--hostname", "github.com", "--include",
+                                                                  "rate_limit"],
+                             ["api", "--include", self.repo("issues/101")]):
+                    self.no(*args, profile=profile)
+        self.assertIn("c4", ghguard.PROFILES)
+        self.assertEqual(ghguard.C4_REPO, f"{OWNER}/{PROBE_NAME}")
+
+
 if __name__ == "__main__":
     unittest.main()

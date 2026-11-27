@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 
-from . import boardtoken, db, ghcli, paths
+from . import boardtoken, db, ghcli, ghqueries, paths
 
 STATUS_LINES = {"present": "token delle bacheche: presente",
                 "absent": "token delle bacheche: assente"}
@@ -77,7 +77,8 @@ def token_check(state, *, out, err) -> int:
     tmp = state.root / "tmp"
     tmp.mkdir(mode=0o700, exist_ok=True)
     os.chmod(tmp, 0o700)
-    reply = ghcli.call(state, ["api", "--include", "rate_limit"], token=secret)
+    method, path = ghqueries.REST["rate_limit"]
+    reply = ghcli.rest(state, method, path, token=secret, tmpdir=tmp, timeout=ghcli.GH_TIMEOUT_S)
     if reply.error_class is not None:
         http = f", HTTP {reply.status}" if reply.status is not None else ""
         hint = (f": token rifiutato o scaduto, rifallo e salvalo con {_command('set')}"
