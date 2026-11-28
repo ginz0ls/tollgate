@@ -80,13 +80,19 @@ negli scope (il token delle bacheche) risponde 404 in un repo privato (`reposito
 manca) e, in uno pubblico, legge ma non scrive; una variabile GraphQL obbligatoria mancante, o una
 `String`/`ID` che non è un testo, dà `errors` senza `data`; `issue_create` senza titolo dà 422.
 
-I guasti, per ogni `gh api` (la chiave `"<METODO> <percorso senza ?query>"`, `"POST graphql"` per
-GraphQL), in quest'ordine: `sleep_s` (dorme quei secondi, poi risponde), `network_down` (esce 1 senza
-stdout, con lo stderr di una connessione fallita), `api_flaky` (sopra: prima della scrittura),
-`api_rate_limit` (`{chiave: {"status": 403|429|200, "retry_after": s, "remaining": "0", "reset": t,
-"message": m}}`: la risposta del limite, niente scritto; 200 è la forma GraphQL), `api_500_after`
-(`{chiave: n}`: le prossime n chiamate riuscite si applicano, poi `gh` esce 1 senza stdout con
+I guasti, per ogni `gh api` salvo la forma del gate `api --paginate … pulls`, che risponde prima (la
+chiave `"<METODO> <percorso senza ?query>"`; per GraphQL `"POST graphql <Operazione>"`, guardata per
+prima, o `"POST graphql"` per ogni documento), in quest'ordine: `sleep_s` (dorme quei secondi, poi
+risponde), `network_down` (esce 1 senza stdout, con lo stderr di una connessione fallita), `api_flaky`
+(sopra: prima della scrittura, si consuma un messaggio per volta), `api_rate_limit` (`{chiave:
+{"status": 403|429|200, "retry_after": s, "remaining": "0", "reset": t, "message": m}}`: la risposta
+del limite, niente scritto; 200 è la forma GraphQL; non si consuma, vale finché sta nei dati; senza
+`retry_after`, senza `remaining: "0"` e senza un `message` che nomini il limite secondario
+`ghcli.classify` la chiama `transient`, non `rate_limit`), `api_500_after` (`{chiave: n}`, un
+contatore: le prossime n chiamate riuscite si applicano, poi `gh` esce 1 senza stdout con
 `unexpected end of JSON input`; una risposta d'errore resta quella e non consuma il guasto).
+`board_viewer` (`{id, login}`, facoltativo) è il `Viewer` del client `board` quando è diverso da
+quello dell'agente (`viewer`): senza, i due client sono lo stesso account.
 `graphql_errors` (`{operazione: [errori]}`) risponde a quel documento con HTTP 200 e quegli errori,
 senza eseguirlo; `assign_ignored` (`[login]`) fa ignorare in silenzio quei login a `POST assignees`.
 
@@ -138,8 +144,32 @@ def _flag(args, name):
 
 
 def _method(args):
-    """Il metodo di `gh api`: `--method` o `-X`, `None` se non c'è."""
-    return _flag(args, "--method") or _flag(args, "-X")
+    """Il metodo di `gh api`: `--method`, `-X` o `-XPOST` attaccato; `None` se non c'è."""
+    found = _flag(args, "--method") or _flag(args, "-X")
+    return found or next((a[2:] for a in args if a.startswith("-X") and len(a) > 2 and a[2] != "="), None)
+
+
+def _fault_keys(argv):
+    """Le chiavi dei guasti di una chiamata, dalla più specifica: `"POST graphql <Operazione>"` (il nome dal file
+    `--input`), poi `"<METODO> <percorso senza ?query>"`."""
+    path = argv[-1].split("?", 1)[0]
+    method = _method(argv) or ("POST" if path == "graphql" else "GET")
+    keys = [f"{method} {path}"]
+    if path == "graphql" and _flag(argv, "--input"):
+        try:
+            with open(_flag(argv, "--input"), encoding="utf-8") as f:
+                m = _GQL_NAME.match(json.load(f).get("query") or "")
+        except (OSError, ValueError, AttributeError):
+            m = None
+        if m:
+            keys.insert(0, f"{method} graphql {m.group(1)}")
+    return keys
+
+
+def _fault(data, name, keys):
+    """La chiave e il valore del guasto `name` per la chiamata, o `(None, None)`."""
+    table = data.get(name) or {}
+    return next(((k, table[k]) for k in keys if k in table), (None, None))
 
 
 def _fields(obj, args):
@@ -425,7 +455,10 @@ def _scopes(data, auth):
     return {s.strip() for s in raw.split(",") if s.strip()}
 
 
-def _viewer(data):
+def _viewer(data, auth="agent"):
+    """Il `Viewer` del client: `board_viewer` per `board` se c'è nei dati, altrimenti `viewer` (uno per i due)."""
+    if auth == "board" and data.get("board_viewer"):
+        return data["board_viewer"]
     return data.get("viewer") or DEFAULT_VIEWER
 
 
@@ -465,8 +498,8 @@ def _field_missing(g, name):
 
 
 def _connection(nodes, after):
-    """Una pagina di `GRAPHQL_PAGE` nodi dopo il cursore `after` (opaco); un cursore che il finto non ha dato
-    esce con 1."""
+    """Una pagina di `GRAPHQL_PAGE` nodi dopo il cursore `after`. Il finto non ricorda i cursori dati: uno nella sua
+    forma (`cursore-<n>`) vale per ogni lista, uno in un'altra forma esce con 1."""
     start = 0
     if after is not None:
         m = re.fullmatch(r"cursore-(\d+)", str(after))
@@ -572,7 +605,7 @@ def _repository(data):
 
 def _g_viewer(g, v):
     out = {}
-    g.root(out, "viewer", lambda: {"id": _viewer(g.data)["id"], "login": _viewer(g.data)["login"]})
+    g.root(out, "viewer", lambda: {"id": _viewer(g.data, g.auth)["id"], "login": _viewer(g.data, g.auth)["login"]})
     return out
 
 
@@ -592,7 +625,7 @@ def _g_find_project(g, v):
 def _g_create_project(g, v):
     def run():
         g.need_projects(True)
-        if v.get("ownerId") != _viewer(g.data)["id"]:
+        if v.get("ownerId") != _viewer(g.data, g.auth)["id"]:
             raise _not_found(v.get("ownerId"))
         numbers = [p.get("number", 0) for p in g.data.setdefault("projects", [])]
         status = {"id": g.new_id("PVTSSF"), "name": "Status", "dataType": "SINGLE_SELECT",
@@ -677,7 +710,7 @@ def _add_draft(g, project_id, title, body):
     g.need_projects(True)
     project = g.project(project_id)
     # S9: due bozze con lo stesso titolo sono due schede; il creatore è il login del token
-    draft = {"id": g.new_id("DI"), "title": title, "body": body or "", "creator": _viewer(g.data)["login"]}
+    draft = {"id": g.new_id("DI"), "title": title, "body": body or "", "creator": _viewer(g.data, g.auth)["login"]}
     item = {"id": g.new_id("PVTI"), "type": "DRAFT_ISSUE", "draft": draft, "values": {}}
     project["items"].append(item)
     return {"projectItem": {"id": item["id"], "content": {"id": draft["id"]}}}
@@ -957,7 +990,7 @@ def _rest_issue(data, r):
 def _new_row(data, **fields):
     number = max([r["number"] for r in _rows(data)] + [data.get("issue_base", 100)]) + 1
     seq = _seq(data)
-    row = {"number": number, "id": 9000 + seq, "state": "open", "user": {"login": _viewer(data)["login"]},
+    row = {"number": number, "id": 9000 + seq, "state": "open", "user": {"login": _viewer(data, _auth(data))["login"]},
            "assignees": [], **fields}
     _rows(data).append(row)
     return row
@@ -1094,7 +1127,7 @@ def _r_assignees(data, path, argv, v, body, add):
     row = _issue_or_404(data, argv, v["number"])
     if row is None:
         return 1
-    assignable = data.get("assignable") or [_viewer(data)["login"]]
+    assignable = data.get("assignable") or [_viewer(data, _auth(data))["login"]]
     ignored = data.get("assign_ignored") or []
     current = row.setdefault("assignees", [])
     for login in body.get("assignees") or []:
@@ -1116,7 +1149,7 @@ def _r_comment_create(data, path, argv, v, body):
     target = _commented(data, v["number"])
     ids = [c.get("id") or 0 for c in _all_comments(data)]
     cid = max(ids, default=1000) + 1
-    comment = {"id": cid, "node_id": f"IC_{cid}", "author": {"login": _viewer(data)["login"]},
+    comment = {"id": cid, "node_id": f"IC_{cid}", "author": {"login": _viewer(data, _auth(data))["login"]},
                "body": body.get("body", "")}
     target["comments"].append(comment)
     _save(path, data)
@@ -1221,8 +1254,9 @@ def _c4_rest(data, path_data, argv):
         if meth == method and hit:
             private = (data.get("repository") or {}).get("private", True)
             if "repo" not in _scopes(data, _auth(data)) and (private or method != "GET"):
-                # senza `repo` (il token delle bacheche) GitHub nasconde un repo privato con un 404, e in uno
-                # pubblico non lascia scrivere (revisione del Task 3); con `repo` riesce (S21: il token della sonda)
+                # senza `repo` (il token delle bacheche) GitHub nasconde un repo privato con un 404 (decisione 8);
+                # in uno pubblico la scrittura con un 404 è supposta (non vista); con `repo` riesce (S21: il token
+                # della sonda)
                 return _rest_error(argv, 404, "Not Found")
             body = {}
             if _flag(argv, "--input"):
@@ -1445,20 +1479,19 @@ def main(argv):
         if data.get("network_down"):
             sys.stderr.write(NETWORK_DOWN)
             return 1
-        flaky_path = argv[-1].split("?", 1)[0]
+        keys = _fault_keys(argv)
         flakes = data.get("api_flaky") or {}
-        flaky = flakes.get(f"{_method(argv) or 'GET'} {flaky_path}") \
-            or flakes.get(flaky_path)
+        flaky = next((flakes[k] for k in (*keys, argv[-1].split("?", 1)[0]) if flakes.get(k)), None)
         if flaky:
             sys.stderr.write(flaky.pop(0) + "\n")
             _save(path, data)
             return 1
         # i guasti nuovi stanno dopo `api_flaky`, che resta «prima della scrittura»
-        key = f"{_method(argv) or ('POST' if argv[-1] == 'graphql' else 'GET')} {flaky_path}"
-        limit = (data.get("api_rate_limit") or {}).get(key)
+        _, limit = _fault(data, "api_rate_limit", keys)
         if limit is not None:
             return _rate_limited(argv, limit)
-        if (data.get("api_500_after") or {}).get(key):
+        key, count = _fault(data, "api_500_after", keys)
+        if count:
             return _after_write_500(data, path, argv, key)
         return _answer(data, path, argv)
     _fail(f"chiamata non prevista: {' '.join(argv)}")

@@ -423,6 +423,90 @@ class GentlenessTest(FakeGhC4Case):
         self.assertEqual((len(rest["nodes"]), rest["pageInfo"]["hasNextPage"]), (1, False))
 
 
+class OperationKeyTest(FakeGhC4Case):
+    """I guasti GraphQL si puntano su un'operazione: `"POST graphql <Operazione>"`, guardata prima di `"POST graphql"`
+    (revisione del Task 5, I-1: ogni operazione del Task 6 legge prima di creare)."""
+
+    def test_500_after_on_one_mutation_spares_the_read_before(self):
+        project = self.project()
+        for name, variables, applied in (
+                ("CreateProject", {"ownerId": "U_prova", "title": "Nuova"},
+                 lambda d: [p["title"] for p in d["projects"]] == ["Bacheca", "Nuova"]),
+                ("AddDraft", {"projectId": project["id"], "title": "bozza", "body": "b"},
+                 lambda d: [i["draft"]["title"] for i in d["projects"][0]["items"]] == ["bozza"]),
+                ("CreateField", {"projectId": project["id"], "name": "Fetta", "dataType": "TEXT"},
+                 lambda d: [f["name"] for f in d["projects"][0]["fields"]] == ["Status", "Fetta"])):
+            with self.subTest(name=name):
+                self.update(api_500_after={f"POST graphql {name}": 1})
+                self.assertIsNone(self.gql("FindProject", {"query": "x", "after": None}).error_class)
+                self.assertIsNone(self.gql("FieldByName", {"projectId": project["id"],
+                                                           "name": "Status"}).error_class)
+                reply = self.gql(name, variables)
+                self.assertEqual((reply.status, reply.error_class), (None, "transient"))
+                data = self.read()
+                self.assertTrue(applied(data), name)
+                self.assertEqual(data["api_500_after"][f"POST graphql {name}"], 0)      # una volta sola
+        again = self.gql("AddDraft", {"projectId": project["id"], "title": "seconda", "body": "b"})
+        self.assertIsNone(again.error_class)
+
+    def test_rate_limit_and_flaky_on_one_operation(self):
+        project = self.project()
+        self.update(api_rate_limit={"POST graphql AddDraft": {"status": 200, "remaining": "0"}})
+        self.assertIsNone(self.gql("Viewer", {}).error_class)
+        self.assertEqual(self.gql("AddDraft", {"projectId": project["id"], "title": "b"}).error_class, "rate_limit")
+        self.assertEqual(self.read()["projects"][0]["items"], [])
+        # `api_flaky` per operazione: prima della scrittura, niente applicato
+        self.update(api_rate_limit={}, api_flaky={"POST graphql AddDraft": ["gh: Server Error (HTTP 502)"]})
+        self.assertIsNone(self.gql("Viewer", {}).error_class)
+        self.assertEqual(self.gql("AddDraft", {"projectId": project["id"], "title": "b"}).error_class, "transient")
+        self.assertEqual(self.read()["projects"][0]["items"], [])
+        self.assertIsNone(self.gql("AddDraft", {"projectId": project["id"], "title": "b"}).error_class)
+        # la chiave per operazione vince su quella generica, che resta per ogni documento
+        self.update(api_flaky={}, api_500_after={"POST graphql": 1, "POST graphql Viewer": 0})
+        self.assertIsNone(self.gql("Viewer", {}).error_class)
+        self.assertEqual(self.gql("FindProject", {"query": "x", "after": None}).error_class, "transient")
+
+    def test_dash_x_attached(self):
+        r = self.gh("api", "-XPOST", "--include", f"{REPO}/issues", body={"title": "t", "body": "b"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.read()["open_issues"]), 1)
+
+    def test_board_viewer_differs_from_agent(self):
+        self.update(board_viewer={"id": "U_bacheca", "login": "bacheca"})
+        board = self.gql("Viewer", {}).data["data"]["viewer"]
+        agent = self.gql("Viewer", {}, board=False).data["data"]["viewer"]
+        self.assertEqual((board["login"], agent["login"]), ("bacheca", "prova"))
+        self.assertEqual(self.gql("CreateProject", {"ownerId": "U_prova", "title": "x"}).error_class, "rejected")
+        made = self.gql("CreateProject", {"ownerId": "U_bacheca", "title": "x"}).data["data"]["createProjectV2"]
+        self.gql("AddDraft", {"projectId": made["projectV2"]["id"], "title": "b", "body": "c"})
+        nodes = self.gql("ProjectItems", {"projectId": made["projectV2"]["id"], "after": None})
+        self.assertEqual(nodes.data["data"]["node"]["items"]["nodes"][0]["content"]["creator"]["login"], "bacheca")
+        self.assertEqual(self.issue()["user"]["login"], "prova")                  # la REST dell'agente
+
+
+class PageTest(unittest.TestCase):
+    """`fakegh._page` importato: le regole di GitHub che i modelli di `ghqueries.REST` non raggiungono."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fakegh_for_pages", FAKEGH)
+        cls.fake = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.fake)
+
+    def page(self, values, query):
+        return self.fake._page(values, ["api", f"{REPO}/issues/1/comments{query}"])
+
+    def test_page_rules(self):
+        values = list(range(250))
+        self.assertEqual(len(self.page(values, "")), 30)                        # senza `per_page`
+        self.assertEqual(self.page(values, "?page=2")[0], 30)
+        self.assertEqual(len(self.page(values, "?per_page=500")), 100)          # al più 100
+        self.assertEqual(self.page(values, "?per_page=100&page=4"), [])         # oltre la fine
+        exact = list(range(100))
+        self.assertEqual([len(self.page(exact, f"?per_page=100&page={p}")) for p in (1, 2)], [100, 0])
+
+
 class ClassifyFormsTest(FakeGhC4Case):
     def test_classify_matches_fakegh_forms(self):
         """Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa."""
