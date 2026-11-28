@@ -104,8 +104,8 @@ class ControllaTest(unittest.TestCase):
         cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         home = cls.tmp / "home"
         home.mkdir()
-        cls.work = cls.tmp / "controlla"
-        cls.work.mkdir()
+        cls.work = cls.tmp / "cartella con spazi" / "controlla"
+        cls.work.mkdir(parents=True)
         cls.proc = subprocess.run([sys.executable, "-B", str(PROBE), "controlla", str(cls.work)], capture_output=True,
                                  text=True, env=clean_env(HOME=str(home)), cwd=cls.tmp, timeout=600)
         cls.dir = cls.work / "sonda"
@@ -137,6 +137,8 @@ class ControllaTest(unittest.TestCase):
         self.assertTrue(guarded and all(" gh " in line and "RIFIUTATO" not in line for line in guarded))
         self.assertEqual(len(self.log), len(self.esiti["calls"]))
         self.assertEqual(self.esiti["pulizia"]["status"], "riuscita", self.esiti["pulizia"])
+        for name in ("comandi.log", "creati.json", "esiti.json", "rapporto-bozza.md"):
+            self.assertEqual(stat.S_IMODE((self.dir / name).stat().st_mode), 0o600, name)
 
     def test_s15_uses_deleted_registered_id(self):
         seen = self.esiti["facts"]["S15"]["seen"]
@@ -346,6 +348,164 @@ def collect_ids(value, out):
             collect_ids(inner, out)
 
 
+class StopsAndRobustnessTest(unittest.TestCase):
+    """Gli arresti di sicurezza, le risposte di forma sbagliata, la pulizia ripetibile e la bozza (giro 1)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-c4-probe-stop-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.work = self.tmp / "con spazi" / "controlla"
+        self.work.mkdir(parents=True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+
+    def controlla(self, **kwargs):
+        out, err = io.StringIO(), io.StringIO()
+        with clean_process_env(), mock.patch.object(Path, "home", return_value=self.home), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = probe.run_controlla(self.work, **kwargs)
+        return code, out.getvalue(), err.getvalue()
+
+    def data(self):
+        return json.loads((self.work / "fakegh-data.json").read_text())
+
+    def esiti(self):
+        return json.loads((self.work / "sonda" / "esiti.json").read_text())
+
+    def assert_nothing_created(self):
+        data = self.data()
+        self.assertEqual(data.get("open_issues"), [])
+        self.assertEqual([p for p in data.get("projects") or [] if p["id"] != "PVT_utente"], [])
+        self.assertFalse(data.get("refs"))
+        writes = [e for e in read_jsonl(self.work / "fakegh.log")
+                  if "--method" in e["argv"] and e["argv"][-1] != "graphql"]
+        self.assertEqual(writes, [])
+        for e in read_jsonl(self.work / "fakegh.log"):
+            if e["argv"][-1] == "graphql":
+                self.assertFalse(json.loads(e["inputs"][0])["query"].lstrip().startswith("mutation"))
+
+    def assert_stopped_at(self, fact):
+        facts = self.esiti()["facts"]
+        self.assertEqual(set(facts), FACTS)
+        order = [s.fact for s in probe.STEPS]
+        self.assertEqual(facts[fact]["status"], "errore")
+        for later in order[order.index(fact) + 1:]:
+            self.assertEqual(facts[later]["status"], "non eseguito", later)
+
+    def test_viewer_failure_stops_before_any_write(self):
+        mine = {"id": "PVT_utente", "number": 9, "title": "Bacheca vera", "public": False, "deleted": False,
+                "fields": [], "items": []}
+        code, out, err = self.controlla(seed={"projects": [mine], "api_status": {"graphql": {
+            "status": 401, "message": "Bad credentials", "body": {"message": "Bad credentials"}}}})
+        self.assertEqual(code, 1)
+        self.assert_stopped_at("S20")
+        self.assert_nothing_created()
+        self.assertIn("Lancia comunque pulisci", err)
+        self.assertEqual(self.esiti()["pulizia"]["status"], "incompleta")
+
+    def test_other_account_stops_before_any_write(self):
+        code, out, err = self.controlla(seed={"viewer": {"id": "U_altro", "login": "account-diverso"}})
+        self.assertEqual(code, 1)
+        self.assert_stopped_at("S20")
+        self.assertIn("proprietario", self.esiti()["facts"]["S20"]["error"])
+        self.assert_nothing_created()
+        created = json.loads((self.work / "sonda" / "creati.json").read_text()) \
+            if (self.work / "sonda" / "creati.json").exists() else {}
+        self.assertNotIn("account-diverso", json.dumps(created))
+
+    def test_rate_limit_stops_the_probe(self):
+        path = f"repos/{ghguard.OWNER}/{ghguard.C4_REPO.split('/')[1]}/issues"
+        code, out, err = self.controlla(seed={"api_status": {path: {"status": 429, "message": "API rate limit exceeded",
+                                                                     "body": {"message": "API rate limit exceeded"}}}})
+        self.assertEqual(code, 1)
+        self.assert_stopped_at("S22")
+        self.assertIn("limite di frequenza", self.esiti()["facts"]["S22"]["error"])
+        self.assertEqual(self.esiti()["rate_limit"]["retry_after_s"], 60)
+        self.assertIn("Lancia comunque pulisci", err)
+        self.assertEqual(self.esiti()["pulizia"]["status"], "riuscita")
+
+    def test_unexpected_shape_keeps_going(self):
+        real_gh = self.tmp / "gh-senza-number"
+        real_gh.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, re, subprocess, sys\n"
+            f"r = subprocess.run([sys.executable, '-B', {str(FAKEGH)!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
+            "out = r.stdout\n"
+            "if sys.argv[-1].endswith('/issues') and '--method' in sys.argv:\n"
+            "    head, body = re.split(r'\\r?\\n\\r?\\n', out, maxsplit=1)\n"
+            "    obj = json.loads(body)\n"
+            "    obj.pop('number', None)\n"
+            "    out = head + '\\r\\n\\r\\n' + json.dumps(obj)\n"
+            "sys.stdout.write(out)\n"
+            "sys.stderr.write(r.stderr)\n"
+            "sys.exit(r.returncode)\n")
+        real_gh.chmod(0o755)
+        code, out, err = self.controlla(real_gh=real_gh)
+        self.assertEqual(code, 1, out + err)
+        esiti = self.esiti()
+        self.assertEqual(set(esiti["facts"]), FACTS)
+        self.assertEqual(esiti["facts"]["S22"]["status"], "errore")
+        self.assertIn("KeyError", esiti["facts"]["S22"]["error"])
+        self.assertNotIn("Traceback", json.dumps(esiti))
+        self.assertEqual(esiti["facts"]["S9"]["status"], "visto")       # i passi dopo vanno avanti
+        self.assertEqual(esiti["pulizia"]["status"], "riuscita", esiti["pulizia"])
+
+    def test_pulisci_is_repeatable(self):
+        out, err = io.StringIO(), io.StringIO()
+        with clean_process_env(), mock.patch.object(Path, "home", return_value=self.home), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                probe._fake_environment(self.work, None, None) as setup:
+            secret = probe.boardtoken.read(setup.state)
+            self.assertEqual(probe.esegui(setup, secret), 0)
+            self.assertEqual(probe.pulisci(setup, secret), 0)
+            self.assertEqual(probe.pulisci(setup, secret), 0, err.getvalue())
+        cleanup = self.esiti()["pulizia"]
+        self.assertEqual(cleanup["status"], "riuscita", cleanup)
+        self.assertTrue(cleanup["links"] and all(v == "tolto" for v in cleanup["links"].values()))
+        self.assertTrue(all(v == "cancellato" for v in cleanup["branches"].values()))
+
+    def test_esegui_refuses_after_incomplete_cleanup(self):
+        d = self.tmp / "sonda-c4"
+        d.mkdir()
+        (d / "creati.json").write_text(json.dumps({"projects": []}))
+        with self.assertRaises(probe.Refused) as cm:
+            probe._check_previous(d)
+        self.assertIn("pulisci", str(cm.exception))
+        (d / "esiti.json").write_text(json.dumps({"facts": {}, "pulizia": {"status": "incompleta"}}))
+        with self.assertRaises(probe.Refused) as cm:
+            probe._check_previous(d)
+        self.assertIn("rilancia pulisci", str(cm.exception))
+        (d / "esiti.json").write_text(json.dumps({"facts": {}, "pulizia": {"status": "riuscita"}}))
+        probe._check_previous(d)
+        self.assertFalse((d / "creati.json").exists())
+        self.assertTrue((d / "giro-1" / "creati.json").exists())
+
+    def test_bozza_keeps_small_numbers_outside_seen(self):
+        code, out, err = self.controlla(seed={"issue_base": 0, "project_base": 0})
+        self.assertEqual(code, 0, out[-2000:] + err[-2000:])
+        bozza = (self.work / "sonda" / "rapporto-bozza.md").read_text()
+        created = json.loads((self.work / "sonda" / "creati.json").read_text())
+        _, numbers = registered(created)
+        self.assertIn(1, numbers)
+        self.assertIn("uscita 1, JSON su stdout", bozza)
+        self.assertIn("| sì; 1 |", bozza)
+        for line in bozza.splitlines():
+            if not re.match(r"\| S\d+ \|", line):
+                continue
+            seen = line.split(" | ")[3]
+            seen = re.sub(r'"(status|exit|open_count|open_issues_rest|open_prs|cost)": \d+', "", seen)
+            for number in numbers:
+                self.assertIsNone(re.search(rf"(?<![\w<-]){number}(?![\w>-])", seen), (number, line[:80]))
+
+    def test_placeholders_before_the_cut(self):
+        created = {"ids": ["PVTI_" + "z" * 30], "projects": [], "issues": [], "pulls": []}
+        message = "x" * 290 + " " + created["ids"][0] + " fine"
+        shown = probe._bozza_value({"messages": [message]}, created, [ghguard.OWNER])
+        text = json.dumps(shown)
+        self.assertNotIn("PVTI_", text)
+        self.assertIn("<ID>", text)
+
+
 class FakeghCopyTest(unittest.TestCase):
     def test_fakegh_loads_without_spikes(self):
         tmp = Path(tempfile.mkdtemp(prefix="tollgate-c4-fakegh-copy-"))
@@ -382,7 +542,7 @@ class RefusalTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-c4-probe-refuse-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.good = self.tmp / "sonda-c4"
+        self.good = self.tmp / "cartella con spazi" / "sonda-c4"
 
     def esegui(self, **extra):
         env = clean_env(HOME=str(self.tmp / "home"), **extra)
@@ -433,6 +593,20 @@ class RefusalTest(unittest.TestCase):
         self.assertIn("C4_PROBE_DIR", err.getvalue())
         self.assertIn("stato di tollgate", err.getvalue())
         self.assertNotIn("C4_PROBE_REAL", err.getvalue())
+        self.assertFalse(home.exists())
+
+    def test_dir_must_be_outside_config_dirs(self):
+        home = self.tmp / "home"
+        for target in (home / ".config" / "tollgate" / "sonda", home / ".config" / "gh" / "sonda",
+                       home / ".config" / "tollgate"):
+            out, err = io.StringIO(), io.StringIO()
+            with clean_process_env(), mock.patch.object(Path, "home", return_value=home), \
+                    mock.patch.dict(os.environ, {"C4_PROBE_DIR": str(target)}), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = probe.main(["esegui"])
+            self.assertEqual(code, 2, target)
+            self.assertIn("configurazione", err.getvalue())
+            self.assertNotIn("C4_PROBE_REAL", err.getvalue())
         self.assertFalse(home.exists())
 
 

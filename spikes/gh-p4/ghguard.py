@@ -641,29 +641,80 @@ def _c4_rest_routes():
     return _C4["routes"]
 
 
+class _C4Shape(ValueError):
+    pass
+
+
+def _c4_no_duplicates(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise _C4Shape("chiave ripetuta: %s" % ", ".join(sorted({k for k in keys if keys.count(k) > 1})))
+    return dict(pairs)
+
+
+def _c4_load(fh):
+    """JSON senza chiavi ripetute: due lettori (la guardia e GitHub) non devono poter vedere valori diversi."""
+    return json.load(fh, object_pairs_hook=_c4_no_duplicates)
+
+
+def _c4_list(created, key, check):
+    value = created.get(key, [])
+    if not isinstance(value, list) or not all(check(x) for x in value):
+        raise _C4Shape("%s non è una lista nella forma prevista" % key)
+    return value
+
+
+def _c4_str(x):
+    return isinstance(x, str)
+
+
+def _c4_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
 def _c4_registered():
     """Ciò che il file dei creati (C4_CREATED) registra: id (anche gli `id` REST, come testo), il Viewer del token,
-    i numeri delle issue e delle PR, i login. Senza file, niente."""
+    i Project vivi, i numeri delle issue e delle PR, i login. File assente: niente. File presente ma di forma
+    sbagliata (non JSON, chiavi ripetute, campi del tipo sbagliato): ValueError «file dei creati …»."""
     path = os.environ.get("C4_CREATED", "")
     try:
         with open(path, encoding="utf-8") as fh:
-            created = json.load(fh)
-    except (OSError, ValueError):
+            created = _c4_load(fh)
+    except FileNotFoundError:
         created = {}
-    if not isinstance(created, dict):
-        created = {}
-    viewer = created.get("viewer") if isinstance(created.get("viewer"), dict) else {}
-    ids = {i for i in created.get("ids") or [] if isinstance(i, str)}
-    ids |= {v for v in (viewer.get("id"), created.get("repo")) if isinstance(v, str)}
-    ids |= {p.get("id") for p in created.get("projects") or [] if isinstance(p, dict) and isinstance(p.get("id"), str)}
-    numbers = set()
-    for row in (created.get("issues") or []) + (created.get("pulls") or []):
-        if isinstance(row, dict):
-            ids |= {str(row[k]) for k in ("id", "node_id") if isinstance(row.get(k), (str, int))}
-            if isinstance(row.get("number"), int):
-                numbers.add(row["number"])
-    logins = {x for x in (created.get("logins") or []) + [viewer.get("login")] if isinstance(x, str)}
-    return {"ids": ids, "viewer": viewer.get("id"), "numbers": numbers, "logins": logins}
+    except (OSError, ValueError) as exc:
+        raise ValueError("file dei creati illeggibile o di forma sbagliata (%s)" % exc)
+    try:
+        if not isinstance(created, dict):
+            raise _C4Shape("non è un oggetto JSON")
+        viewer = created.get("viewer")
+        if viewer is not None and not (isinstance(viewer, dict) and _c4_str(viewer.get("id"))
+                                       and _c4_str(viewer.get("login"))):
+            raise _C4Shape("viewer non è {id, login}")
+        viewer = viewer or {}
+        if created.get("repo") is not None and not _c4_str(created["repo"]):
+            raise _C4Shape("repo non è un id")
+        ids = set(_c4_list(created, "ids", _c4_str))
+        logins = set(_c4_list(created, "logins", _c4_str))
+        projects = _c4_list(created, "projects", lambda p: isinstance(p, dict) and _c4_str(p.get("id"))
+                            and _c4_int(p.get("number")) and isinstance(p.get("deleted"), bool))
+        rows = {}
+        for kind in ("issues", "pulls"):
+            rows[kind] = _c4_list(created, kind, lambda r: isinstance(r, dict) and _c4_int(r.get("number"))
+                                  and _c4_int(r.get("id")) and _c4_str(r.get("node_id")))
+        _c4_list(created, "branches", _c4_str)
+        _c4_list(created, "links", lambda x: isinstance(x, dict))
+    except _C4Shape as exc:
+        raise ValueError("file dei creati di forma sbagliata: %s" % exc)
+    ids |= {v for v in (viewer.get("id"), created.get("repo")) if v}
+    ids |= {p["id"] for p in projects}
+    for kind in ("issues", "pulls"):
+        ids |= {str(r[k]) for r in rows[kind] for k in ("id", "node_id")}
+    if viewer:
+        logins.add(viewer["login"])
+    return {"ids": ids, "viewer": viewer.get("id"), "live_projects": {p["id"] for p in projects if not p["deleted"]},
+            "numbers": {r["number"] for r in rows["issues"]}, "pull_numbers": {r["number"] for r in rows["pulls"]},
+            "logins": logins}
 
 
 def _c4_api_args(args, lenient):
@@ -705,7 +756,7 @@ def _c4_body(infile, lenient):
         raise ValueError("gh api --input: il file deve stare sotto P4_TMP (%s)" % infile)
     try:
         with open(infile, encoding="utf-8") as fh:
-            body = json.load(fh)
+            body = _c4_load(fh)
     except FileNotFoundError:
         if lenient:
             return None
@@ -756,7 +807,9 @@ def _c4_graphql(infile, lenient):
         title = variables.get("title")
         if not isinstance(title, str) or not title.startswith(C4_PROJECT_PREFIX):
             raise ValueError("graphql CreateProject: il titolo deve cominciare con %s" % C4_PROJECT_PREFIX)
-    if "owner" in variables or name in ("RepoCounts", "C4Checks"):
+    if name == "C4DeleteProject" and variables.get("projectId") not in reg["live_projects"]:
+        raise ValueError("graphql C4DeleteProject: solo un Project registrato dalla sonda e non già cancellato")
+    if "owner" in variables or name in ("RepoCounts", "C4RepoChecks"):
         _c4_repo_vars(variables)
     return None
 
@@ -784,6 +837,12 @@ def _c4_text(body, key, prefix):
         raise ValueError("%s: deve cominciare con %s" % (key, prefix))
 
 
+def _c4_closed(body):
+    _c4_keys(body, ("state",), ("state",))
+    if body["state"] != "closed":
+        raise ValueError("PATCH: solo state=closed")
+
+
 def _c4_branch(body):
     if body.get("branch") != C4_FILE_BRANCH:
         raise ValueError("contents: solo sul ramo %s" % C4_FILE_BRANCH)
@@ -792,8 +851,8 @@ def _c4_branch(body):
 # le scritture REST ammesse, con la forma del corpo (body è None nel registro, dove il file non c'è più)
 _C4_BODY_RULES = {
     "issue_create": lambda b, v, reg: (_c4_keys(b, ("title", "body"), ("title",)), _c4_text(b, "title", C4_ISSUE_PREFIX)),
-    "issue_close": lambda b, v, reg: _c4_keys(b, ("state",), ("state",)),
-    "pull_close": lambda b, v, reg: _c4_keys(b, ("state",), ("state",)),
+    "issue_close": lambda b, v, reg: _c4_closed(b),
+    "pull_close": lambda b, v, reg: _c4_closed(b),
     "sub_issue_add": lambda b, v, reg: (_c4_keys(b, ("sub_issue_id",), ("sub_issue_id",)),
                                         _c4_registered_id(b["sub_issue_id"], reg, "sub_issue_id")),
     "sub_issue_remove": lambda b, v, reg: (_c4_keys(b, ("sub_issue_id",), ("sub_issue_id",)),
@@ -833,8 +892,10 @@ def _c4_rest(method, endpoint, infile, lenient):
             raise ValueError("gh api GET con --input: non ammesso")
         return None
     reg = _c4_registered()
-    if "number" in values and int(values["number"]) not in reg["numbers"]:
-        raise ValueError("gh api %s: l'issue o la PR %s non è registrata nel file dei creati" % (method, values["number"]))
+    numbers = reg["pull_numbers"] if name.startswith("pull_") else reg["numbers"]
+    if "number" in values and int(values["number"]) not in numbers:
+        raise ValueError("gh api %s %s: il numero %s non è registrato nel file dei creati tra le %s"
+                         % (method, name, values["number"], "PR" if name.startswith("pull_") else "issue"))
     if name in _C4_NO_BODY:
         if infile is not None:
             raise ValueError("gh api %s %s: senza corpo" % (method, name))

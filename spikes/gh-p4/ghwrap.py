@@ -57,8 +57,9 @@ def main(argv, env):
         return 126
     args = list(argv)
     needs_repo = bool(args) and args[0] in ("api", "pr", "issue", "run", "repo")
-    slug = repo_slug(env)
-    if needs_repo and args[0] != "repo" and env.get("P4_PROFILE") != "c4":
+    c4 = env.get("P4_PROFILE") == "c4"
+    slug = None if c4 else repo_slug(env)      # con c4 niente git: il profilo controlla da sé il repo
+    if needs_repo and args[0] != "repo" and not c4:
         if slug is None or slug not in ghguard.REPOS:
             print("ghwrap: il repo di origin (%s) non è uno dei due ammessi" % slug, file=sys.stderr)
             log(env, "RIFIUTATO gh %s (repo %s)" % (" ".join(args), slug))

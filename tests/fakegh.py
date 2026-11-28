@@ -58,7 +58,8 @@ eval, che non ha `spikes/`), di `PROBE_GRAPHQL`; un documento sconosciuto esce c
 HTTP 200 e, per un errore GraphQL, `errors` nel corpo, il primo messaggio su stderr e uscita 1. Dati:
 `viewer` (`{id, login}`), `projects` (Project con `fields`, `items`, `deleted`: dopo
 `C4DeleteProject` un documento con il suo id dà `NOT_FOUND`), `repository` (`{id, default_branch,
-oid}`), `board_token` (il valore che `GH_TOKEN` ha per il client `board`), `board_scopes` e
+oid}`), `issue_base` e `project_base` (i numeri dopo cui partono issue e Project: 100 e 40 se
+mancano), `board_token` (il valore che `GH_TOKEN` ha per il client `board`), `board_scopes` e
 `agent_scopes` (come `X-OAuth-Scopes`; senza `project` un documento dei Projects dà
 `INSUFFICIENT_SCOPES`, senza `repo` il repo privato non si risolve). Le chiamate REST nella forma di
 `ghcli` (`--include`, corpo solo in `--input`) sui modelli di `ghqueries.REST` e sulle forme di
@@ -519,7 +520,7 @@ def _g_create_project(g, v):
         status = {"id": g.new_id("PVTSSF"), "name": "Status", "dataType": "SINGLE_SELECT",
                   "options": [{"id": g.new_id("OPT"), "name": n, "color": "GRAY", "description": ""}
                               for n in STATUS_OPTIONS]}
-        project = {"id": g.new_id("PVT"), "number": max(numbers + [40]) + 1, "title": v.get("title"),
+        project = {"id": g.new_id("PVT"), "number": max(numbers + [g.data.get("project_base", 40)]) + 1, "title": v.get("title"),
                    "public": False, "deleted": False, "fields": [status], "items": [], "links": []}
         g.data["projects"].append(project)
         return {"projectV2": {"id": project["id"], "number": project["number"], "title": project["title"]}}
@@ -739,11 +740,18 @@ def _g_checks(g, v):
         if field and field["dataType"] == "SINGLE_SELECT":
             out_field = {"id": field["id"], "options": [dict(o) for o in field["options"]]}
         return {"public": project.get("public", False), "field": out_field, "items": {"nodes": nodes}}
+    return repository, node
+
+
+def _g_repo_checks(g, v):
     out = {}
-    if v.get("withRepo"):
-        g.root(out, "repository", repository)
-    if v.get("withProject"):
-        g.root(out, "node", node)
+    g.root(out, "repository", _g_checks(g, v)[0])
+    return out
+
+
+def _g_project_checks(g, v):
+    out = {}
+    g.root(out, "node", _g_checks(g, v)[1])
     return out
 
 
@@ -764,7 +772,8 @@ _GQL_HANDLERS = {
     "FieldByName": _g_field_by_name, "CreateField": _g_create_field, "AddItem": _g_add_item,
     "ProjectItems": _g_project_items, "AddDraft": _g_add_draft, "UpdateDraft": _g_update_draft,
     "SetField": _g_set_field, "RepoCounts": _g_repo_counts, "C4UpdateStatus": _g_update_status,
-    "C4Link": _g_link, "C4Aliased": _g_aliased, "C4Checks": _g_checks, "C4DeleteProject": _g_delete_project,
+    "C4Link": _g_link, "C4Aliased": _g_aliased, "C4RepoChecks": _g_repo_checks,
+    "C4ProjectChecks": _g_project_checks, "C4DeleteProject": _g_delete_project,
 }
 
 
@@ -836,7 +845,7 @@ def _rest_issue(data, r):
 
 
 def _new_row(data, **fields):
-    number = max([r["number"] for r in _rows(data)] + [100]) + 1
+    number = max([r["number"] for r in _rows(data)] + [data.get("issue_base", 100)]) + 1
     seq = _seq(data)
     row = {"number": number, "id": 9000 + seq, "state": "open", "user": {"login": _viewer(data)["login"]},
            "assignees": [], **fields}

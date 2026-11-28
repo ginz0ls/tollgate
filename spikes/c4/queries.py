@@ -8,9 +8,9 @@ di ogni nome. Le stesse regole del prodotto: ogni dato è una variabile, ogni va
 - `C4Link` (S10): il Project della sonda collegato al repo di prova.
 - `C4Aliased` (S7): due mutazioni con alias in un documento; la seconda fallisce apposta (un id di Project dove
   serve quello di una bozza), per vedere ordine ed esito parziale.
-- `C4Checks` (S1, S2, S3, S16, S17): una lettura del repo di prova (`$withRepo`, con il `gh` dell'agente) o del
-  Project della sonda (`$withProject`, con il token delle bacheche): una sola parte per chiamata, perché un errore di
-  scope può far fallire il documento intero.
+- `C4RepoChecks` (S16, S17): una lettura del repo di prova, con il `gh` dell'agente.
+- `C4ProjectChecks` (S1, S2, S3): una lettura del Project della sonda, con il token delle bacheche. Due documenti
+  distinti e non uno con due parti: un errore di scope può far fallire un documento intero.
 - `C4DeleteProject` (S15 e `pulisci`): cancella un Project che la sonda ha creato e registrato.
 
 `PROBE_REST`: chiudere issue e PR, i sotto-issue e le dipendenze da togliere in `pulisci`, il ramo `c4-probe-1`, il
@@ -48,13 +48,15 @@ C4_ALIASED = """mutation C4Aliased($projectId: ID!, $firstTitle: String!, $draft
   }
 }"""
 
-C4_CHECKS = """query C4Checks($projectId: ID!, $owner: String!, $name: String!, $field: String!, $withRepo: Boolean!, \
-$withProject: Boolean!) {
-  repository(owner: $owner, name: $name) @include(if: $withRepo) {
+C4_REPO_CHECKS = """query C4RepoChecks($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
     defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } }
     pullRequests(states: OPEN) { totalCount }
   }
-  node(id: $projectId) @include(if: $withProject) {
+}"""
+
+C4_PROJECT_CHECKS = """query C4ProjectChecks($projectId: ID!, $field: String!) {
+  node(id: $projectId) {
     ... on ProjectV2 {
       public
       field(name: $field) {
@@ -83,7 +85,8 @@ PROBE_GRAPHQL = {
     "C4UpdateStatus": C4_UPDATE_STATUS,
     "C4Link": C4_LINK,
     "C4Aliased": C4_ALIASED,
-    "C4Checks": C4_CHECKS,
+    "C4RepoChecks": C4_REPO_CHECKS,
+    "C4ProjectChecks": C4_PROJECT_CHECKS,
     "C4DeleteProject": C4_DELETE_PROJECT,
 }
 
@@ -104,7 +107,8 @@ PROBE_CLIENT = {
     "C4UpdateStatus": "board",
     "C4Link": "board",
     "C4Aliased": "board",
-    "C4Checks": "any",
+    "C4RepoChecks": "agent",
+    "C4ProjectChecks": "board",
     "C4DeleteProject": "board",
     **{name: "agent" for name in PROBE_REST},
 }

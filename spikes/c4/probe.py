@@ -213,10 +213,10 @@ class Created:
 # ---------------------------------------------------------------- contesto delle chiamate
 
 def _clean(value, secrets):
-    """Gli esiti senza il token: ogni stringa passa da `ghcli.redact`, e i messaggi lunghi si accorciano."""
+    """Gli esiti senza il token: ogni stringa passa da `ghcli.redact` (il taglio dei messaggi lunghi è della bozza,
+    dopo i segnaposto)."""
     if isinstance(value, str):
-        text = ghcli.redact(value, secrets)
-        return text if len(text) <= MESSAGE_MAX else text[:MESSAGE_MAX] + "…"
+        return ghcli.redact(value, secrets)
     if isinstance(value, dict):
         return {k: _clean(v, secrets) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -246,6 +246,8 @@ class Ctx:
         self.data: dict = {}
         self.flags: dict = {}
         self.transient: list[str] = []
+        self.verified = False          # i login dell'agente e del token verificati (`_verify_accounts`)
+        self.retry_after_s = None
 
     def _client(self, name, client):
         declared = queries.C4_CLIENT[name]
@@ -282,8 +284,18 @@ class Ctx:
     def _note(self, name, reply):
         if reply.error_class == "transient" and (reply.status is None or reply.status >= 500):
             self.transient.append(name)
+        if reply.error_class == "rate_limit":
+            self.retry_after_s = reply.retry_after_s
+            raise ProbeStop(f"limite di frequenza su {name} (retry-after {reply.retry_after_s} s): la sonda non "
+                            "insiste")
+
+    def _writes_allowed(self, name):
+        if not self.verified:
+            raise ProbeStop(f"{name}: una scrittura prima che gli account siano verificati: sonda fermata")
 
     def gql(self, name, variables, client=None):
+        if queries.C4_DOCUMENTS[name].lstrip().startswith("mutation"):
+            self._writes_allowed(name)
         chosen = self._client(name, client)
         token = self._token(chosen)
         self._record(name, chosen)
@@ -294,6 +306,8 @@ class Ctx:
 
     def gql_raw(self, name, variables, client=None):
         """Come `gql` ma con l'uscita di gh (S15): l'`argv` che `ghcli.graphql` costruisce, con `ghcli.run`."""
+        if queries.C4_DOCUMENTS[name].lstrip().startswith("mutation"):
+            self._writes_allowed(name)
         chosen = self._client(name, client)
         token = self._token(chosen)
         self._record(name, chosen)
@@ -324,8 +338,12 @@ class Ctx:
         chosen = self._client(name, client)
         token = self._token(chosen)
         method, template = queries.C4_REST[name]
-        path = template.format(owner=owner or self.data.get("owner", ghguard.OWNER), name=repo or REPO_NAME,
-                               **values)
+        if method != "GET":
+            self._writes_allowed(name)
+        owner = owner or self.data.get("owner")
+        if "{owner}" in template and not owner:
+            raise StepFailed(f"{name}: manca il proprietario (gli account non sono verificati)")
+        path = template.format(owner=owner, name=repo or REPO_NAME, **values)
         self._record(name, chosen)
         reply = ghcli.rest(self.setup.state, method, path, body=body, token=token,
                            tmpdir=self.setup.state.root / "tmp", timeout=TIMEOUT_S)
@@ -349,20 +367,27 @@ def _ok(reply, what):
     return reply
 
 
-def _checks(ctx, client):
-    """`C4Checks`: la parte del repo con il `gh` dell'agente, quella del Project con il token delle bacheche."""
-    variables = {"projectId": ctx.need("project"), "owner": ctx.need("owner"), "name": REPO_NAME, "field": "Status",
-                 "withRepo": client == "agent", "withProject": client == "board"}
-    return _gql_data(ctx.gql("C4Checks", variables, client=client))
+def _repo_checks(ctx):
+    """`C4RepoChecks` con il `gh` dell'agente: ramo predefinito, controlli, PR aperte."""
+    return _gql_data(ctx.gql("C4RepoChecks", {"owner": ctx.need("owner"), "name": REPO_NAME}))
+
+
+def _project_checks(ctx):
+    """`C4ProjectChecks` con il token delle bacheche: visibilità, opzioni di Status, valori delle schede."""
+    return _gql_data(ctx.gql("C4ProjectChecks", {"projectId": ctx.need("project"), "field": "Status"}))
 
 
 def _status_field(ctx):
-    node = _checks(ctx, "board").get("node") or {}
+    """Il campo Status con colori e descrizioni da `C4ProjectChecks`; se quella lettura non lo dà, il ripiego sul
+    campo letto con `FieldByName` in S1 (colore GRAY e descrizione vuota supposti, e lo si dice)."""
+    node = _project_checks(ctx).get("node") or {}
     field = node.get("field")
-    if not field:
-        raise StepFailed("C4Checks: il campo Status non c'è")
-    ctx.created.add_ids(field["id"], *[o["id"] for o in field["options"]])
-    return node, field
+    if field:
+        ctx.created.add_ids(field["id"], *[o["id"] for o in field["options"]])
+        return node, field, "C4ProjectChecks"
+    basic = ctx.need("status_basic")
+    options = [{"id": o["id"], "name": o["name"], "color": "GRAY", "description": ""} for o in basic["options"]]
+    return node, {"id": basic["id"], "options": options}, "FieldByName"
 
 
 def _value(node, item_id):
@@ -396,16 +421,36 @@ def s14(ctx):
     return seen, AS_EXPECTED if found and not shape else DIFFERENT
 
 
-def s20(ctx):
-    board = _gql_data(_ok(ctx.gql("Viewer", {}, client="board"), "Viewer (board)"))["viewer"]
-    ctx.created.set_viewer(board["id"], board["login"])
-    agent = _gql_data(_ok(ctx.gql("Viewer", {}, client="agent"), "Viewer (agent)"))["viewer"]
-    ctx.created.add_login(agent["login"])
+def _viewer_of(ctx, client):
+    """La `Viewer` di un client, o `ProbeStop` se la chiamata non riesce o non ha la forma attesa."""
+    try:
+        reply = ctx.gql("Viewer", {}, client=client)
+    except StepFailed as e:
+        raise ProbeStop(f"Viewer ({client}): {e}: sonda fermata")
+    viewer = _gql_data(reply).get("viewer") if reply.error_class is None else None
+    if not (isinstance(viewer, dict) and isinstance(viewer.get("id"), str) and isinstance(viewer.get("login"), str)):
+        err = _errors(reply)
+        raise ProbeStop(f"Viewer ({client}) non riuscita ({err['class']}, HTTP {err['status']}): sonda fermata")
+    return viewer
+
+
+def _verify_accounts(ctx):
+    """Prima di ogni scrittura: il `gh` dell'agente per primo e da solo (deve essere il proprietario del repo di prova),
+    poi il token delle bacheche (stesso account). Solo dopo si registrano i login e si permettono le scritture."""
+    agent = _viewer_of(ctx, "agent")
     if agent["login"].lower() != ghguard.OWNER.lower():
-        raise ProbeStop("il gh dell'agente non è autenticato come il proprietario del repo di prova")
+        raise ProbeStop("il gh dell'agente non è autenticato come il proprietario del repo di prova: sonda fermata")
+    board = _viewer_of(ctx, "board")
     if board["login"].lower() != agent["login"].lower():
-        raise ProbeStop("il token delle bacheche è di un account diverso da quello del gh dell'agente")
+        raise ProbeStop("il token delle bacheche è di un account diverso da quello del gh dell'agente: sonda fermata")
+    ctx.created.add_login(agent["login"])
+    ctx.created.set_viewer(board["id"], board["login"])
     ctx.data.update(owner=agent["login"], viewer=board["id"], board_login=board["login"], agent_login=agent["login"])
+    ctx.verified = True
+
+
+def s20(ctx):
+    _verify_accounts(ctx)
     return {"board_viewer": True, "agent_viewer": True, "same_account": True}, AS_EXPECTED
 
 
@@ -435,6 +480,7 @@ def s1(ctx):
     status = (found.get("node") or {}).get("field")
     if status:
         ctx.created.add_ids(status["id"], *[o["id"] for o in status.get("options") or []])
+        ctx.data["status_basic"] = status
     absent = _gql_data(_ok(ctx.gql("FieldByName", {"projectId": created["id"], "name": "Fetta"}), "FieldByName"))
     options = [{"name": n, "color": "GRAY", "description": ""} for n in ("uno", "due")]
     field = _gql_data(_ok(ctx.gql("CreateField", {"projectId": created["id"], "name": "Fetta",
@@ -442,9 +488,9 @@ def s1(ctx):
                           "CreateField"))["createProjectV2Field"]["projectV2Field"]
     ctx.created.add_ids(field["id"], *[o["id"] for o in field.get("options") or []])
     ctx.flags["field"] = True
-    node, status = _status_field(ctx)
+    node, status, source = _status_field(ctx)
     ctx.data["status"] = status
-    seen = {"public": node.get("public"),
+    seen = {"public": node.get("public"), "status_from": source,
             "status_options": [{k: o.get(k) for k in ("name", "color", "description")} for o in status["options"]],
             "custom_field_absent_before": (absent.get("node") or {}).get("field") is None,
             "custom_field_created": True}
@@ -524,13 +570,13 @@ def _set_status(ctx, option_name):
 def s2(ctx):
     _set_status(ctx, "Todo")
     item = ctx.need("item")
-    before = _value(_checks(ctx, "board").get("node") or {}, item)
+    before = _value(_project_checks(ctx).get("node") or {}, item)
     keys = ("name", "color", "description")
     with_ids = [{"id": o["id"], **{k: o[k] for k in keys}} for o in ctx.need("status")["options"]]
     error_with = _update_status(ctx, with_ids)
-    kept = _value(_checks(ctx, "board").get("node") or {}, item)
+    kept = _value(_project_checks(ctx).get("node") or {}, item)
     error_without = _update_status(ctx, [{k: o[k] for k in keys} for o in ctx.need("status")["options"]])
-    after = _value(_checks(ctx, "board").get("node") or {}, item)
+    after = _value(_project_checks(ctx).get("node") or {}, item)
     seen = {"value_before": before, "kept_with_ids": kept == before, "lost_without_ids": after is None,
             "error_with_ids": error_with, "error_without_ids": error_without}
     return seen, DATA
@@ -631,9 +677,9 @@ def s13(ctx):
 
 
 def s17(ctx):
-    repo = _checks(ctx, "agent").get("repository")
+    repo = _repo_checks(ctx).get("repository")
     if not repo:
-        raise StepFailed("C4Checks: il repo di prova non si risolve per il gh dell'agente")
+        raise StepFailed("C4RepoChecks: il repo di prova non si risolve per il gh dell'agente")
     ref = repo.get("defaultBranchRef")
     target = (ref or {}).get("target") or {}
     if ref:
@@ -655,7 +701,7 @@ def s16(ctx):
     counts = _gql_data(_ok(ctx.gql("RepoCounts", {"owner": ctx.need("owner"), "name": REPO_NAME}), "RepoCounts"))
     recent = _ok(ctx.rest("issues_recent"), "issues_recent").data
     open_issues = [r for r in recent if r.get("state") == "open" and not r.get("pull_request")]
-    prs = _checks(ctx, "agent").get("repository") or {}
+    prs = _repo_checks(ctx).get("repository") or {}
     seen = {"open_count": counts["repository"]["open"]["totalCount"], "open_issues_rest": len(open_issues),
             "open_prs": (prs.get("pullRequests") or {}).get("totalCount"),
             "cost": (counts.get("rateLimit") or {}).get("cost")}
@@ -695,7 +741,7 @@ def s3(ctx):
     error = _update_status(ctx, renamed)
     _ok(ctx.rest("issue_close", {"state": "closed"}, number=ctx.need("issue")["number"]), "issue_close")
     time.sleep(ctx.setup.wait_s)
-    value = _value(_checks(ctx, "board").get("node") or {}, ctx.need("item"))
+    value = _value(_project_checks(ctx).get("node") or {}, ctx.need("item"))
     return {"renamed_to": None if error else "Fatto", "rename_error": error, "value_after_close": value}, DATA
 
 
@@ -769,6 +815,10 @@ def esegui(setup, secret) -> int:
             except ProbeStop as e:
                 entry.update(status=FAILED, error=str(e))
                 stopped = f"sonda fermata al passo {step.fact}: {e}"
+            except Exception as e:          # una risposta di forma inattesa, un gh lento: il passo e basta
+                entry.update(status=FAILED, error=f"{type(e).__name__}: {e}")
+        if ctx.retry_after_s is not None:
+            esiti["rate_limit"] = {"retry_after_s": ctx.retry_after_s, "fact": step.fact}
         entry["calls"] = [c["name"] for c in ctx.calls[first_call:]]
         esiti["facts"][step.fact] = entry
         esiti["facts"]["S8"] = _fact_entry("S8", FIXED_S8, calls=[], verdict=FIXED_S8)
@@ -783,22 +833,21 @@ def esegui(setup, secret) -> int:
     return 0 if all(e["status"] in (SEEN, FIXED_S8) for e in esiti["facts"].values()) else 1
 
 
-def pulisci(setup, secret) -> int:
-    created = Created(setup.probe_dir / "creati.json")
-    ctx = Ctx(setup, secret, created)
-    ctx.phase = "pulisci"
-    esiti = _load_esiti(setup)
-    calls = esiti.setdefault("calls", [])
-    ctx.calls = calls
-    viewer = created.data.get("logins") or []
-    ctx.data["owner"] = viewer[0] if viewer else ghguard.OWNER
-    out = {"projects": {}, "links": {}, "issues": {}, "pulls": {}, "branches": {}, "errors": []}
+def _gone(reply):
+    """Una cancellazione riuscita o già fatta (404, 422): `pulisci` si può ripetere."""
+    return reply is not None and (reply.error_class is None or reply.status in (404, 422))
 
+
+def _clean_up(ctx, created, out):
     def attempt(what, fn):
         try:
             return fn()
-        except (StepFailed, ProbeStop) as e:
+        except ProbeStop:
+            raise
+        except StepFailed as e:
             out["errors"].append(f"{what}: {e}")
+        except Exception as e:          # una forma inattesa: si annota e si va avanti
+            out["errors"].append(f"{what}: {type(e).__name__}: {e}")
         return None
 
     for p in created.data["projects"]:
@@ -808,22 +857,31 @@ def pulisci(setup, secret) -> int:
                 created.mark_deleted(p["id"])
         check = attempt("FieldByName", lambda p=p: ctx.gql("FieldByName", {"projectId": p["id"], "name": "Status"}))
         gone = check is not None and _gql_data(check).get("node") is None and "NOT_FOUND" in _errors(check)["types"]
+        if gone and not p["deleted"]:
+            created.mark_deleted(p["id"])
         out["projects"][p["title"]] = "assente" if gone else "presente"
-    for link in created.data["links"]:
-        name = "sub_issue_remove" if link["kind"] == "sub_issue" else "blocked_by_remove"
-        if name == "sub_issue_remove":
-            reply = attempt(name, lambda link=link: ctx.rest(name, {"sub_issue_id": link["id"]}, number=link["number"]))
+    for i, link in enumerate(created.data["links"], 1):
+        if link["kind"] == "sub_issue":
+            attempt("sub_issue_remove", lambda link=link: ctx.rest("sub_issue_remove", {"sub_issue_id": link["id"]},
+                                                                   number=link["number"]))
+            listed = attempt("sub_issues_list", lambda link=link: ctx.rest("sub_issues_list", number=link["number"],
+                                                                           page=1))
         else:
-            reply = attempt(name, lambda link=link: ctx.rest(name, number=link["number"], id=link["id"]))
-        out["links"][f"{link['kind']}-{len(out['links']) + 1}"] = "tolto" if reply is not None and \
-            reply.error_class is None else "rimasto"
+            attempt("blocked_by_remove", lambda link=link: ctx.rest("blocked_by_remove", number=link["number"],
+                                                                    id=link["id"]))
+            listed = attempt("blocked_by_list", lambda link=link: ctx.rest("blocked_by_list", number=link["number"],
+                                                                           page=1))
+        rows = listed.data if listed is not None and listed.error_class is None and isinstance(listed.data, list) \
+            else None
+        still = rows is None or any(isinstance(r, dict) and r.get("id") == link["id"] for r in rows)
+        out["links"][f"{link['kind']}-{i}"] = "rimasto" if still else "tolto"
     for kind, name in (("issues", "issue_close"), ("pulls", "pull_close")):
         for row in created.data[kind]:
             attempt(name, lambda row=row, name=name: _ok(ctx.rest(name, {"state": "closed"}, number=row["number"]),
                                                           name))
     for branch in created.data["branches"]:
         reply = attempt("ref_delete", lambda branch=branch: ctx.rest("ref_delete", branch=branch))
-        out["branches"][branch] = "cancellato" if reply is not None and reply.error_class is None else "rimasto"
+        out["branches"][branch] = "cancellato" if _gone(reply) else "rimasto"
     recent = attempt("issues_recent", lambda: _ok(ctx.rest("issues_recent"), "issues_recent").data) or []
     states = {r.get("number"): r.get("state") for r in recent if isinstance(r, dict)}
     for kind in ("issues", "pulls"):
@@ -831,18 +889,42 @@ def pulisci(setup, secret) -> int:
             out[kind][f"{kind[:-1]}-{i}"] = "chiusa" if states.get(row["number"]) == "closed" else "aperta"
     registered = {p["id"] for p in created.data["projects"]}
     found = attempt("FindProject", lambda: _find(ctx, ghguard.C4_PROJECT_PREFIX))
-    orphans = [n for n in found or [] if n["title"].startswith(ghguard.C4_PROJECT_PREFIX) and n["id"] not in registered]
-    out["unregistered_projects"] = len(orphans)
-    out["unregistered_numbers"] = sorted(n["number"] for n in orphans)
-    good = (not out["errors"] and all(v == "assente" for v in out["projects"].values())
+    if found is not None:
+        orphans = [n for n in found if n["title"].startswith(ghguard.C4_PROJECT_PREFIX) and n["id"] not in registered]
+        out["unregistered_projects"] = len(orphans)
+        out["unregistered_numbers"] = sorted(n["number"] for n in orphans)
+
+
+def pulisci(setup, secret) -> int:
+    """Cancella e chiude solo ciò che il file dei creati registra, poi rilegge; si può ripetere: ciò che è già tolto
+    conta come tolto. Prima, come `esegui`, verifica gli account; a un arresto di sicurezza si ferma (incompleta)."""
+    created = Created(setup.probe_dir / "creati.json")
+    ctx = Ctx(setup, secret, created)
+    ctx.phase = "pulisci"
+    esiti = _load_esiti(setup)
+    ctx.calls = esiti.setdefault("calls", [])
+    out = {"projects": {}, "links": {}, "issues": {}, "pulls": {}, "branches": {}, "errors": [],
+           "unregistered_projects": None, "unregistered_numbers": []}
+    try:
+        _verify_accounts(ctx)
+        ctx.data["owner"] = ghguard.OWNER
+        _clean_up(ctx, created, out)
+    except ProbeStop as e:
+        out["errors"].append(f"pulizia fermata: {e}")
+        if ctx.retry_after_s is not None:
+            out["retry_after_s"] = ctx.retry_after_s
+    good = (not out["errors"] and out["unregistered_projects"] is not None
+            and all(v == "assente" for v in out["projects"].values())
             and all(v == "tolto" for v in out["links"].values())
             and all(v == "chiusa" for k in ("issues", "pulls") for v in out[k].values())
             and all(v == "cancellato" for v in out["branches"].values()))
     out["status"] = "riuscita" if good else "incompleta"
     esiti["pulizia"] = out
     _save_esiti(setup, esiti, secret)
-    print(f"pulizia: {out['status']}; Project non registrati col prefisso: {len(orphans)}"
-          + (" (numeri in esiti.json: li cancella l'utente)" if orphans else ""))
+    orphans = out["unregistered_projects"]
+    print(f"pulizia: {out['status']}; Project non registrati col prefisso: {'?' if orphans is None else orphans}"
+          + (" (numeri in esiti.json: li cancella l'utente)" if orphans else "")
+          + ("" if good else ". Rilancia pulisci finché dice riuscita (o chiudi a mano)"))
     for e in out["errors"]:
         print(f"pulizia: {_clean(e, (secret,) if secret else ())}", file=sys.stderr)
     return 0 if good else 1
@@ -869,39 +951,48 @@ def _numbers(created):
     return {str(r["number"]) for r in rows if isinstance(r.get("number"), int)}
 
 
-def _anonymize(text, created, logins):
+def _anonymize(text, created, logins, numbers=False):
+    """Id, nome del repo e login sostituiti ovunque; i numeri registrati solo con `numbers` (i valori visti)."""
     for value, mark in _placeholders(created):
         if value:
             text = text.replace(value, mark)
-    for number in sorted(_numbers(created), key=len, reverse=True):
-        text = re.sub(rf"(?<![\w<-]){re.escape(number)}(?![\w>-])", "<numero>", text)
+    if numbers:
+        for number in sorted(_numbers(created), key=len, reverse=True):
+            text = re.sub(rf"(?<![\w<-]){re.escape(number)}(?![\w>-])", "<numero>", text)
     text = re.sub(re.escape(REPO_NAME), "<repo di prova>", text, flags=re.IGNORECASE)
     for login in sorted({x for x in logins if x}, key=len, reverse=True):
         text = re.sub(re.escape(login), "<proprietario>", text, flags=re.IGNORECASE)
     return text
 
 
-# chiavi degli esiti con numeri che non identificano niente (codici, conteggi, costo): la bozza li tiene anche quando
+# chiavi degli esiti con numeri che non identificano niente (codici, conteggi, costo): restano anche quando
 # coincidono con il numero di un'issue registrata
-SAFE_NUMBERS = ("status", "exit", "open_count", "open_issues_rest", "open_prs", "cost")
+SAFE_NUMBERS = ("status", "exit", "open_count", "open_issues_rest", "open_prs", "cost", "retry_after_s")
 
 
-def _protect(value, key=None):
+def _bozza_value(value, created, logins, key=None):
+    """Un valore visto per la bozza: ogni stringa con i segnaposto (anche i numeri registrati) e solo dopo
+    accorciata; un numero registrato fuori da `SAFE_NUMBERS` diventa `<numero>`."""
     if isinstance(value, dict):
-        return {k: _protect(v, k) for k, v in value.items()}
+        return {k: _bozza_value(v, created, logins, k) for k, v in value.items()}
     if isinstance(value, list):
-        return [_protect(v, key) for v in value]
-    if key in SAFE_NUMBERS and isinstance(value, int) and not isinstance(value, bool):
-        return f"NUM{value}NUM"
+        return [_bozza_value(v, created, logins, key) for v in value]
+    if isinstance(value, str):
+        text = _anonymize(value, created, logins, numbers=True)
+        return text if len(text) <= MESSAGE_MAX else text[:MESSAGE_MAX] + "…"
+    if isinstance(value, int) and not isinstance(value, bool) and key not in SAFE_NUMBERS \
+            and str(value) in _numbers(created):
+        return "<numero>"
     return value
 
 
-def _show(value):
+def _show(value, created, logins):
     if value is None:
         return "—"
-    if isinstance(value, (dict, list)):
-        return json.dumps(_protect(value), ensure_ascii=False, separators=(", ", ": "))
-    return str(value)
+    shown = _bozza_value(value, created, logins)
+    if isinstance(shown, (dict, list)):
+        return json.dumps(shown, ensure_ascii=False, separators=(", ", ": "))
+    return str(shown)
 
 
 def rapporto(setup) -> int:
@@ -921,7 +1012,8 @@ def rapporto(setup) -> int:
              "| | Fatto | Atteso | Visto | Esito |", "|---|---|---|---|---|"]
     for i in range(1, 23):
         fact = facts.get(f"S{i}") or _fact_entry(f"S{i}", SKIPPED)
-        seen = _show(fact.get("seen")) if fact["status"] == SEEN else (fact.get("error") or fact["status"])
+        seen = _show(fact.get("seen"), created, logins) if fact["status"] == SEEN else \
+            _show(fact.get("error") or fact["status"], created, logins)
         verdict = fact.get("verdict") if fact["status"] == SEEN else fact["status"]
         cells = [fact["fact"], fact["expected"], seen, verdict or "—"]
         lines.append(f"| S{i} | " + " | ".join(c.replace("|", "/").replace("\n", " ") for c in cells) + " |")
@@ -933,14 +1025,16 @@ def rapporto(setup) -> int:
             if cleanup.get(key):
                 lines.append(f"- {key}: " + ", ".join(f"{k} {v}" for k, v in cleanup[key].items()))
         lines.append(f"- Project col prefisso non registrati (li cancella l'utente): {cleanup['unregistered_projects']}")
-        lines += [f"- errore: {e}" for e in cleanup.get("errors") or []]
+        lines += [f"- errore: {_show(e, created, logins)}" for e in cleanup.get("errors") or []]
     else:
         lines.append("- pulisci non è ancora stato lanciato")
     lines += ["", "## Limiti", "",
               f"- S8: {FIXED_S8}; il percorso `users/…/projectsV2/…` resta fuori dal profilo `c4`.",
               "- S13: la notifica la dice l'utente, dopo `esegui` e `pulisci`.",
-              "- S18: un 500 a corpo vuoto non si provoca; se capita, lo dice la riga S18.", ""]
-    text = re.sub(r'"?NUM(\d+)NUM"?', r"\1", _anonymize("\n".join(lines), created, logins))
+              "- S18: un 500 a corpo vuoto non si provoca; se capita, lo dice la riga S18.",
+              "- Una creazione andata in timeout può essere stata applicata senza essere registrata: per i Project la "
+              "conta `pulisci` (col prefisso, non registrati), per issue e PR no: si guardano a mano.", ""]
+    text = _anonymize("\n".join(lines), created, logins)
     _write_private(setup.probe_dir / "rapporto-bozza.md", text)
     print(f"rapporto: bozza scritta in {setup.probe_dir / 'rapporto-bozza.md'}")
     return 0
@@ -964,6 +1058,9 @@ def _write_wrapper(setup):
     setup.wrapper.write_text(text)
     setup.wrapper.chmod(0o555)
     (setup.state.root / "tmp").mkdir(mode=0o700, exist_ok=True)
+    log = setup.probe_dir / "comandi.log"
+    os.close(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))     # il registro della guardia nasce 0600
+    os.chmod(log, 0o600)
 
 
 def _check_env():
@@ -1001,6 +1098,14 @@ def _check_dir() -> Path:
     for form in {target, target.resolve()}:
         if any(form == root or root in form.parents for root in roots):
             raise Refused("rifiuto: C4_PROBE_DIR sta dentro la cartella di stato di tollgate: usa W/sonda-c4")
+    # la cartella del token delle bacheche e quella di gh (D15: si risolvono solo la cartella personale e ~/.config)
+    config = Path(os.path.abspath(Path.home())) / ".config"
+    private = set(boardtoken.token_dir_forms())
+    private |= {config / "gh", config.parent.resolve() / ".config" / "gh", config.resolve() / "gh"}
+    for form in {target, target.resolve()}:
+        if any(form == root or root in form.parents for root in private):
+            raise Refused("rifiuto: C4_PROBE_DIR sta sotto la cartella di configurazione del token delle bacheche o "
+                          "di gh: usa W/sonda-c4")
     if _git_ignored(target) is False:
         raise Refused("rifiuto: C4_PROBE_DIR sta in un repo git e git non la ignora: il file dei creati finirebbe "
                       "nel repo")
@@ -1099,9 +1204,7 @@ def main(argv) -> int:
             if mode == "rapporto":
                 return rapporto(setup)
             if mode == "esegui":
-                if (setup.probe_dir / "creati.json").exists() and "pulizia" not in _load_esiti(setup):
-                    raise Refused("rifiuto: il giro precedente non è stato ripulito: lancia prima pulisci")
-                _archive(setup)
+                _check_previous(setup.probe_dir)
             secret = boardtoken.read(setup.state)
             if secret is None:
                 print("token delle bacheche assente o non leggibile: i passi con il client board falliscono",
@@ -1114,15 +1217,30 @@ def main(argv) -> int:
     return 2
 
 
-def _archive(setup):
-    """Prima di un nuovo `esegui`, il giro precedente già ripulito va in `giro-<n>/`."""
-    files = [setup.probe_dir / n for n in ("creati.json", "esiti.json", "comandi.log", "rapporto-bozza.md")]
+def _check_previous(probe_dir: Path) -> None:
+    """Prima di un nuovo `esegui`: un giro con il file dei creati va ripulito (`pulizia.status` = `riuscita`), poi
+    i suoi file vanno in `giro-<n>/`; altrimenti `Refused`, e il file dei creati resta dov'è per `pulisci`."""
+    if (probe_dir / "creati.json").exists():
+        path = probe_dir / "esiti.json"
+        esiti = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        status = (esiti.get("pulizia") or {}).get("status")
+        if status is None:
+            raise Refused("rifiuto: il giro precedente non è stato ripulito: lancia prima pulisci")
+        if status != "riuscita":
+            raise Refused(f"rifiuto: l'ultima pulizia è «{status}»: rilancia pulisci finché dice riuscita "
+                          "(o chiudi a mano), poi esegui")
+    _archive(probe_dir)
+
+
+def _archive(probe_dir: Path) -> None:
+    """Il giro precedente già ripulito va in `giro-<n>/`."""
+    files = [probe_dir / n for n in ("creati.json", "esiti.json", "comandi.log", "rapporto-bozza.md")]
     if not any(f.exists() for f in files):
         return
     n = 1
-    while (setup.probe_dir / f"giro-{n}").exists():
+    while (probe_dir / f"giro-{n}").exists():
         n += 1
-    dest = setup.probe_dir / f"giro-{n}"
+    dest = probe_dir / f"giro-{n}"
     dest.mkdir(mode=0o700)
     for f in files:
         if f.exists():

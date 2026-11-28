@@ -1074,8 +1074,8 @@ C4_SAMPLES = {
                        "options": [{"id": "OPT_o", "name": "Todo", "color": "GRAY", "description": ""}]},
     "C4Link": {"projectId": "PVT_p", "repositoryId": "R_repo"},
     "C4Aliased": {"projectId": "PVT_p", "firstTitle": "a", "draftIssueId": "DI_d", "secondTitle": "b"},
-    "C4Checks": {"projectId": "PVT_p", "owner": OWNER, "name": PROBE_NAME, "field": "Status", "withRepo": True,
-                 "withProject": False},
+    "C4RepoChecks": {"owner": OWNER, "name": PROBE_NAME},
+    "C4ProjectChecks": {"projectId": "PVT_p", "field": "Status"},
     "C4DeleteProject": {"projectId": "PVT_p"},
 }
 C4_CREATED = {"viewer": {"id": "U_viewer", "login": OWNER}, "logins": [OWNER], "repo": "R_repo",
@@ -1208,8 +1208,7 @@ class C4ProfileTest(GuardBase):
         self.ok4(*self.gql("RepoCounts", {"owner": OWNER.upper(), "name": PROBE_NAME.upper()}))
         for owner, name in ((OWNER, "tollgate"), ("altro", PROBE_NAME), (OWNER, PROBE_NAME + "x")):
             self.no4(*self.gql("RepoCounts", {"owner": owner, "name": name}))
-            self.no4(*self.gql("C4Checks", {"projectId": "PVT_p", "owner": owner, "name": name, "field": "Status",
-                                            "withRepo": True, "withProject": False}))
+            self.no4(*self.gql("C4RepoChecks", {"owner": owner, "name": name}))
 
     def test_c4_hostname_optional_and_auth_status(self):
         for hostname in (True, False):
@@ -1359,6 +1358,82 @@ class C4ProfileTest(GuardBase):
         self.assertEqual(r.returncode, 126)
         self.assertIn("non è uno dei due ammessi", r.stderr)
         self.assertEqual(len(log.read_text().splitlines()), before)
+
+    def test_c4_delete_only_a_live_registered_project(self):
+        self.ok4(*self.gql("C4DeleteProject", {"projectId": "PVT_p"}))
+        for other in ("PVTSSF_f", "U_viewer", "R_repo", "I_101", "9001"):
+            self.no4(*self.gql("C4DeleteProject", {"projectId": other}))
+        created = json.loads(json.dumps(C4_CREATED))
+        created["projects"][0]["deleted"] = True
+        self.created.write_text(json.dumps(created))
+        self.no4(*self.gql("C4DeleteProject", {"projectId": "PVT_p"}))
+        self.ok4(*self.gql("FieldByName"))          # un id cancellato resta registrato per le letture (S15)
+
+    def test_c4_duplicate_keys_refused(self):
+        doc = json.dumps(self.queries.C4_DOCUMENTS["FieldByName"])
+        self.n += 1
+        f = self.inputs / f"gh-dup-{self.n}.json"
+        f.write_text('{"query": %s, "variables": {"projectId": "X_vero", "projectId": "PVT_p", "name": "Status"}}' % doc)
+        self.no4("api", "--method", "POST", "--include", "--input", str(f), "graphql")
+        f.write_text('{"query": "x", "query": %s, "variables": {"projectId": "PVT_p", "name": "Status"}}' % doc)
+        self.no4("api", "--method", "POST", "--include", "--input", str(f), "graphql")
+        self.ok4(*self.gql("FieldByName"))
+        self.created.write_text(json.dumps(C4_CREATED)[:-1] + ', "ids": ["X_vero"]}')
+        self.no4(*self.gql("FieldByName", {"projectId": "X_vero", "name": "Status"}))
+        self.no4(*self.gql("Viewer"))
+
+    def test_c4_malformed_created_refused_with_a_reason(self):
+        variants = ({"ids": {"X": 1}}, {"issues": "101"}, {"logins": OWNER}, {"projects": ["PVT_p"]},
+                    {"viewer": "U_viewer"}, {"pulls": [{"number": "103"}]}, {"ids": [1, 2]}, {"repo": 5},
+                    {"projects": [{"id": "PVT_p", "number": 41, "title": "x", "deleted": "no"}]})
+        for over in variants:
+            self.created.write_text(json.dumps({**C4_CREATED, **over}))
+            for args in (self.gql("Viewer"), self.gql("FieldByName"),
+                         self.rest("PATCH", self.repo("issues/101"), {"state": "closed"})):
+                why = ghguard.violation(args, profile="c4")
+                self.assertIsInstance(why, str, over)
+                self.assertIn("file dei creati", why, over)
+        for text in ("", "[]", "null", "{non json"):
+            self.created.write_text(text)
+            self.assertIn("file dei creati", ghguard.violation(self.gql("Viewer"), profile="c4"))
+        # dal wrapper: un rifiuto leggibile e una riga RIFIUTATO, mai un traceback
+        self.created.write_text(json.dumps({**C4_CREATED, "issues": "101"}))
+        wlog = self.tmp / "comandi-malformato.log"
+        r = subprocess.run([sys.executable, "-B", "-I", str(GH4 / "ghwrap.py"), *self.gql("Viewer")],
+                           capture_output=True, text=True, cwd=self.tmp,
+                           env={"PATH": os.environ["PATH"], "P4_REAL_GH": str(ENVGH), "P4_PROFILE": "c4",
+                                "P4_LOG": str(wlog), "P4_TMP": str(self.inputs), "C4_CREATED": str(self.created)})
+        self.assertEqual(r.returncode, 126, r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("file dei creati", r.stderr)
+        self.assertIn("RIFIUTATO", wlog.read_text())
+
+    def test_c4_patch_only_closed_and_pull_numbers_of_pulls(self):
+        self.no4(*self.rest("PATCH", self.repo("issues/101"), {"state": "open"}))
+        self.no4(*self.rest("PATCH", self.repo("pulls/103"), {"state": "open"}))
+        self.no4(*self.rest("PATCH", self.repo("pulls/101"), {"state": "closed"}))
+        self.no4(*self.rest("PATCH", self.repo("issues/103"), {"state": "closed"}))
+        self.ok4(*self.rest("PATCH", self.repo("pulls/103"), {"state": "closed"}))
+        self.ok4(*self.rest("PATCH", self.repo("issues/101"), {"state": "closed"}))
+
+    def test_c4_wrapper_does_not_run_git(self):
+        fake = self.tmp / "finti"
+        fake.mkdir()
+        mark = self.tmp / "git-lanciato"
+        (fake / "git").write_text(f'#!/bin/sh\ntouch "{mark}"\nexit 1\n')
+        (fake / "git").chmod(0o755)
+        spec = self.tmp / "envgh-git.json"
+        spec.write_text(json.dumps({"log": str(self.tmp / "envgh-git.log"), "stdout": "HTTP/2.0 200 OK\n\r\n{}"}))
+        env = {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "P4_REAL_GH": str(ENVGH),
+               "P4_LOG": str(self.tmp / "c.log"), "P4_TMP": str(self.inputs), "C4_CREATED": str(self.created),
+               "TOLLGATE_ENVGH_SPEC": str(spec)}
+        r = subprocess.run([sys.executable, "-B", "-I", str(GH4 / "ghwrap.py"), "api", "--include", "rate_limit"],
+                           capture_output=True, text=True, env={**env, "P4_PROFILE": "c4"}, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(mark.exists())
+        subprocess.run([sys.executable, "-B", "-I", str(GH4 / "ghwrap.py"), "api", "--include", "rate_limit"],
+                       capture_output=True, text=True, env={**env, "P4_PROFILE": "script"}, cwd=self.tmp)
+        self.assertTrue(mark.exists())          # gli altri profili leggono origin come prima
 
     def test_other_profiles_unchanged(self):
         f = self.infile({"query": self.queries.C4_DOCUMENTS["Viewer"], "variables": {}})
