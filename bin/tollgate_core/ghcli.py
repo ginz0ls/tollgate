@@ -54,15 +54,18 @@ TOKEN_ENV_DROP = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENT
                   "GH_HOST", "GH_DEBUG", "DEBUG")
 TOKEN_HOST = "github.com"
 REDACTED = "[token]"
-# Le forme dei token di GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`): una parola
-# di almeno 16 caratteri dopo il prefisso, così le parole corte restano leggibili.
-_TOKEN_SHAPE = re.compile(r"(?<![A-Za-z0-9_])(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
+# Le forme dei token di GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`): almeno 16
+# caratteri dopo il prefisso, così le parole corte restano leggibili. Nessun confine a sinistra: una
+# forma attaccata a ciò che la precede (`%20` di un URL, una lettera) si redige lo stesso.
+_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
 
 # Classi d'errore di `call` (decisione 8). `rejected` solo da una lista chiusa; il resto è
-# `transient`. I due insiemi GraphQL li allinea il Task 5 con la sonda (S4, S15).
+# `transient`. `NOT_FOUND` è il `type` che la sonda ha visto a HTTP 200 per un id inesistente o del
+# tipo sbagliato (S7, S9); quello di un input non valido non è stato visto (S15) e resta fuori.
+# `AUTH_GRAPHQL_TYPES` è provvisorio, dalle pagine: S4 non era osservabile (rapporto della sonda).
 ERROR_CLASSES = ("transient", "rate_limit", "auth", "rejected")
 REJECTED_STATUS = (400, 404, 410, 422)
-REJECTED_GRAPHQL_TYPES: frozenset[str] = frozenset()
+REJECTED_GRAPHQL_TYPES = frozenset({"NOT_FOUND"})
 AUTH_GRAPHQL_TYPES = frozenset({"INSUFFICIENT_SCOPES"})
 RATE_LIMIT_MIN_S = 60
 _SECONDARY_LIMIT = "secondary rate limit"
@@ -80,6 +83,8 @@ class Secret:
     __slots__ = ("_value",)
 
     def __init__(self, value: str):
+        if not value:       # vuoto, `gh` userebbe le credenziali dell'agente
+            raise ValueError("Secret: il token è vuoto")
         self._value = value
 
     def reveal(self) -> str:
@@ -333,8 +338,9 @@ def classify(returncode: int, status: int | None, headers: dict, stderr: str,
         return None
     exhausted = headers.get("x-ratelimit-remaining", "").strip() == "0"
     secondary = any(_SECONDARY_LIMIT in m.lower() for m in (stderr, *_error_text(errors)))
+    graphql_exhausted = errors and exhausted and status is not None and status < 400
     if (status == 429 or (status == 403 and ("retry-after" in headers or exhausted))
-            or (errors and exhausted) or secondary):
+            or graphql_exhausted or secondary):
         return "rate_limit"
     accepted = _scopes(headers.get("x-accepted-oauth-scopes", ""))
     scope_missing = (status == 403 and accepted and "x-oauth-scopes" in headers
@@ -368,6 +374,7 @@ def call(state, args, *, token: Secret | None = None, timeout: float = GH_TIMEOU
     con la cartella di stato come `cwd`. Non solleva per un errore HTTP né per un `gh` assente o
     lento: la risposta ha la classe dell'errore. Con `token`, `--hostname github.com` subito dopo
     `api`, così il token non va a un altro host."""
+    args = list(args)
     if args[:1] != ["api"]:
         raise ValueError("call vuole gli argomenti di gh api, con api in testa")
     argv = ["api", *(["--hostname", TOKEN_HOST] if token is not None else []), *args[1:]]

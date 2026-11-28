@@ -140,6 +140,12 @@ class ControllaTest(unittest.TestCase):
         for name in ("comandi.log", "creati.json", "esiti.json", "rapporto-bozza.md"):
             self.assertEqual(stat.S_IMODE((self.dir / name).stat().st_mode), 0o600, name)
 
+    def test_s1_absent_field_is_the_seen_error(self):
+        # `fakegh` risponde come GitHub in S1 (errore a HTTP 200, non un campo nullo) e il passo lo legge «assente»
+        seen = self.esiti["facts"]["S1"]["seen"]
+        self.assertTrue(seen["custom_field_absent_before"])
+        self.assertTrue(seen["custom_field_created"])
+
     def test_s15_uses_deleted_registered_id(self):
         seen = self.esiti["facts"]["S15"]["seen"]
         self.assertEqual(seen["deleted_id"]["status"], 200)
@@ -504,6 +510,36 @@ class StopsAndRobustnessTest(unittest.TestCase):
         text = json.dumps(shown)
         self.assertNotIn("PVTI_", text)
         self.assertIn("<ID>", text)
+
+
+class FieldAbsentTest(unittest.TestCase):
+    """`probe._field_absent`: un campo assente è l'errore visto in S1 (HTTP 200, «Could not resolve to a … with the
+    name <nome>»), o un campo nullo senza errori; ogni altro errore ferma il passo."""
+
+    def reply(self, data, errors=(), error_class=None, status=200):
+        body = {"data": data, **({"errors": list(errors)} if errors else {})}
+        return probe.ghcli.Reply(status, {}, body, list(errors), error_class, None)
+
+    def test_seen_error_and_null_field_are_absent(self):
+        seen = [{"type": "NOT_FOUND", "path": ["node", "field"],
+                 "message": "Could not resolve to a Unions::ProjectV2FieldConfiguration with the name Fetta"}]
+        self.assertTrue(probe._field_absent(self.reply({"node": {"field": None}}, seen, "rejected"), "Fetta"))
+        untyped = [{"message": seen[0]["message"] + "."}]           # il `type` non registrato, il punto in fondo
+        self.assertTrue(probe._field_absent(self.reply({"node": {"field": None}}, untyped, "transient"), "Fetta"))
+        self.assertTrue(probe._field_absent(self.reply({"node": {"field": None}}), "Fetta"))
+        field = {"id": "F", "name": "Fetta", "dataType": "TEXT"}
+        self.assertFalse(probe._field_absent(self.reply({"node": {"field": field}}), "Fetta"))
+
+    def test_other_errors_stop_the_step(self):
+        node = [{"type": "NOT_FOUND", "message": "Could not resolve to a node with the global id of 'x'"}]
+        other_name = [{"message": "Could not resolve to a Unions::ProjectV2FieldConfiguration with the name Altro"}]
+        for reply in (self.reply({"node": None}, node, "rejected"),
+                      self.reply({"node": {"field": None}}, other_name, "transient"),
+                      self.reply(None, [], "transient", status=None),
+                      self.reply({"node": {"field": None}}, other_name[:0] + [{"message": "x"}], "rate_limit")):
+            with self.subTest(errors=reply.errors):
+                with self.assertRaises(probe.StepFailed):
+                    probe._field_absent(reply, "Fetta")
 
 
 class FakeghCopyTest(unittest.TestCase):

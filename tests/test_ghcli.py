@@ -384,6 +384,20 @@ class SecretTest(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.assertEqual(ghcli.redact("a " + prefix + "C" * 36 + "."), "a [token].")
 
+    def test_redact_has_no_left_boundary(self):
+        # una forma di token attaccata a ciò che la precede (`%20` di un URL, una lettera) si redige lo stesso
+        for before in ("%20", "x", "_", "9"):
+            with self.subTest(before=before):
+                got = ghcli.redact("a " + before + _shape_ghp() + " b")
+                self.assertFalse(_shape_ghp() in got, "la forma non è redatta")
+                self.assertEqual(got, "a " + before + "[token] b")
+        self.assertEqual(ghcli.redact("x" + "gh" + "p_" + "C" * 15), "x" + "gh" + "p_" + "C" * 15)   # il minimo di 16
+
+    def test_empty_secret_is_refused(self):
+        # un token vuoto farebbe usare a `gh` le credenziali dell'agente
+        with self.assertRaises(ValueError):
+            ghcli.Secret("")
+
 
 class ChildEnvTest(EnvGhCase):
     def test_token_only_in_child_env(self):
@@ -485,6 +499,12 @@ class ClassifyTest(unittest.TestCase):
             ((1, 429, {"x-ratelimit-remaining": "0"}, "", []), "rate_limit"),
             ((1, 429, {}, "", []), "rate_limit"),
             ((0, 200, {"x-ratelimit-remaining": "0"}, "", [{"message": "x"}]), "rate_limit"),
+            ((1, 422, {"x-ratelimit-remaining": "0"}, "", [{"message": "x"}]), "rejected"),
+            ((1, 404, {"x-ratelimit-remaining": "0"}, "", [{"message": "x"}]), "rejected"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND", "message": "m"}]), "rejected"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND"}, {"type": "NOT_FOUND"}]), "rejected"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND"}, {"message": "senza type"}]), "transient"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND"}, {"type": "INSUFFICIENT_SCOPES"}]), "auth"),
             ((1, 403, {}, "", [{"message": sec}]), "rate_limit"),
             ((1, 403, {}, "gh: " + sec + " (HTTP 403)", []), "rate_limit"),
             ((1, 403, {"x-accepted-oauth-scopes": "project", "x-oauth-scopes": "repo"}, "", []),
@@ -513,7 +533,7 @@ class ClassifyTest(unittest.TestCase):
                                                     "x-oauth-scopes": "project"}, "", []), "auth")
         self.assertEqual(ghcli.ERROR_CLASSES, ("transient", "rate_limit", "auth", "rejected"))
         self.assertEqual(ghcli.REJECTED_STATUS, (400, 404, 410, 422))
-        self.assertEqual(ghcli.REJECTED_GRAPHQL_TYPES, frozenset())
+        self.assertEqual(ghcli.REJECTED_GRAPHQL_TYPES, frozenset({"NOT_FOUND"}))
         self.assertEqual(ghcli.AUTH_GRAPHQL_TYPES, frozenset({"INSUFFICIENT_SCOPES"}))
         self.assertEqual(ghcli.RATE_LIMIT_MIN_S, 60)
 
@@ -522,6 +542,8 @@ class CallTest(EnvGhCase):
     def test_retry_after_min_60(self):
         self.answer(rc=1, stdout=_http(403, {"Retry-After": "5"}, {"message": "m"}))
         self.assertEqual(ghcli.call(self.state, ["api", "user"]).retry_after_s, 60)
+        self.answer(rc=1, stdout=_http(403, {"Retry-After": "120"}, {"message": "m"}))
+        self.assertEqual(ghcli.call(self.state, ["api", "user"]).retry_after_s, 120)
         reset = str(int(time.time()) + 300)
         self.answer(rc=1, stdout=_http(403, {"X-RateLimit-Remaining": "0",
                                              "X-RateLimit-Reset": reset}, {"message": "m"}))
@@ -532,6 +554,11 @@ class CallTest(EnvGhCase):
                                              "X-RateLimit-Reset": reset}, {"message": "m"}))
         got = ghcli.call(self.state, ["api", "user"])
         self.assertEqual((got.error_class, got.retry_after_s), ("rate_limit", 60))
+
+    def test_call_accepts_a_tuple(self):
+        got = ghcli.call(self.state, ("api", "user"))
+        self.assertEqual((got.status, got.error_class), (200, None))
+        self.assertEqual(self.calls()[0]["argv"], ["api", "--include", "user"])
 
     def test_call_single_attempt(self):
         os.environ[ghcli.RETRY_DELAYS_ENV] = "0,0"

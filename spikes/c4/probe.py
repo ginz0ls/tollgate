@@ -367,6 +367,22 @@ def _ok(reply, what):
     return reply
 
 
+# S1: un campo che non esiste, chiesto con `field(name:)`, dà a HTTP 200 un errore con questo messaggio (il `type` non
+# è stato registrato), non un campo nullo e basta.
+_FIELD_ABSENT = re.compile(r"Could not resolve to an? \S+ with the name (?P<name>.+?)\.?")
+
+
+def _field_absent(reply, name):
+    """Vero se la lettura dice che il campo `name` non c'è: il campo nullo senza errori, o l'errore visto in S1 (HTTP
+    200, ogni errore col messaggio per quel nome). Falso se c'è; ogni altro errore ferma il passo (`StepFailed`)."""
+    messages = _errors(reply)["messages"]
+    seen = reply.status == 200 and bool(messages) and all(
+        (m := _FIELD_ABSENT.fullmatch(text)) is not None and m.group("name") == name for text in messages)
+    if reply.error_class is not None and not seen:
+        _ok(reply, "FieldByName")           # un altro errore: `StepFailed`
+    return seen or ((_gql_data(reply).get("node") or {}).get("field")) is None
+
+
 def _repo_checks(ctx):
     """`C4RepoChecks` con il `gh` dell'agente: ramo predefinito, controlli, PR aperte."""
     return _gql_data(ctx.gql("C4RepoChecks", {"owner": ctx.need("owner"), "name": REPO_NAME}))
@@ -481,7 +497,7 @@ def s1(ctx):
     if status:
         ctx.created.add_ids(status["id"], *[o["id"] for o in status.get("options") or []])
         ctx.data["status_basic"] = status
-    absent = _gql_data(_ok(ctx.gql("FieldByName", {"projectId": created["id"], "name": "Fetta"}), "FieldByName"))
+    absent = _field_absent(ctx.gql("FieldByName", {"projectId": created["id"], "name": "Fetta"}), "Fetta")
     options = [{"name": n, "color": "GRAY", "description": ""} for n in ("uno", "due")]
     field = _gql_data(_ok(ctx.gql("CreateField", {"projectId": created["id"], "name": "Fetta",
                                                   "dataType": "SINGLE_SELECT", "options": options}),
@@ -492,7 +508,7 @@ def s1(ctx):
     ctx.data["status"] = status
     seen = {"public": node.get("public"), "status_from": source,
             "status_options": [{k: o.get(k) for k in ("name", "color", "description")} for o in status["options"]],
-            "custom_field_absent_before": (absent.get("node") or {}).get("field") is None,
+            "custom_field_absent_before": absent,
             "custom_field_created": True}
     names = [o["name"] for o in status["options"]]
     return seen, AS_EXPECTED if node.get("public") is False and names == ["Todo", "In Progress", "Done"] else DIFFERENT
