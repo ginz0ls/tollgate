@@ -1,0 +1,755 @@
+"""`tollgate_core.ghdrain`: lo svuotamento della coda verso GitHub (C4a, Task 9), su `tests/fakegh.py`.
+
+Il rischio da chiudere: un hook che aspetta GitHub, due svuotatori che mandano due volte, uno svuotamento che insiste
+con un limite di frequenza o con un accesso negato, una voce persa per la rete assente, il testo di un errore nello
+stato. L'ora del DB è data (`now`); il tempo che misura il budget e le attese tra le scritture è finto, salvo nei test
+che lanciano processi. Ogni processo staccato si ferma per gruppo, letto dal suo PID (D21), mai per nome."""
+import contextlib
+import fcntl
+import io
+import json
+import os
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import warnings
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+from tests.helpers import BIN, ROOT, TempState, make_origin_repo
+from tests.hookkit import Lab, sample
+from tests.test_ghops import _GQL_NAME, REST_RE, _row
+from tollgate_core import (board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue,
+                           paths)
+from tollgate_hooks import runner
+
+FAKEGH = ROOT / "tests" / "fakegh.py"
+TOKEN = "PROVA-123"
+REPO_KEY = "github.com/prova/flow"
+CONFIG_TOML = 'schema_version = 1\n[gate]\nmode = "detect"\n'
+CFG = config.load_config_text(CONFIG_TOML)
+DRAIN_ARGV = [sys.executable, "-B", str(BIN / "tollgate"), "board", "drain"]
+
+
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def alive(pid: int) -> bool:
+    """Vero se il processo c'è e non è uno zombie."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def stop_group(pid: int) -> None:
+    """D21: ferma il gruppo di processi del PID (il nipote staccato e il `fakegh` suo figlio), per PID e mai per
+    nome; mai il gruppo del test. Poi aspetta che il PID non ci sia più."""
+    try:
+        group = os.getpgid(pid)
+    except ProcessLookupError:
+        return
+    if group == os.getpgid(0):
+        raise AssertionError("il processo da fermare è nel gruppo del test")
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(group, signal.SIGTERM)
+    deadline = time.monotonic() + 10
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if alive(pid):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(group, signal.SIGKILL)
+        time.sleep(0.2)
+    if alive(pid):
+        raise AssertionError(f"il processo {pid} è ancora vivo")
+
+
+def wait_for(predicate, seconds: float, step: float = 0.05) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(step)
+    return predicate()
+
+
+class DrainCase(unittest.TestCase):
+    """Stato di test, cartella personale temporanea, token `PROVA-123` in `TOLLGATE_BOARD_TOKEN_FILE`, `fakegh`."""
+
+    fake_time = True
+
+    def setUp(self):
+        self.ts = TempState()
+        self.addCleanup(self.ts.cleanup)
+        self.state = self.ts.state
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-drain-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        conf = self.tmp / "conf"
+        conf.mkdir(mode=0o700)
+        self.token = conf / boardtoken.TOKEN_NAME
+        self.write_token()
+        self.data, self.log = self.tmp / "data.json", self.tmp / "log.jsonl"
+        env = mock.patch.dict(os.environ, {
+            "HOME": str(self.home), boardtoken.TOKEN_ENV: str(self.token), "TOLLGATE_STATE": str(self.ts.dir),
+            "TOLLGATE_GH": str(FAKEGH), "TOLLGATE_FAKEGH_DATA": str(self.data),
+            "TOLLGATE_FAKEGH_LOG": str(self.log)})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV, ghdrain.KICK_ENV):
+            os.environ.pop(name, None)
+        home = mock.patch.object(Path, "home", lambda: self.home)
+        home.start()
+        self.addCleanup(home.stop)
+        self.sleeps = []
+        if self.fake_time:
+            self.t = [1000.0]
+
+            def sleep(seconds):
+                self.sleeps.append(seconds)
+                self.t[0] += seconds
+            for patch in (mock.patch.object(ghops, "_sleep", sleep),
+                          mock.patch.object(ghops, "_clock", lambda: self.t[0]),
+                          mock.patch.object(ghdrain, "_clock", lambda: self.t[0])):
+                patch.start()
+                self.addCleanup(patch.stop)
+        self.conn = db.open_db(self.state)
+        self.addCleanup(self.conn.close)
+        self.t0 = clock.parse(clock.fmt(clock.now() - timedelta(hours=2)))
+        self.set()
+
+    def write_token(self):
+        self.token.write_text(TOKEN + "\n")
+        os.chmod(self.token, 0o600)
+
+    def set(self, **extra):
+        data = {"viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+                "agent_scopes": "repo, read:org, gist", "open_issues": [_row(7), _row(8), _row(9)], "projects": []}
+        data.update(extra)
+        self.data.write_text(json.dumps(data))
+
+    def update(self, **extra):
+        self.data.write_text(json.dumps({**json.loads(self.data.read_text()), **extra}))
+
+    def queue(self, kind, payload, *, issue=12, now=None):
+        result = ghqueue.submit(self.conn, self.state, CFG, kind, REPO_KEY, issue, payload, work=None,
+                                now=now or self.t0)
+        self.assertIn(result.outcome, ("queued", "replaced"))
+        return self.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (result.key,)).fetchone()["id"]
+
+    def drain(self, now=None, *, force=False, budget=ghdrain.DRAIN_BUDGET_S):
+        return ghdrain.drain(self.state, budget=budget, force=force, now=now or self.t0)
+
+    def item(self, ident):
+        return self.conn.execute("SELECT * FROM gh_queue WHERE id = ?", (ident,)).fetchone()
+
+    def syncs(self):
+        return [json.loads(r["data"]) for r in
+                self.conn.execute("SELECT data FROM events WHERE type = 'sync' ORDER BY seq")]
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def name(self, entry):
+        argv = entry["argv"]
+        if argv[-1] == "graphql":
+            return _GQL_NAME.match(json.loads(entry["inputs"][0])["query"]).group(1)
+        method = argv[argv.index("--method") + 1] if "--method" in argv else "GET"
+        found = [n for n, (m, rx) in REST_RE.items() if m == method and rx.fullmatch(argv[-1])]
+        return found[0] if len(found) == 1 else f"{method} {argv[-1]}"
+
+    def names(self):
+        return [self.name(e) for e in self.calls()]
+
+    def paths_of(self, name):
+        return [e["argv"][-1] for e in self.calls() if self.name(e) == name]
+
+    def clear_log(self):
+        self.log.unlink(missing_ok=True)
+
+    def env(self, **extra):
+        return {**os.environ, **extra}
+
+
+class DrainTest(DrainCase):
+    def test_drain_sends_due_in_order(self):
+        first = self.queue("assignee", {"issue": 8, "on": "yes"})
+        second = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        result = self.drain()
+        self.assertEqual((result.done, result.retry, result.abandoned, result.skipped), (2, 0, 0, 0))
+        # Nell'ordine di `id`, non dei numeri; il `Viewer` dell'agente si legge una volta (un solo `Clients`).
+        self.assertEqual(self.names(), ["Viewer", "assignees_add", "assignees_add"])
+        self.assertEqual(self.paths_of("assignees_add"),
+                         ["repos/prova/flow/issues/8/assignees", "repos/prova/flow/issues/7/assignees"])
+        # Tra le due scritture il tempo finto avanza di `WRITE_GAP_S`: l'attesa c'è stata, una volta.
+        self.assertEqual(self.sleeps, [ghops.WRITE_GAP_S])
+        self.assertEqual([self.item(i)["state"] for i in (first, second)], ["done", "done"])
+
+    def test_drain_stops_group_after_failure(self):
+        self.update(api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
+        a1 = self.queue("assignee", {"issue": 99, "on": "yes"}, issue=12)
+        a2 = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        b = self.queue("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        result = self.drain()
+        self.assertEqual((result.done, result.retry), (1, 1))
+        self.assertEqual(self.paths_of("assignees_add"),
+                         ["repos/prova/flow/issues/99/assignees", "repos/prova/flow/issues/8/assignees"])
+        self.assertEqual((self.item(a1)["attempts"], self.item(a1)["error_class"]), (1, "rejected"))
+        self.assertEqual((self.item(a2)["state"], self.item(a2)["attempts"]), ("pending", 0))
+        self.assertEqual(self.item(b)["state"], "done")
+
+    def test_network_down_closes_drain_for_all_groups(self):
+        self.update(network_down=True)
+        a = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        b = self.queue("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        result = self.drain()
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual((result.done, result.retry), (0, 1))
+        self.assertEqual((self.item(a)["attempts"], self.item(a)["error_class"]), (1, "transient"))
+        self.assertEqual((self.item(b)["attempts"], self.item(b)["error_class"]), (0, None))
+
+    def test_drain_marks_done_and_records_sync(self):
+        self.update(api_rate_limit={"POST repos/prova/flow/issues/7/assignees": {"status": 500}})
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        self.assertEqual(self.drain().retry, 1)
+        self.update(api_rate_limit={})
+        result = self.drain(self.t0 + timedelta(seconds=60))
+        self.assertEqual(result.done, 1)
+        row = self.item(ident)
+        self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("done", 1, None))
+        key = row["key"]
+        self.assertEqual(ghqueue.result(self.conn, key), {"number": 7, "assigned": True})
+        done = [s for s in self.syncs() if s["outcome"] == "done"]
+        self.assertEqual(done, [{"item": ident, "kind": "assignee", "outcome": "done", "attempts": 1,
+                                 "error_class": None}])
+
+    def test_transient_schedules_retry_once_event(self):
+        self.update(api_rate_limit={"POST repos/prova/flow/issues/7/assignees": {"status": 500}})
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        self.drain()
+        self.assertEqual(self.item(ident)["next_at"], clock.fmt(self.t0 + timedelta(seconds=60)))
+        later = self.t0 + timedelta(seconds=60)
+        self.drain(later)
+        row = self.item(ident)
+        self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("pending", 2, "transient"))
+        self.assertEqual(row["next_at"], clock.fmt(later + timedelta(seconds=300)))
+        self.assertEqual(self.syncs(), [{"item": ident, "kind": "assignee", "outcome": "retry", "attempts": 1,
+                                         "error_class": "transient"}])
+
+    def test_abandon_records_event(self):
+        self.update(api_rate_limit={"POST repos/prova/flow/issues/7/assignees": {"status": 422}})
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        at = self.t0
+        for delay in ghqueue.RETRY_DELAYS_S[:ghqueue.MAX_REJECTED]:
+            result = self.drain(at)
+            at += timedelta(seconds=delay)
+        self.assertEqual(result.abandoned, 1)
+        row = self.item(ident)
+        self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("abandoned", 3, "rejected"))
+        self.assertEqual([s["outcome"] for s in self.syncs()], ["retry", "abandoned"])
+        self.assertEqual(self.syncs()[-1], {"item": ident, "kind": "assignee", "outcome": "abandoned",
+                                            "attempts": 3, "error_class": "rejected"})
+        self.clear_log()
+        self.drain(at + timedelta(days=1), force=True)
+        self.assertEqual(self.calls(), [])
+
+    def test_rate_limit_blocks_without_attempt(self):
+        def run(expected_waits, **limit):
+            ghqueue.clear_block(self.conn)
+            self.conn.execute("DELETE FROM gh_queue")
+            self.update(api_rate_limit={"POST graphql Viewer": {"status": 429, **limit}})
+            a = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+            b = self.queue("assignee", {"issue": 8, "on": "yes"}, issue=13)
+            at = self.t0
+            for n, wait in enumerate(expected_waits, 1):
+                self.clear_log()
+                result = self.drain(at)
+                until = clock.fmt(at + timedelta(seconds=wait))
+                self.assertEqual((result.blocked, result.until), ("rate_limit", until), (limit, n))
+                self.assertEqual(ghqueue.block(self.conn), {"reason": "rate_limit", "until": until, "strikes": n})
+                self.assertEqual(len(self.calls()), 1)          # le voci dopo non partono
+                self.assertEqual((self.item(a)["attempts"], self.item(a)["error_class"]), (0, "rate_limit"))
+                self.assertEqual((self.item(b)["attempts"], self.item(b)["error_class"]), (0, None))
+                # Prima della scadenza nemmeno `force` prova.
+                self.clear_log()
+                self.assertEqual(self.drain(at + timedelta(seconds=wait - 1), force=True).blocked, "rate_limit")
+                self.assertEqual(self.calls(), [])
+                at += timedelta(seconds=wait)
+            return at
+
+        run((60, 120, 240))
+        at = run((120, 120, 240), retry_after=120)
+        # Il tetto: un limite scaduto con molti `strikes` non aspetta più di un'ora.
+        ghqueue.set_block(self.conn, "rate_limit", until=at, strikes=10)
+        self.assertEqual(self.drain(at).until, clock.fmt(at + timedelta(seconds=ghdrain.RATE_LIMIT_MAX_S)))
+        # Un successo azzera gli `strikes` (toglie il blocco scaduto).
+        self.update(api_rate_limit={})
+        later = at + timedelta(seconds=ghdrain.RATE_LIMIT_MAX_S)
+        self.assertEqual(self.drain(later).done, 2)
+        self.assertIsNone(ghqueue.block(self.conn))
+
+    def test_auth_blocks_until_token_set(self):
+        self.update(api_rate_limit={"POST graphql FindProject": {"status": 401}})
+        ident = self.queue("project", {"title": "Bacheca"})
+        result = self.drain()
+        self.assertEqual((result.blocked, result.until), ("auth", None))
+        self.assertEqual((self.item(ident)["attempts"], self.item(ident)["error_class"]), (0, "auth"))
+        self.assertEqual(self.syncs()[0]["error_class"], "auth")
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(days=1)).blocked, "auth")   # `drain` non parte
+        self.assertEqual(self.calls(), [])
+        out = io.StringIO()
+        self.assertEqual(board_cli.token_set(self.state, stdin=Tty(), ask=lambda p: TOKEN, out=out, err=out), 0)
+        self.assertIsNone(ghqueue.block(self.conn))
+        ghqueue.set_block(self.conn, "auth", until=None, strikes=1)
+        self.assertEqual(board_cli.token_remove(self.state, stdin=Tty(), ask=lambda p: "sì", out=out), 0)
+        self.assertIsNone(ghqueue.block(self.conn))
+        self.write_token()
+        ghqueue.set_block(self.conn, "auth", until=None, strikes=1)
+        # Un `board sync` che riesce lo toglie; uno che non manda niente no.
+        self.update(api_rate_limit={})
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(board_cli.sync(self.state, out=out, err=err), 0, err.getvalue())
+        self.assertIn("bacheche: 1 scritte, 0 da riprovare, 0 abbandonate", out.getvalue())
+        self.assertIsNone(ghqueue.block(self.conn))
+        self.assertEqual(self.item(ident)["state"], "done")
+        ghqueue.set_block(self.conn, "auth", until=None, strikes=1)
+        self.assertEqual(board_cli.sync(self.state, out=out, err=err), 1)
+        self.assertEqual(ghqueue.block(self.conn)["reason"], "auth")
+
+    def test_auth_agent_blocks_with_own_reason(self):
+        # La voce `item` è del client `board`, ma la lettura dell'issue è dell'agente: il blocco viene da lì.
+        self.update(api_rate_limit={"GET repos/prova/flow/issues/7": {"status": 401}})
+        ident = self.queue("item", {"project": "Bacheca", "issue": 7})
+        self.assertEqual(ghops.OPS["item"].client, "board")
+        result = self.drain()
+        self.assertEqual(result.blocked, "auth_agent")
+        self.assertEqual(self.names(), ["issue_get"])
+        self.assertEqual((self.item(ident)["attempts"], self.item(ident)["error_class"]), (0, "auth"))
+        out = io.StringIO()
+        self.assertEqual(board_cli.token_set(self.state, stdin=Tty(), ask=lambda p: TOKEN, out=out, err=out), 0)
+        self.assertEqual(ghqueue.block(self.conn)["reason"], "auth_agent")      # il token non c'entra
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(days=1)).blocked, "auth_agent")
+        self.assertEqual(self.calls(), [])
+        self.update(api_rate_limit={})
+        err = io.StringIO()
+        self.assertEqual(board_cli.sync(self.state, out=out, err=err), 0, err.getvalue())
+        self.assertIsNone(ghqueue.block(self.conn))
+        self.assertEqual(self.item(ident)["state"], "done")
+
+    def test_network_down_keeps_item(self):
+        self.update(network_down=True)
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        at = self.t0
+        for n, delay in enumerate(ghqueue.RETRY_DELAYS_S[:3], 1):
+            self.drain(at)
+            row = self.item(ident)
+            self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("pending", n, "transient"))
+            self.assertEqual(row["next_at"], clock.fmt(at + timedelta(seconds=delay)))
+            at += timedelta(seconds=delay)
+        self.assertEqual([s["outcome"] for s in self.syncs()], ["retry"])
+        # `board sync` senza rete (il modello nella sandbox): nessun tentativo in più.
+        for _ in range(3):
+            self.drain(at, force=True)
+        self.assertEqual((self.item(ident)["state"], self.item(ident)["attempts"]), ("pending", 3))
+        self.assertNotIn("abandoned", [s["outcome"] for s in self.syncs()])
+
+    def test_drain_passes_draft_ref_key(self):
+        seen = []
+
+        def run(cl, target, payload):
+            seen.append(target)
+            return {"id": "PVTI_x"}
+        payload = {"project": "Bacheca | 100%", "target": "draft", "field": "Fase", "value": {"text": "uno"}}
+        ident = self.queue("field_value", payload)
+        with mock.patch.dict(ghops.OPS, {"field_value": ghops.Op(run, "board", "safe")}):
+            self.assertEqual(self.drain().done, 1)
+        key = self.item(ident)["key"]
+        self.assertEqual(seen, [ghops.Target("prova", "flow", REPO_KEY, 12, key,
+                                             ghqueue.item_key("draft", REPO_KEY, 12, {"project": "Bacheca | 100%"}))])
+        # Su un'issue nessuna chiave di bozza.
+        seen.clear()
+        self.queue("field_value", {**payload, "target": "issue", "issue": 7})
+        with mock.patch.dict(ghops.OPS, {"field_value": ghops.Op(run, "board", "safe")}):
+            self.drain()
+        self.assertIsNone(seen[0].ref_key)
+
+    def insert(self, kind, payload_text, *, key, issue=12, now=None):
+        at = clock.fmt(now or self.t0)
+        cur = self.conn.execute(
+            "INSERT INTO gh_queue (kind, key, repo_key, issue, payload, state, next_at, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)", (kind, key, REPO_KEY, issue, payload_text, at, at, at))
+        return cur.lastrowid
+
+    def test_refilter_before_call(self):
+        hostile = self.insert("issue", json.dumps({"title": "vedi /tmp/x", "body": "B", "slot": "s1"}),
+                              key="issue|x|12|s1")
+        broken = self.insert("comment", "non è JSON", key="comment|x|13|c1", issue=13)
+        unknown = self.insert("boh", json.dumps({"a": 1}), key="boh|x|14", issue=14)
+        after = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        result = self.drain()
+        self.assertEqual((result.done, result.skipped, result.abandoned), (1, 1, 2))
+        self.assertEqual([self.item(i)["state"] for i in (hostile, broken, unknown)], ["abandoned"] * 3)
+        # Nessuna chiamata per le voci fermate; la voce dopo, nello stesso gruppo, parte.
+        self.assertEqual(self.names(), ["Viewer", "assignees_add"])
+        self.assertEqual(self.item(after)["state"], "done")
+        by_item = {s["item"]: s for s in self.syncs()}
+        self.assertEqual(by_item[hostile], {"item": hostile, "kind": "issue", "outcome": "skipped", "attempts": 0,
+                                            "error_class": None, "reason": "forbidden",
+                                            "problems": [{"field": "title", "code": "abs_path"}]})
+        self.assertEqual(by_item[broken], {"item": broken, "kind": "comment", "outcome": "abandoned", "attempts": 0,
+                                           "error_class": None})
+        self.assertEqual(by_item[unknown]["outcome"], "abandoned")
+
+    def test_force_respects_first_wait_for_check_first(self):
+        # S22: dopo un 500 su una creazione, un `board sync` subito non la ritenta; dopo 60 s sì.
+        self.update(api_rate_limit={"GET repos/prova/flow/issues": {"status": 500}})
+        ident = self.queue("issue", {"title": "T", "body": "B", "slot": "s1"})
+        self.drain()
+        self.assertEqual((self.item(ident)["attempts"], self.item(ident)["error_class"]), (1, "transient"))
+        failed_at = clock.parse(self.item(ident)["updated_at"])
+        self.update(api_rate_limit={})
+        self.clear_log()
+        self.drain(failed_at + timedelta(seconds=30), force=True)
+        self.assertEqual(self.calls(), [])
+        self.drain(failed_at + timedelta(seconds=ghqueue.RETRY_DELAYS_S[0]), force=True)
+        self.assertEqual(self.item(ident)["state"], "done")
+        # Una voce che si ripete senza controllo non aspetta sotto `force`.
+        self.update(api_rate_limit={"POST repos/prova/flow/issues/7/assignees": {"status": 500}})
+        other = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=20)
+        self.drain(self.t0 + timedelta(hours=1))
+        self.update(api_rate_limit={})
+        self.drain(self.t0 + timedelta(hours=1), force=True)
+        self.assertEqual(self.item(other)["state"], "done")
+
+    def test_unexpected_exception_is_logged_and_transient(self):
+        def boom(cl, target, payload):
+            raise TypeError(f"forma sbagliata vicino a {TOKEN}")
+        ident = self.queue("project", {"title": "Bacheca"}, issue=12)
+        other = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=13)
+        with mock.patch.dict(ghops.OPS, {"project": ghops.Op(boom, "board", "check_first")}):
+            result = self.drain()
+        self.assertEqual((result.done, result.retry), (1, 1))
+        self.assertEqual((self.item(ident)["attempts"], self.item(ident)["error_class"]), (1, "transient"))
+        self.assertEqual(self.item(other)["state"], "done")
+        logged = (self.ts.dir / ghdrain.ERRORS_LOG).read_text()
+        self.assertIn("TypeError: forma sbagliata vicino a [token]", logged)
+        self.assertNotIn(TOKEN, logged)
+
+    def test_drain_stores_only_error_class(self):
+        canary = "CANARINO-11"
+        message = f"guasto {canary} con {TOKEN} e {'gh' + 'p_' + 'A' * 36}"
+        self.update(api_rate_limit={"POST repos/prova/flow/issues/7/assignees": {"status": 500, "message": message},
+                                    "POST graphql FindProject": {"status": 401, "message": message}})
+
+        def boom(cl, target, payload):
+            raise ValueError(f"gh: {TOKEN}")
+        # Prima l'eccezione generica, poi il 500 e il 401 (che ferma lo svuotamento).
+        self.queue("draft", {"project": "Bacheca", "title": "Bozza", "body": "corpo"}, issue=11)
+        self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        self.queue("project", {"title": "Bacheca"}, issue=13)
+        with mock.patch.dict(ghops.OPS, {"draft": ghops.Op(boom, "board", "check_first")}):
+            self.drain()
+            self.drain(self.t0 + timedelta(hours=1), force=True)
+        self.assertEqual(self.names().count("assignees_add"), 2, "il test non passa dallo svuotamento")
+        self.assertEqual(self.names().count("FindProject"), 2)
+        tables = "\n".join(repr(tuple(r)) for r in self.conn.execute("SELECT * FROM gh_queue"))
+        tables += "\n".join(repr(tuple(r)) for r in self.conn.execute("SELECT * FROM events"))
+        tables += "\n".join(repr(tuple(r)) for r in self.conn.execute("SELECT * FROM meta"))
+        logged = (self.ts.dir / ghdrain.ERRORS_LOG).read_text()
+        for text, where in ((tables, "nel DB"), (logged, "in board-errors.log")):
+            for secret in (canary, TOKEN, "gh" + "p_"):
+                self.assertFalse(secret in text, f"un testo d'errore è {where}")
+
+
+class LockAndProcessTest(DrainCase):
+    """I test che lanciano `board drain` come processo: tempo vero."""
+
+    fake_time = False
+
+    def popen(self, argv=DRAIN_ARGV, **kw):
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, env=self.env(), **kw)
+
+        def finish():
+            if p.poll() is None:
+                p.kill()
+            p.communicate()
+        self.addCleanup(finish)
+        return p
+
+    def lock_free(self) -> bool:
+        fd = os.open(self.ts.dir / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    def test_second_drainer_exits(self):
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        fd = os.open(self.ts.dir / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        p = self.popen()
+        out, err = p.communicate(timeout=60)
+        self.assertEqual((p.returncode, out, err), (0, "", ""))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual((self.item(ident)["state"], self.item(ident)["attempts"]), ("pending", 0))
+        result = ghdrain.drain(self.state, budget=ghdrain.SYNC_BUDGET_S, force=True)
+        self.assertTrue(result.locked)
+        self.assertEqual(self.calls(), [])
+
+    def test_concurrent_drains_send_once(self):
+        self.update(sleep_s=0.3)
+        for n, issue in enumerate((7, 8, 9)):
+            self.queue("assignee", {"issue": issue, "on": "yes"}, issue=20 + n)
+        procs = [self.popen(), self.popen()]
+        for p in procs:
+            out, err = p.communicate(timeout=120)
+            self.assertEqual((p.returncode, err), (0, ""))
+        writes = self.paths_of("assignees_add")
+        self.assertEqual(sorted(writes), [f"repos/prova/flow/issues/{n}/assignees" for n in (7, 8, 9)])
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM gh_queue WHERE state = 'done'").fetchone()[0], 3)
+        self.assertEqual(len([s for s in self.syncs() if s["outcome"] == "done"]), 3)
+
+    def test_drain_holds_no_transaction_during_call(self):
+        self.update(sleep_s=3)
+        self.queue("assignee", {"issue": 7, "on": "yes"})
+        p = self.popen()
+        self.assertTrue(wait_for(lambda: self.log.exists() and self.log.read_text().strip(), 30),
+                        "lo svuotatore non ha chiamato gh")
+        other = sqlite3.connect(self.state.db_path, timeout=0.5, isolation_level=None)
+        self.addCleanup(other.close)
+        t0 = time.monotonic()
+        other.execute("BEGIN IMMEDIATE")
+        other.execute("INSERT INTO events (v, at, host, type, data) VALUES (1, ?, 'h', 'cost', '{}')",
+                      (clock.fmt(clock.now()),))
+        other.execute("COMMIT")
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertIsNone(p.poll(), "lo svuotatore è finito prima della prova: la chiamata non era in corso")
+        out, err = p.communicate(timeout=120)
+        self.assertEqual((p.returncode, err), (0, ""))
+
+    def test_drain_respects_budget(self):
+        self.update(sleep_s=1)
+        a = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        b = self.queue("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        # Dopo la prima voce (due chiamate da almeno un secondo) restano meno di `CALL_TIMEOUT_S` secondi.
+        result = ghdrain.drain(self.state, budget=ghdrain.CALL_TIMEOUT_S + 1.5, force=False, now=self.t0)
+        self.assertEqual(result.done, 1)
+        self.assertEqual(self.item(a)["state"], "done")
+        self.assertEqual((self.item(b)["state"], self.item(b)["attempts"]), ("pending", 0))
+        self.assertEqual(self.paths_of("assignees_add"), ["repos/prova/flow/issues/7/assignees"])
+        self.clear_log()
+        self.assertEqual(ghdrain.drain(self.state, budget=ghdrain.CALL_TIMEOUT_S - 1, force=False,
+                                       now=self.t0).done, 0)
+        self.assertEqual(self.calls(), [])
+
+
+class KickTest(DrainCase):
+    def spawned(self):
+        calls = []
+        patch = mock.patch.object(ghdrain, "_spawn", calls.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return calls
+
+    def test_kick_conditions(self):
+        calls = self.spawned()
+        now = self.t0
+        self.assertFalse(ghdrain.kick(self.conn, self.state, now=now))           # modo di test senza la variabile
+        os.environ[ghdrain.KICK_ENV] = "1"
+        self.assertFalse(ghdrain.kick(self.conn, self.state, now=now))           # niente da mandare
+        self.queue("assignee", {"issue": 7, "on": "yes"}, now=now + timedelta(minutes=5))
+        self.assertFalse(ghdrain.kick(self.conn, self.state, now=now))           # non ancora scaduta
+        with mock.patch.dict(os.environ):
+            os.environ.pop(boardtoken.TOKEN_ENV)
+            self.assertFalse(ghdrain.kick(self.conn, self.state, now=now + timedelta(minutes=10)))
+        later = now + timedelta(minutes=10)
+        for reason, until in (("auth", None), ("auth_agent", None), ("rate_limit", later + timedelta(seconds=1))):
+            with self.subTest(block=reason):
+                ghqueue.set_block(self.conn, reason, until=until, strikes=1)
+                self.assertFalse(ghdrain.kick(self.conn, self.state, now=later))
+        ghqueue.set_block(self.conn, "rate_limit", until=later, strikes=1)    # scaduto: non blocca
+        stamp = self.ts.dir / ghdrain.STAMP_FILE
+        stamp.write_text(clock.fmt(later - timedelta(seconds=ghdrain.KICK_INTERVAL_S - 1)) + "\n")
+        self.assertFalse(ghdrain.kick(self.conn, self.state, now=later))         # timbro recente
+        self.assertEqual(calls, [])
+        stamp.write_text(clock.fmt(later - timedelta(seconds=ghdrain.KICK_INTERVAL_S)) + "\n")
+        self.assertTrue(ghdrain.kick(self.conn, self.state, now=later))
+        self.assertEqual(calls, [[sys.executable, "-B", str(db.BIN_PATH), "board", "drain"]])
+        self.assertEqual(stamp.read_text().strip(), clock.fmt(later))
+        self.assertFalse(ghdrain.kick(self.conn, self.state, now=later + timedelta(seconds=1)))
+        self.assertEqual(len(calls), 1)
+        # Non solleva mai: una connessione chiusa, un `_spawn` che fallisce.
+        closed = db.open_db(self.state)
+        closed.close()
+        self.assertFalse(ghdrain.kick(closed, self.state, now=later + timedelta(hours=1)))
+        with mock.patch.object(ghdrain, "_spawn", side_effect=OSError("fork")):
+            self.assertFalse(ghdrain.kick(self.conn, self.state, now=later + timedelta(hours=2)))
+
+    def test_kick_never_runs_gh(self):
+        self.spawned()
+        os.environ[ghdrain.KICK_ENV] = "1"
+        self.queue("assignee", {"issue": 7, "on": "yes"})
+        with mock.patch.object(ghcli, "run", side_effect=AssertionError("gh in kick")) as run:
+            self.assertTrue(ghdrain.kick(self.conn, self.state, now=self.t0))
+        self.assertEqual(run.call_count, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_hook_kicks_after_alarm_off(self):
+        lab = Lab()
+        self.addCleanup(lab.close)
+        order = []
+        real_alarm = signal.alarm
+
+        def alarm(seconds):
+            order.append(("alarm", seconds))
+            return real_alarm(seconds)
+
+        def kick(conn, state, *, now):
+            conn.execute("SELECT 1")             # aperta: `kick` gira prima di `conn.close()`
+            order.append(("kick", state.root, now))
+            return False
+        payload = sample("SessionStart-none", session_id=lab.session, cwd=str(lab.wt))
+        with mock.patch.object(runner.signal, "alarm", alarm), mock.patch.object(ghdrain, "kick", kick):
+            runner.run_hook("SessionStart", json.dumps(payload), env=lab.ts.env(), now=lab.now,
+                            plugin_root=lab.plugin_root, alarm=True, kick=True)
+            self.assertEqual(order[-2:], [("alarm", 0), ("kick", lab.ts.dir, lab.now)])
+            order.clear()
+            runner.run_hook("SessionStart", json.dumps(payload), env=lab.ts.env(), now=lab.now,
+                            plugin_root=lab.plugin_root, alarm=True)
+            self.assertNotIn("kick", [o[0] for o in order])
+            # Un `kick` che solleva non cambia l'esito del hook.
+            with mock.patch.object(ghdrain, "kick", side_effect=RuntimeError("guasto")):
+                result = runner.run_hook("SessionStart", json.dumps(payload), env=lab.ts.env(), now=lab.now,
+                                         plugin_root=lab.plugin_root, kick=True)
+            self.assertEqual(result.exit, 0)
+
+    def test_cli_never_kicks(self):
+        lab = Lab()
+        self.addCleanup(lab.close)
+        calls = self.spawned()
+        os.environ[ghdrain.KICK_ENV] = "1"
+        os.environ["TOLLGATE_STATE"] = str(lab.ts.dir)
+        ghqueue.submit(lab.conn, lab.ts.state, CFG, "assignee", REPO_KEY, 12, {"issue": 7, "on": "yes"}, work=None,
+                       now=self.t0)
+        text = "cosa: una scelta\nperché: per prova\ncosto: nessuno\n"
+        with mock.patch.object(sys, "stdin", io.StringIO(text)), \
+                mock.patch.object(Path, "cwd", return_value=lab.wt), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["ruling", "add"])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(calls, [])
+        # Controllo positivo: con le stesse condizioni il hook l'avrebbe avviato.
+        self.assertTrue(ghdrain.kick(lab.conn, lab.ts.state, now=clock.now()))
+        self.assertEqual(len(calls), 1)
+
+
+class SpawnTest(unittest.TestCase):
+    CHILD = ("import os, sys, time; open(sys.argv[1] + '.tmp', 'w').write(str(os.getpid())); "
+             "os.replace(sys.argv[1] + '.tmp', sys.argv[1]); time.sleep(float(sys.argv[2]))")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-spawn-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def test_spawn_leaves_no_zombie(self):
+        pidfile = self.tmp / "pid"
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            ghdrain._spawn([sys.executable, "-B", "-c", self.CHILD, str(pidfile), "2"])
+        self.assertTrue(wait_for(pidfile.exists, 10), "il nipote non è partito")
+        pid = int(pidfile.read_text())
+        self.addCleanup(stop_group, pid)
+        with self.assertRaises(ChildProcessError):          # nessun figlio, quindi nessuno zombie
+            os.waitpid(-1, os.WNOHANG)
+        self.assertNotEqual(os.getsid(pid), os.getsid(0))
+        parent = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1]
+        self.assertNotEqual(parent, str(os.getpid()))
+        self.assertEqual([w for w in seen if issubclass(w.category, ResourceWarning)], [])
+        self.assertTrue(wait_for(lambda: not alive(pid), 15), "il nipote non è finito da solo")
+
+    def test_spawn_failed_exec_never_continues(self):
+        # D3: se `execv` fallisce, il nipote esce; non torna nel codice del test.
+        marker = self.tmp / "continuato"
+        me = os.getpid()
+        ghdrain._spawn([str(self.tmp / "manca")])
+        if os.getpid() != me:
+            marker.write_text(str(os.getpid()))
+            os._exit(0)
+        time.sleep(0.5)
+        self.assertFalse(marker.exists(), "un secondo processo ha continuato il codice del test")
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(-1, os.WNOHANG)
+
+
+class HookDoesNotWaitTest(DrainCase):
+    fake_time = False
+
+    def test_hook_does_not_wait_for_drain(self):
+        # Una voce `assignee` scaduta: `Viewer` e `assignees_add`, 10 s ciascuna (sotto `CALL_TIMEOUT_S`).
+        self.update(sleep_s=10)
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        toml = 'schema_version = 1\n[gate]\nmode = "protected"\n'
+        repo, _, _ = make_origin_repo(self.tmp / "r", {"a.txt": "a\n"}, toml)
+        payload = sample("SessionStart-none", session_id="sessione-kick", cwd=str(repo))
+        env = self.env(**{ghdrain.KICK_ENV: "1", "GIT_CONFIG_GLOBAL": "/dev/null"})
+        lock = self.ts.dir / ghdrain.LOCK_FILE
+        t0 = time.monotonic()
+        r = subprocess.run([str(ROOT / "hooks" / "run"), "SessionStart"], input=json.dumps(payload),
+                           capture_output=True, text=True, env=env, cwd=str(repo), timeout=60)
+        took = time.monotonic() - t0
+        pid = None
+
+        def read_pid():
+            nonlocal pid
+            try:
+                text = lock.read_text().strip()
+            except OSError:
+                return False
+            pid = int(text) if text.isdigit() else None
+            return pid is not None
+        found = wait_for(read_pid, 10)
+        if pid is not None:
+            self.addCleanup(stop_group, pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(took, 8, "il hook ha aspettato lo svuotatore")
+        self.assertTrue(found, "lo svuotatore non ha scritto il suo PID nel lucchetto")
+
+        def free():
+            fd = os.open(lock, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                return False
+            finally:
+                os.close(fd)
+        self.assertTrue(wait_for(free, 40, step=0.2), "lo svuotatore non ha finito in tempo")
+        self.assertIn("repos/prova/flow/issues/7/assignees", self.paths_of("assignees_add"))
+        self.assertEqual(self.item(ident)["state"], "done")
+        self.assertTrue(wait_for(lambda: not alive(pid), 10))
+
+
+if __name__ == "__main__":
+    unittest.main()

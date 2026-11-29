@@ -1,19 +1,22 @@
 """`board token set|status|check|remove` (C4a, decisione 4). Cartella personale temporanea,
 stato di test e `TOLLGATE_BOARD_TOKEN_FILE` in ogni test: nessuno arriva al file vero."""
+import fcntl
 import io
 import json
 import os
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 from tests.helpers import BIN, ROOT, TempState
-from tollgate_core import board_cli, boardtoken, cli
+from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue
 from tollgate_core.paths import State
 
 TOKEN = "PROVA-123"
@@ -279,6 +282,151 @@ class CliWiringTest(BoardCase):
         self.assertEqual((r.returncode, r.stdout), (1, "token delle bacheche: assente\n"),
                          r.stderr)
         self.assertFalse(self.state.db_path.exists())
+
+
+REPO_KEY = "github.com/prova/flow"
+CFG = config.load_config_text('schema_version = 1\n[gate]\nmode = "detect"\n')
+
+
+def _issue(number):
+    return {"number": number, "id": 9000 + number, "node_id": f"I_{9000 + number}", "title": f"issue {number}",
+            "body": "", "state": "open", "user": {"login": "prova"}, "assignees": [], "sub_issues": [],
+            "blocked_by": [], "comments": []}
+
+
+class QueueCommandsTest(BoardCase):
+    """`board sync|retry|status` (Task 9) e il blocco `auth` tolto dai comandi del token (D16)."""
+
+    run_main = CliWiringTest.run_main
+
+    def setUp(self):
+        super().setUp()
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV, ghdrain.KICK_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda s: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        self.data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8)], "projects": [],
+            "api_rate_limit": {"POST repos/prova/flow/issues/99/assignees": {"status": 422}}}))
+        self.now = clock.parse(clock.fmt(clock.now() - timedelta(hours=1)))
+
+    def open(self):
+        conn = db.open_db(self.state)
+        self.addCleanup(conn.close)
+        return conn
+
+    def queue(self, conn, issue, *, group=12):
+        result = ghqueue.submit(conn, self.state, CFG, "assignee", REPO_KEY, group, {"issue": issue, "on": "yes"},
+                                work=None, now=self.now)
+        self.assertEqual(result.outcome, "queued")
+        return conn.execute("SELECT id FROM gh_queue WHERE key = ?", (result.key,)).fetchone()["id"]
+
+    def test_sync_prints_summary(self):
+        self.set_token()
+        conn = self.open()
+        self.queue(conn, 7, group=12)
+        self.queue(conn, 99, group=13)
+        self.assertEqual(self.run_main("board", "sync"),
+                         (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate\n", ""))
+        # Con il lucchetto preso da un altro svuotatore: niente, uscita 0.
+        fd = os.open(self.state.root / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.log.unlink()
+        self.assertEqual(self.run_main("board", "sync"), (0, "bacheche: svuotamento già in corso\n", ""))
+        self.assertFalse(self.log.exists())
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        # Un blocco che resta (`force` riprova la voce rifiutata, niente riesce): la riga in più dice il rimedio,
+        # uscita 1.
+        ghqueue.set_block(conn, "auth_agent", until=None, strikes=1)
+        code, out, err = self.run_main("board", "sync")
+        self.assertEqual((code, out), (1, "bacheche: 0 scritte, 1 da riprovare, 0 abbandonate\n"))
+        self.assertEqual(err, "bacheche: coda ferma: gh non autenticato: gh auth login\n")
+        # Senza token: la riga del token, uscita 1, nessuna chiamata.
+        self.path.unlink()
+        self.log.unlink()
+        self.assertEqual(self.run_main("board", "sync"), (1, "", "token delle bacheche: assente\n"))
+        self.assertFalse(self.log.exists())
+
+    def test_retry_and_status_json(self):
+        self.set_token()
+        conn = self.open()
+        ident = self.queue(conn, 7)
+        other = self.queue(conn, 8, group=13)
+        self.assertTrue(ghqueue.abandon(conn, ident, now=self.now))
+        self.assertTrue(ghqueue.abandon(conn, other, now=self.now))
+        code, out, _ = self.run_main("board", "status", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), ghqueue.summary(conn, now=clock.now(), token="present"))
+        self.assertEqual(json.loads(out)["abandoned"], 2)
+        code, out, _ = self.run_main("board", "status")
+        self.assertEqual(code, 0)
+        self.assertIn("voci abbandonate: 2: per rimetterle in attesa python3 ", out)
+        self.assertIn(" board retry", out)
+        self.assertEqual(self.run_main("board", "retry", "--id", str(ident)),
+                         (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
+                         ("pending", 0))
+        code, out, _ = self.run_main("board", "retry", "--id", str(ident))
+        self.assertEqual((code, out), (1, f"bacheche: la voce {ident} non è abbandonata o non esiste\n"))
+        self.assertEqual(self.run_main("board", "retry"), (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        status = json.loads(self.run_main("board", "status", "--json")[1])
+        self.assertEqual((status["state"], status["pending"], status["abandoned"]), ("on", 2, 0))
+        self.path.unlink()
+        self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1])["reason"], "no_token")
+
+    def test_token_set_and_remove_clear_block(self):
+        # Senza DB: nessun `tollgate.db` nasce.
+        self.assertEqual(self.set_token(), 0, self.text())
+        self.assertFalse(self.state.db_path.exists())
+        conn = self.open()
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                ghqueue.set_block(conn, "auth", until=None, strikes=1)
+                self.reset()
+                if remove:
+                    code = board_cli.token_remove(self.state, stdin=Tty(True), ask=asker("sì"), out=self.out)
+                else:
+                    code = self.set_token()
+                self.assertEqual(code, 0, self.text())
+                self.assertIsNone(ghqueue.block(conn))
+        # `auth_agent` e `rate_limit` restano: non dipendono dal token.
+        for reason, until in (("auth_agent", None), ("rate_limit", self.now + timedelta(hours=2))):
+            with self.subTest(reason=reason):
+                ghqueue.set_block(conn, reason, until=until, strikes=1)
+                self.assertEqual(self.set_token(), 0)
+                self.assertEqual(ghqueue.block(conn)["reason"], reason)
+        conn.close()
+        # Un DB allo schema 7 con il blocco in `meta` resta allo schema 7: la connessione non migra.
+        old = State(self.tmp / "stato vecchio", True)
+        old.root.mkdir()
+        with mock.patch.object(db, "MIGRATIONS", [m for m in db.MIGRATIONS if m[0] <= 7]):
+            seven = db.open_db(old)
+        try:
+            ghqueue.set_block(seven, "auth", until=None, strikes=1)
+        finally:
+            seven.close()
+        self.state = old
+        self.assertEqual(self.set_token(), 0, self.text())
+        raw = sqlite3.connect(old.db_path)
+        try:
+            self.assertEqual(raw.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "7")
+            self.assertIsNone(raw.execute("SELECT value FROM meta WHERE key = ?", (ghqueue.BLOCK_KEY,)).fetchone())
+            self.assertIsNone(raw.execute("SELECT 1 FROM sqlite_master WHERE name = 'gh_queue'").fetchone())
+        finally:
+            raw.close()
+        # Un file vuoto (nessuna tabella `meta`) non è un errore.
+        empty = State(self.tmp / "stato vuoto", True)
+        empty.root.mkdir()
+        empty.db_path.write_bytes(b"")
+        self.state = empty
+        self.reset()
+        self.assertEqual(self.set_token(), 0, self.text())
+        self.assertNotIn("blocco della coda", self.text())
+        self.assertEqual(empty.db_path.read_bytes(), b"")
+
 
 
 if __name__ == "__main__":

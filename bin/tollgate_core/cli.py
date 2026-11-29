@@ -103,6 +103,12 @@ def build_parser() -> argparse.ArgumentParser:
     btsub.add_parser("status", help="dice se il token c'è ed è sicuro, senza leggerlo")
     btsub.add_parser("check", help="chiede a GitHub gli scope del token (rete)")
     btsub.add_parser("remove", help="cancella il token (solo da terminale, con conferma)")
+    bdsub.add_parser("sync", help="manda adesso le scritture in coda (rete)")
+    bdsub.add_parser("drain", help="lo svuotamento staccato che avviano gli hook (rete)")
+    brp = bdsub.add_parser("retry", help="rimette in attesa le scritture abbandonate")
+    brp.add_argument("--id", type=_positive, metavar="N", help="solo la voce N della coda")
+    bsp = bdsub.add_parser("status", help="stato della coda delle scritture")
+    bsp.add_argument("--json", action="store_true", help="uscita in JSON")
     sa = sub.add_parser("start", help="avvia o riprende il lavoro su un'issue (6.1)")
     sa.add_argument("issue", type=_issue_number, metavar="N")
     sa.add_argument("--level", choices=("L1", "L2"), help="livello scelto dall'utente")
@@ -283,9 +289,18 @@ def _restore(state) -> int:
 
 
 def _board(state, args) -> int:
-    """`board token …` (C4a, decisione 4): prima dell'apertura del DB, che non si crea."""
+    """`board token …` (C4a, decisione 4): prima dell'apertura del DB, che non si crea; `board
+    sync|drain|retry|status` (Task 9) aprono il DB da sé."""
     import getpass
     from . import board_cli
+    if args.board_cmd == "sync":
+        return board_cli.sync(state, out=sys.stdout, err=sys.stderr)
+    if args.board_cmd == "drain":
+        return board_cli.drain_cmd(state)
+    if args.board_cmd == "retry":
+        return board_cli.retry(state, args.id, out=sys.stdout)
+    if args.board_cmd == "status":
+        return board_cli.status(state, as_json=args.json, out=sys.stdout)
     sub = args.board_token_cmd
     if sub == "set":
         return board_cli.token_set(state, stdin=sys.stdin, ask=getpass.getpass, out=sys.stdout,
@@ -365,7 +380,9 @@ def main(argv: list[str]) -> int:
         return 0
     if args.cmd == "hook":
         from tollgate_hooks.runner import run_hook
-        r = run_hook(args.event, sys.stdin.read(), alarm=True)
+        # Solo un hook avvia lo svuotamento staccato (decisione 17): mai un altro comando, che può
+        # girare nella sandbox del modello.
+        r = run_hook(args.event, sys.stdin.read(), alarm=True, kick=True)
         sys.stdout.write(r.stdout)
         sys.stderr.write(r.stderr)
         return r.exit

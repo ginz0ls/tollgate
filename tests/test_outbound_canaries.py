@@ -14,8 +14,10 @@ a `COVERED_PRODUCERS` e qui il suo caso, che parte da `canary_state()` e passa d
 payload."""
 import ast
 import getpass
+import io
 import json
 import os
+import re
 import shutil
 import socket
 import tempfile
@@ -24,18 +26,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import BIN, TempState
+from tests.helpers import BIN, ROOT, TempState
+from tests.test_ghops import _row
 from tollgate_analysis import outbound
-from tollgate_core import boardtoken, clock, config, db, events, ghqueue, lookups, phases, reviews, tasks
+from tollgate_core import (board_cli, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups, phases,
+                           reviews, tasks)
 from tollgate_flow import ruling_cmd
 
 # I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che importano `ghqueue`, in qualunque forma: ognuno
 # sta in uno dei due elenchi. `COVERED_PRODUCERS` chiamano `submit`, ognuno con il suo caso dei canarini in questo
-# file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). Vuoti in C4a: i Task 9 e 10
-# aggiungono i lettori (`ghdrain`, `board_cli`, `snapshot`, …).
+# file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). In C4a nessun produttore; i
+# lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10).
 COVERED_PRODUCERS: tuple[str, ...] = ()
-QUEUE_READERS: tuple[str, ...] = ()
+QUEUE_READERS: tuple[str, ...] = ("tollgate_core/board_cli.py", "tollgate_core/ghdrain.py")
 WRITERS = ("submit", "_enqueue")
+# Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
+GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
+                "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment")
+# Una scrittura SQL della tabella della coda: solo in `ghqueue.py`.
+QUEUE_SQL_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b[^;]*\bgh_queue\b")
 T0 = clock.parse("2026-11-29T10:00:00.000000Z")
 REPO = "github.com/prova/flow"
 TOKEN = "PROVA-123"
@@ -130,8 +139,8 @@ def db_text(conn) -> str:
     return "\n".join(repr(tuple(row)) for n in names for row in conn.execute(f'SELECT * FROM "{n}"'))
 
 
-def _is_queue_module(name: str | None) -> bool:
-    return bool(name) and name.split(".")[-1] == "ghqueue"
+def _is_queue_module(name: str | None, module: str = "ghqueue") -> bool:
+    return bool(name) and name.split(".")[-1] == module
 
 
 def imports_queue(source: str) -> bool:
@@ -153,18 +162,23 @@ def queue_writes(source: str) -> set[str]:
     """I nomi di `WRITERS` che il sorgente usa sul modulo `ghqueue`: attraverso ogni nome legato al modulo (import
     con o senza `as`, `x = ghqueue` e catene di assegnazioni semplici), una catena `….ghqueue.<nome>`, un import per
     nome (`from …ghqueue import submit`, `*`) o `getattr(…, "submit")`."""
+    return module_uses(source, "ghqueue", WRITERS)
+
+
+def module_uses(source: str, module: str, names: tuple[str, ...]) -> set[str]:
+    """I nomi di `names` che il sorgente usa sul modulo `module`, nelle forme di `queue_writes`."""
     tree = ast.parse(source)
     bound: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            bound |= {a.asname for a in node.names if a.asname and _is_queue_module(a.name)}
+            bound |= {a.asname for a in node.names if a.asname and _is_queue_module(a.name, module)}
         elif isinstance(node, ast.ImportFrom):
-            bound |= {a.asname or a.name for a in node.names if a.name == "ghqueue"}
+            bound |= {a.asname or a.name for a in node.names if a.name == module}
     found: set[str] = set()
 
     def is_module(expr) -> bool:
         return (isinstance(expr, ast.Name) and expr.id in bound) or \
-            (isinstance(expr, ast.Attribute) and expr.attr == "ghqueue")
+            (isinstance(expr, ast.Attribute) and expr.attr == module)
 
     changed = True
     while changed:
@@ -177,17 +191,23 @@ def queue_writes(source: str) -> set[str]:
                         bound.add(t.id)
                         changed = True
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in WRITERS and is_module(node.value):
+        if isinstance(node, ast.Attribute) and node.attr in names and is_module(node.value):
             found.add(node.attr)
-        elif isinstance(node, ast.ImportFrom) and _is_queue_module(node.module):
+        elif isinstance(node, ast.ImportFrom) and _is_queue_module(node.module, module):
             for a in node.names:
                 if a.name == "*":
-                    found |= set(WRITERS)
-                elif a.name in WRITERS:
+                    found |= set(names)
+                elif a.name in names:
                     found.add(a.name)
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
-            found |= {a.value for a in node.args if isinstance(a, ast.Constant) and a.value in WRITERS}
+            found |= {a.value for a in node.args if isinstance(a, ast.Constant) and a.value in names}
     return found
+
+
+def queue_sql_writes(source: str) -> list[str]:
+    """Le stringhe del sorgente che scrivono la tabella `gh_queue` in SQL (anche dentro una f-string)."""
+    return [node.value for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and QUEUE_SQL_WRITE.search(node.value)]
 
 
 def queue_internal_calls(source: str) -> dict[str, set[str]]:
@@ -312,6 +332,105 @@ class CanaryTest(unittest.TestCase):
                          {"_enqueue": {"submit"}, "submit": {"board"}})
         own = queue_internal_calls((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8"))
         self.assertEqual(own, {"_enqueue": {"submit"}})
+
+    def test_only_submit_and_drain_write(self):
+        # N1: un modulo che arriva alla coda senza importarla (`tollgate_core.ghqueue.submit`) sfugge a
+        # `imports_queue`: `queue_writes` gira su ogni modulo di `bin/`, non solo su chi importa la coda.
+        sneaky = "import tollgate_core\ntollgate_core.ghqueue.submit(1)"
+        self.assertFalse(imports_queue(sneaky))
+        self.assertEqual(queue_writes(sneaky), {"submit"})
+        ops = {
+            "from . import ghops\nghops.OPS['issue'].run(1, 2, 3)": {"OPS"},
+            "from tollgate_core import ghops as g\ng.create_issue(1)": {"create_issue"},
+            "from .ghops import set_field, viewer": {"set_field"},
+            "import tollgate_core\ntollgate_core.ghops.comment(1)": {"comment"},
+            "from .ghops import *": set(GHOPS_WRITES),
+            "from . import ghops\nghops.viewer(1)\nghops.repo_counts(1)": set(),
+        }
+        for source, expected in ops.items():
+            with self.subTest(ops=source):
+                self.assertEqual(module_uses(source, "ghops", GHOPS_WRITES), expected)
+        self.assertEqual(queue_sql_writes('conn.execute("UPDATE gh_queue SET state = 1")\n'
+                                          'conn.execute(f"DELETE FROM gh_queue WHERE id = {x}")'),
+                         ["UPDATE gh_queue SET state = 1", "DELETE FROM gh_queue WHERE id = "])
+        self.assertEqual(queue_sql_writes('conn.execute("SELECT updated_at FROM gh_queue")'), [])
+        queue_writing, ops_users, sql_writers = [], [], []
+        for path in sorted(BIN.rglob("*.py")):
+            rel = path.relative_to(BIN).as_posix()
+            source = path.read_text(encoding="utf-8")
+            if rel != "tollgate_core/ghqueue.py" and rel not in COVERED_PRODUCERS and queue_writes(source):
+                queue_writing.append(rel)
+            if rel not in ("tollgate_core/ghops.py", "tollgate_core/ghdrain.py") \
+                    and module_uses(source, "ghops", GHOPS_WRITES):
+                ops_users.append(rel)
+            if rel != "tollgate_core/ghqueue.py" and queue_sql_writes(source):
+                sql_writers.append(rel)
+        self.assertEqual(queue_writing, [], "un modulo scrive nella coda senza passare da submit")
+        self.assertEqual(ops_users, [], "un modulo usa le scritture di ghops senza passare dallo svuotatore")
+        self.assertEqual(sql_writers, [], "un modulo scrive la tabella gh_queue con SQL suo")
+        # Controllo positivo: lo svuotatore usa le operazioni, la coda le sue scritture SQL.
+        drainer = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
+        self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
+        self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
+
+    def test_canaries_never_reach_github(self):
+        cs = self.cs
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-gh-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        data, log = tmp / "data.json", tmp / "log.jsonl"
+        data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_row(1), _row(2), _row(3)], "projects": []}))
+        env = mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
+                                           "TOLLGATE_FAKEGH_DATA": str(data), "TOLLGATE_FAKEGH_LOG": str(log)})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda seconds: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        # Le voci pulite, una per tipo, dal solo ingresso della coda.
+        for kind, clean in CLEAN.items():
+            self.assertEqual(self.submit(kind, clean).outcome, "queued", kind)
+        # Le voci ostili, scritte a mano nella tabella (come le lascerebbe un filtro più vecchio): un canarino
+        # strutturale in ogni campo di testo di ogni tipo.
+        hostile = {"worktree": cs.worktree, "home": cs.home + "/x", "host": f"pronto su {cs.host}",
+                   "user": f"da {cs.user}", "token": TOKEN_SHAPE}
+        at = clock.fmt(cs.now)
+        planted = []
+        for kind, clean in CLEAN.items():
+            for name, typ in outbound.KINDS[kind].fields.items():
+                for what, value in hostile.items():
+                    for n, wrap in enumerate(STRING_TYPES.get(typ, ())):
+                        payload = json.dumps({**outbound.normalize(kind, clean), name: wrap(value)})
+                        cur = cs.conn.execute(
+                            "INSERT INTO gh_queue (kind, key, repo_key, issue, work, payload, state, next_at, "
+                            "created_at, updated_at) VALUES (?, ?, ?, 99, ?, ?, 'pending', ?, ?, ?)",
+                            (kind, f"{kind}|{REPO}|99|{name}|{what}|{n}", REPO, cs.work, payload, at, at, at))
+                        planted.append(cur.lastrowid)
+        self.assertGreaterEqual(len(planted), 17 * 5)
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(board_cli.sync(cs.state, out=out, err=err), 0, err.getvalue())
+        # Controllo positivo: il test passa davvero dallo svuotamento, e ogni voce pulita è arrivata a GitHub.
+        clean_rows = self.rows("SELECT kind, state FROM gh_queue WHERE issue = 12 ORDER BY id")
+        self.assertEqual([(r["kind"], r["state"]) for r in clean_rows], [(k, "done") for k in CLEAN])
+        sent = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertGreaterEqual(len(sent), len(CLEAN))
+        shown = json.dumps([[e["argv"], e.get("inputs", [])] for e in sent], ensure_ascii=False)
+        self.assertIn("Bacheca", shown)
+        leaked = [name for name, v in [*cs.canaries.items(), ("token", TOKEN), ("shape", TOKEN_SHAPE)] if v in shown]
+        self.assertEqual(leaked, [], "un canarino è arrivato a GitHub")
+        marks = ",".join("?" * len(planted))
+        states = {r["state"] for r in self.rows(f"SELECT state FROM gh_queue WHERE id IN ({marks})", *planted)}
+        self.assertEqual(states, {"abandoned"})
+        syncs = [json.loads(r["data"]) for r in self.rows("SELECT data FROM events WHERE type = 'sync'")]
+        refused = {d["item"]: d for d in syncs if d["outcome"] == "skipped"}
+        self.assertEqual(set(refused), set(planted))
+        for d in refused.values():
+            self.assertEqual((d["reason"], d["attempts"], d["error_class"]), ("forbidden", 0, None))
+            self.assertTrue(d["problems"])
+        self.assertIn(f"{len(CLEAN)} scritte, 0 da riprovare, {len(planted)} abbandonate", out.getvalue())
 
     def test_local_remote_skipped(self):
         for key in ("/tmp/x/remote", "gitlab.com/o/r", "github.com/o", str(Path(self.cs.worktree) / "origin.git")):
