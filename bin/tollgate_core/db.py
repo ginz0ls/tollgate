@@ -204,9 +204,25 @@ SCHEMA_V7 = [
     "ALTER TABLE work_items ADD COLUMN slices INTEGER",
 ]
 
+# Migrazione 8 (piano C4a, decisione 11): la coda delle scritture verso GitHub. Una riga per chiave
+# per sempre; `rev` cresce a ogni sostituzione del payload; dell'errore resta solo la classe, mai il
+# testo. Nessun CHECK su `kind`: i tipi li controlla `outbound.KINDS` (C4b e C5 ne aggiungono).
+SCHEMA_V8 = [
+    """CREATE TABLE gh_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
+        repo_key TEXT NOT NULL, issue INTEGER, work INTEGER, payload TEXT NOT NULL,
+        rev INTEGER NOT NULL DEFAULT 1,
+        state TEXT NOT NULL CHECK (state IN ('pending','done','abandoned')),
+        attempts INTEGER NOT NULL DEFAULT 0, next_at TEXT NOT NULL,
+        error_class TEXT CHECK (error_class IS NULL OR
+            error_class IN ('transient','rate_limit','auth','rejected')),
+        result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+    "CREATE INDEX gh_queue_due ON gh_queue(state, next_at)",
+]
+
 MIGRATIONS: list[tuple[int, list[str]]] = [(1, SCHEMA_V1), (2, SCHEMA_V2), (3, SCHEMA_V3),
                                            (4, SCHEMA_V4), (5, SCHEMA_V5), (6, SCHEMA_V6),
-                                           (7, SCHEMA_V7)]
+                                           (7, SCHEMA_V7), (8, SCHEMA_V8)]
 
 
 def latest_version() -> int:
