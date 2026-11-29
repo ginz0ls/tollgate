@@ -7,6 +7,7 @@ import unittest
 from datetime import timedelta
 
 from tests.helpers import TempState
+from tollgate_analysis.outbound import KINDS
 from tollgate_core import clock, db, events, ghqueue
 from tollgate_hooks.context import ReadDb
 
@@ -23,7 +24,7 @@ class QueueCase(unittest.TestCase):
 
     def put(self, kind, payload, *, issue=12, work=None, now=T0, repo=REPO):
         key = ghqueue.item_key(kind, repo, issue, payload)
-        upsert = "replace" if kind in ("draft", "field_value", "assignee") else "keep"
+        upsert = KINDS[kind].upsert
         outcome = ghqueue._enqueue(self.conn, kind, repo, issue, payload, work=work, upsert=upsert,
                                    key=key, now=now)
         return outcome, key
@@ -58,6 +59,12 @@ class ItemKeyTest(unittest.TestCase):
         b = ghqueue.item_key("field", REPO, None, {"project": "a", "name": "b|c"})
         self.assertNotEqual(a, b)
 
+    def test_item_key_escapes_percent(self):
+        self.assertEqual(ghqueue.item_key("project", REPO, None, {"title": "50% a|b"}),
+                         f"project|{REPO}|0|50%25 a%7Cb")
+        self.assertNotEqual(ghqueue.item_key("project", REPO, None, {"title": "a%7Cb"}),
+                            ghqueue.item_key("project", REPO, None, {"title": "a|b"}))
+
     def test_item_key_unknown_kind(self):
         with self.assertRaises(ValueError):
             ghqueue.item_key("boh", REPO, None, {})
@@ -83,9 +90,10 @@ class EnqueueTest(QueueCase):
         self.assertTrue(ghqueue.mark_done(self.conn, self.ident(key), 1, {"number": 40}, now=T0))
         self.assertEqual(self.put("issue", {"title": "altro", "body": "x", "slot": "s1"})[0], "kept")
         self.assertEqual(self.row(key)["state"], "done")
-        ghqueue.abandon(self.conn, self.ident(key), now=T0)
-        self.assertEqual(self.put("issue", {"title": "altro", "body": "x", "slot": "s1"})[0], "kept")
-        self.assertEqual(self.row(key)["state"], "abandoned")
+        _, k2 = self.put("issue", {"title": "T", "body": "B", "slot": "s2"})
+        self.assertTrue(ghqueue.abandon(self.conn, self.ident(k2), now=T0))
+        self.assertEqual(self.put("issue", {"title": "altro", "body": "x", "slot": "s2"})[0], "kept")
+        self.assertEqual(self.row(k2)["state"], "abandoned")
 
     def test_replace_bumps_rev(self):
         _, key = self.put("draft", {"project": "B", "title": "uno", "body": ""})
@@ -110,22 +118,43 @@ class EnqueueTest(QueueCase):
         self.assertEqual(self.put("draft", {"project": "B", "title": "tre", "body": ""})[0], "kept")
         self.assertEqual((self.row(key)["rev"], self.row(key)["state"]), (3, "done"))
 
-    def test_replace_reopens_abandoned_even_with_same_payload(self):
-        payload = {"project": "B", "title": "uno", "body": ""}
-        _, key = self.put("draft", payload)
-        ghqueue.abandon(self.conn, self.ident(key), now=T0)
-        self.assertEqual(self.put("draft", payload)[0], "replaced")
+    def test_abandoned_stays_with_same_payload(self):
+        # Un produttore che ripete a ogni hook un valore che GitHub rifiuta: l'abbandono tiene.
+        payload = {"project": "B", "target": "issue", "issue": 12, "field": "Fase", "value": {"option": "x"}}
+        _, key = self.put("field_value", payload)
+        for name in ("rejected",) * 3:
+            ghqueue.mark_failed(self.conn, self.ident(key), name, now=T0)
+        self.assertEqual(self.row(key)["state"], "abandoned")
+        for _ in range(3):
+            self.assertEqual(self.put("field_value", payload, now=T0 + timedelta(hours=1))[0], "kept")
+            self.assertEqual(ghqueue.due(self.conn, now=T0 + timedelta(days=1)), [])
         r = self.row(key)
-        self.assertEqual((r["state"], r["rev"], r["attempts"]), ("pending", 2, 0))
+        self.assertEqual((r["state"], r["rev"], r["attempts"]), ("abandoned", 1, 3))
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM gh_queue").fetchone()[0], 1)
+        # Si riapre solo con un payload diverso, o con `retry`.
+        self.assertEqual(self.put("field_value", {**payload, "value": {"option": "y"}})[0], "replaced")
+        self.assertEqual((self.row(key)["state"], self.row(key)["rev"]), ("pending", 2))
 
-    def test_replace_on_pending_resets_attempts_keeps_wait(self):
+    def test_replace_updates_work(self):
+        _, key = self.put("draft", {"project": "B", "title": "uno", "body": ""}, issue=None, work=None)
+        insert = ("INSERT INTO work_items (repo_key, issue, level, phase, created, updated) "
+                  "VALUES (?, 7, 'L1', 'plan', 'x', 'x')")
+        work = self.conn.execute(insert, (REPO,)).lastrowid
+        self.put("draft", {"project": "B", "title": "due", "body": ""}, issue=None, work=work)
+        self.assertEqual(self.row(key)["work"], work)
+
+    def test_replace_on_pending_resets_attempts_and_restarts(self):
         _, key = self.put("draft", {"project": "B", "title": "uno", "body": ""})
-        ghqueue.mark_failed(self.conn, self.ident(key), "rejected", now=T0)
-        ghqueue.mark_failed(self.conn, self.ident(key), "rejected", now=T0)
-        waiting = self.row(key)["next_at"]
-        self.assertEqual(self.put("draft", {"project": "B", "title": "due", "body": ""})[0], "replaced")
+        for _ in range(6):
+            ghqueue.mark_failed(self.conn, self.ident(key), "transient", now=T0)
+        self.assertGreater(self.row(key)["next_at"], clock.fmt(T0 + timedelta(hours=12)))
+        later = T0 + timedelta(minutes=5)
+        self.assertEqual(self.put("draft", {"project": "B", "title": "due", "body": ""}, now=later)[0],
+                         "replaced")
         r = self.row(key)
-        self.assertEqual((r["attempts"], r["error_class"], r["next_at"]), (0, None, waiting))
+        # Vale l'ultimo valore: riparte subito, senza l'attesa maturata dal payload vecchio.
+        self.assertEqual((r["attempts"], r["error_class"], r["next_at"]), (0, None, clock.fmt(later)))
+        self.assertEqual([i.key for i in ghqueue.due(self.conn, now=later)], [key])
         # Il payload nuovo ha tutti i suoi tentativi: un 422 non lo abbandona subito.
         self.assertEqual(ghqueue.mark_failed(self.conn, r["id"], "rejected", now=T0), "retry")
 
@@ -238,10 +267,45 @@ class FailureTest(QueueCase):
         ident = self.ident(key)
         ghqueue.mark_failed(self.conn, ident, "transient", now=T0)
         later = T0 + timedelta(minutes=1)
-        self.assertIsNone(ghqueue.abandon(self.conn, ident, now=later))
+        self.assertIs(ghqueue.abandon(self.conn, ident, now=later), True)
         r = self.row(key)
         self.assertEqual((r["state"], r["error_class"], r["updated_at"]), ("abandoned", None, clock.fmt(later)))
         self.assertEqual(ghqueue.due(self.conn, now=later, force=True), [])
+
+    def test_abandon_with_stale_rev_keeps_new_payload(self):
+        _, key = self.put("draft", {"project": "B", "title": "uno", "body": ""})
+        (item,) = ghqueue.due(self.conn, now=T0)
+        self.put("draft", {"project": "B", "title": "due", "body": ""})
+        self.assertIs(ghqueue.abandon(self.conn, item.id, now=T0, rev=item.rev), False)
+        r = self.row(key)
+        self.assertEqual((r["state"], r["rev"]), ("pending", 2))
+        self.assertIs(ghqueue.abandon(self.conn, item.id, now=T0, rev=2), True)
+        self.assertEqual(self.row(key)["state"], "abandoned")
+
+    def test_writes_only_on_pending(self):
+        _, key = self.put("issue", {"title": "T", "body": "B", "slot": "s1"})
+        ident = self.ident(key)
+        res = {"number": 40, "id": 9040, "node_id": "I_9040"}
+        for _ in range(7):
+            ghqueue.mark_failed(self.conn, ident, "transient", now=T0)
+        self.assertTrue(ghqueue.mark_done(self.conn, ident, 1, res, now=T0))
+        before = tuple(self.row(key))
+        later = T0 + timedelta(hours=1)
+        self.assertEqual(ghqueue.mark_failed(self.conn, ident, "transient", now=later), "ignored")
+        self.assertEqual(ghqueue.mark_failed(self.conn, ident, "auth", now=later, count=False), "ignored")
+        self.assertIs(ghqueue.abandon(self.conn, ident, now=later), False)
+        self.assertIs(ghqueue.mark_done(self.conn, ident, 1, {"number": 41}, now=later), False)
+        self.assertEqual(tuple(self.row(key)), before)
+        self.assertEqual(ghqueue.result(self.conn, key), res)
+        self.assertEqual(ghqueue.retry(self.conn, None, now=later), 0)
+        # Su una voce abbandonata, lo stesso.
+        _, k2 = self.put("issue", {"title": "T", "body": "B", "slot": "s2"})
+        ghqueue.abandon(self.conn, self.ident(k2), now=T0)
+        before = tuple(self.row(k2))
+        self.assertEqual(ghqueue.mark_failed(self.conn, self.ident(k2), "rejected", now=later), "ignored")
+        self.assertIs(ghqueue.abandon(self.conn, self.ident(k2), now=later), False)
+        self.assertIs(ghqueue.mark_done(self.conn, self.ident(k2), 1, res, now=later), False)
+        self.assertEqual(tuple(self.row(k2)), before)
 
     def test_unknown_id(self):
         with self.assertRaises(ValueError):
@@ -309,6 +373,25 @@ class DueTest(QueueCase):
         ghqueue.abandon(self.conn, self.ident(a1), now=T0)
         self.assertEqual([i.key for i in ghqueue.due(self.conn, now=T0)], [a2, b1, r1, other])
 
+    def test_repo_group_blocks_behind_failure(self):
+        _, r1 = self.put("project", {"title": "Bacheca"}, issue=None)
+        _, r2 = self.put("field", {"project": "Bacheca", "name": "Fase", "data_type": "TEXT"}, issue=None)
+        _, a1 = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=12)
+        ghqueue.mark_failed(self.conn, self.ident(r1), "transient", now=T0)
+        self.assertEqual([i.key for i in ghqueue.due(self.conn, now=T0)], [a1])
+        self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present")["due"], 1)
+
+    def test_corrupt_payload_stops_only_its_group(self):
+        _, a1 = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=12)
+        _, a2 = self.put("comment", {"issue": 12, "body": "x", "slot": "c"}, issue=12)
+        _, b1 = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=13)
+        self.conn.execute("UPDATE gh_queue SET payload = '{guasto' WHERE key = ?", (a1,))
+        # La voce guasta resta la testa ferma del suo gruppo; gli altri gruppi partono.
+        self.assertEqual([i.key for i in ghqueue.due(self.conn, now=T0)], [b1])
+        self.assertEqual([i.key for i in ghqueue.due(self.conn, now=T0, force=True)], [b1])
+        s = ghqueue.summary(self.conn, now=T0, token="present")
+        self.assertEqual((s["pending"], s["due"]), (3, 1))
+
     def test_force_ignores_next_at(self):
         _, a1 = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=12)
         _, a2 = self.put("comment", {"issue": 12, "body": "x", "slot": "c"}, issue=12)
@@ -334,6 +417,40 @@ class BlockAndSummaryTest(QueueCase):
         ghqueue.clear_block(self.conn)  # senza blocco non fa niente
         with self.assertRaises(ValueError):
             ghqueue.set_block(self.conn, "boh", until=None, strikes=1)
+        # Un limite di frequenza ha sempre una scadenza: `block` rifiuterebbe di rileggerlo.
+        with self.assertRaises(ValueError):
+            ghqueue.set_block(self.conn, "rate_limit", until=None, strikes=1)
+        self.assertIsNone(ghqueue.block(self.conn))
+
+    def test_active_block(self):
+        self.assertIsNone(ghqueue.active_block(self.conn, now=T0))
+        until = T0 + timedelta(seconds=120)
+        ghqueue.set_block(self.conn, "rate_limit", until=until, strikes=3)
+        expected = {"reason": "rate_limit", "until": clock.fmt(until), "strikes": 3}
+        self.assertEqual(ghqueue.active_block(ReadDb(self.conn), now=T0), expected)
+        # Scaduto: non blocca più, ma resta in `meta` con i suoi `strikes`.
+        self.assertIsNone(ghqueue.active_block(self.conn, now=until))
+        self.assertEqual(ghqueue.block(self.conn), expected)
+        ghqueue.set_block(self.conn, "auth", until=None, strikes=0)
+        self.assertEqual(ghqueue.active_block(self.conn, now=T0 + timedelta(days=99))["reason"], "auth")
+
+    def test_corrupt_block_is_dberror(self):
+        bad = ["{guasto", "[]", '"testo"',
+               '{"reason": "rate_limit", "until": "domani", "strikes": 1}',
+               '{"reason": "rate_limit", "until": 12, "strikes": 1}',
+               '{"reason": "rate_limit", "until": null, "strikes": 1}',
+               '{"reason": "boh", "until": null, "strikes": 1}',
+               '{"until": null, "strikes": 1}',
+               '{"reason": "auth", "until": null, "strikes": "uno"}',
+               '{"reason": "auth", "until": null}']
+        for raw in bad:
+            with self.subTest(raw=raw):
+                self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('gh_block', ?)", (raw,))
+                for call in (lambda: ghqueue.block(self.conn),
+                             lambda: ghqueue.active_block(self.conn, now=T0),
+                             lambda: ghqueue.summary(self.conn, now=T0, token="present")):
+                    with self.assertRaisesRegex(db.DbError, "gh_block"):
+                        call()
 
     def test_summary_counts(self):
         empty = {"state": "on", "reason": None, "until": None, "pending": 0, "due": 0, "abandoned": 0,

@@ -8,6 +8,8 @@ loro tipi, senza migrazione."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping
 
 TITLE_MAX = 256
 TEXT_MAX = 2000
@@ -15,11 +17,15 @@ TEXT_MAX = 2000
 
 @dataclass(frozen=True)
 class Kind:
-    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `enum:<a>|<b>`, `value`)."""
-    fields: dict[str, str]
+    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `enum:<a>|<b>`, `value`), in sola
+    lettura come il resto del tipo."""
+    fields: Mapping[str, str]
     required: frozenset
     key_fields: tuple[str, ...]
     upsert: str
+
+    def __post_init__(self):
+        object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
 
 
 def _kind(fields: dict[str, str], key_fields: tuple[str, ...], upsert: str, optional: tuple[str, ...] = ()) -> Kind:

@@ -51,6 +51,11 @@ class KindsTest(unittest.TestCase):
     def test_kind_is_frozen(self):
         with self.assertRaises(AttributeError):
             outbound.KINDS["project"].upsert = "replace"
+        with self.assertRaises(TypeError):
+            outbound.KINDS["project"].fields["altro"] = "text"
+        kind = outbound.Kind({"a": "int"}, frozenset({"a"}), ("a",), "keep")
+        with self.assertRaises(TypeError):
+            kind.fields["b"] = "int"
 
 
 if __name__ == "__main__":
