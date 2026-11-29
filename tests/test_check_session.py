@@ -1,11 +1,14 @@
 import json
+import sqlite3
 import unittest
 from datetime import timedelta
+from types import SimpleNamespace
+from unittest import mock
 
 from tests.hookkit import SESSION, T0, Lab, sample
-from tests.test_snapshot import board_token
+from tests.helpers import board_token
 from tollgate_checks import session
-from tollgate_core import db, ghqueue, phases, sessions, subagents
+from tollgate_core import boardtoken, db, ghqueue, phases, sessions, subagents
 from tollgate_core.paths import program_command
 
 PROG = "python3 /plugin/bin/tollgate"
@@ -245,6 +248,42 @@ class QueueLineTest(unittest.TestCase):
         finally:
             lab.close()
 
+    def test_unsafe_token_through_hook(self):
+        """m15: un file del token davvero non sicuro (permessi 0644) dà la riga attraverso l'hook."""
+        board_token(self, mode=0o644)
+        lab = Lab()
+        try:
+            ctx = context_of(lab.hook(start_payload(lab, SESSION)))
+            command = program_command(lab.plugin_root / "bin" / "tollgate")
+            self.assertEqual(board_lines(ctx),
+                             [f"tollgate: bacheche: coda ferma: token non sicuro: {command} board token status"])
+            self.assertIn("#7", ctx)
+        finally:
+            lab.close()
+
+    def test_unexpected_error_keeps_session_start(self):
+        """m12: un errore inatteso nel calcolo della riga accessoria non fa cadere il controllo `session`."""
+        board_token(self)
+        lab = Lab()
+        try:
+            with mock.patch.object(boardtoken, "status", side_effect=RuntimeError("prova")):
+                r = lab.hook(start_payload(lab, "s-nuova"))
+            ctx = context_of(r)
+            self.assertIn("#7", ctx)
+            self.assertEqual(board_lines(ctx), [])
+            self.assertNotIn("in errore", ctx)
+            self.assertIn("s-nuova", json.loads(phases.get_work(lab.conn, lab.work)["sessions"]))
+        finally:
+            lab.close()
+
+    def test_sqlite_error_is_not_swallowed(self):
+        """m12: un errore del DB sale, come per ogni altro controllo (lo tratta il runner)."""
+        ctx = SimpleNamespace(db=None, now=T0, state=None, plugin_bin=None)
+        with mock.patch.object(boardtoken, "status", return_value=("present", None)), \
+                mock.patch.object(ghqueue, "summary", side_effect=sqlite3.OperationalError("prova")):
+            with self.assertRaises(sqlite3.OperationalError):
+                session._queue_line(ctx)
+
     def test_line_within_budget(self):
         """Stato e checkpoint pieni (D1): attraverso `run_hook`, che rifà il budget, restano la riga delle
         bacheche e l'ultima riga del checkpoint, entro 10 righe e 1.500 caratteri."""
@@ -261,14 +300,14 @@ class QueueLineTest(unittest.TestCase):
             ghqueue.set_block(lab.conn, "auth", until=None, strikes=0)
             cp = lab.wt / "docs/superpowers/reviews/7/checkpoint.md"
             cp.parent.mkdir(parents=True)
-            cp.write_text("\n".join(f"riga {i} " + "c" * 150 for i in range(1, 40))
+            cp.write_text("\n".join(f"riga {i} " + "c" * 400 for i in range(1, 40))
                           + "\nProssimo passo: task 3 ULTIMO\n")
             ctx = context_of(lab.hook(start_payload(lab, SESSION, source="clear")))
             command = program_command(lab.plugin_root / "bin" / "tollgate")
             self.assertEqual(board_lines(ctx), [f"tollgate: bacheche: 12 scritte abbandonate, coda ferma: token "
                                                 f"rifiutato: {command} board token set"])
             self.assertEqual(ctx.splitlines()[-1], "Prossimo passo: task 3 ULTIMO")
-            self.assertEqual(len(ctx.splitlines()), 10)
+            self.assertLessEqual(len(ctx.splitlines()), 10)
             self.assertLessEqual(len(ctx), 1500)
             self.assertNotIn("…", ctx)
         finally:

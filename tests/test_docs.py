@@ -140,12 +140,18 @@ class DocsTest(unittest.TestCase):
                        "non va mai", "0600", "`project`", "token rifiutato", "gh non autenticato", "token non sicuro",
                        "da riprovare", "non leggibile", "board-errors.log", "60 secondi",
                        "un tentativo", "nessun tentativo", "dove tollgate è attivo", "repo attivo",
-                       "sessione legata", "non è una cassaforte", "gh auth login", "scope in più"):
+                       "sessione legata", "non è una cassaforte", "gh auth login", "scope in più",
+                       # S22 e un limite del filtro (m15); m6 e m7
+                       "issue doppia", "/data/lavoro/x", "Tokens (classic)", "Generate new token (classic)",
+                       "Non chiedere mai a Claude"):
             with self.subTest(needle=needle):
                 self.assertTrue(needle in flat, needle)
         # Le stesse vie dei limiti provati in `tests/test_check_token_file.py` (`test_declared_limits_pass`).
         for way in ("../..", "toll*", "git/../tollgate", "BOARD-TOKEN", "collegamento", "/proc/", "PATH",
-                    "python3 -c", "MCP", "cartella reale", "cartella vera", "OFF", "offuscato"):
+                    "python3 -c", "MCP", "cartella reale", "cartella vera", "OFF", "offuscato",
+                    # I1: con la cartella di configurazione collegata, Bash passa sempre e il resto dipende
+                    # dal testo del percorso
+                    "da Bash passa sempre", "se il percorso del collegamento non contiene `/tollgate`"):
             with self.subTest(way=way):
                 self.assertTrue(way in flat, way)
         # Le radici rifiutate dal filtro per nome, senza scrivere un percorso della macchina.
@@ -156,7 +162,13 @@ class DocsTest(unittest.TestCase):
         for needle in ("`queue`", "`sync`", "bacheche.md"):
             with self.subTest(gestionale=needle):
                 self.assertIn(needle, gestionale)
-        self.assertIn("bacheche.md", (USO / "comandi.md").read_text(encoding="utf-8"))
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        self.assertIn("bacheche.md", comandi)
+        self.assertIn("nessuno crea né migra il DB", comandi)
+        self.assertNotIn("Ogni scrittura sul file", text)
+        for code in ("`symlink`", "`not_file`", "`owner`", "`mode`", "`dir`", "`dir_mode`"):
+            with self.subTest(code=code):
+                self.assertTrue(code in flat, code)
 
     def test_update_pins_documented(self):
         text = (USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8")

@@ -157,8 +157,13 @@ class CheckAloneTest(TokenHomeCase):
                 self.assert_allowed(self.decide("Bash", {"command": cmd}, cwd), cmd)
         # Task 10 (ri-revisione 2 del Task 2): con la cartella di configurazione collegata, un comando Bash che
         # nomina la cartella reale senza il nome del file passa (il controllo Bash confronta solo il testo).
+        # Fix round 1, I1: con la cartella collegata Bash passa sempre anche con `..` e con un collegamento alla
+        # cartella del token (i collegamenti di `Read` e `Grep` sono in `ConfigLinkTest` e in `tests/test_wrapper.py`).
         _, real_config, _ = linked_config_home(self)
-        for cmd in (f"grep -r . {real_config}/tollgate", f"cat {real_config}/tollgate/*"):
+        dir_link = real_config.parent / "colle-cartella"
+        dir_link.symlink_to(real_config / "tollgate")
+        for cmd in (f"grep -r . {real_config}/tollgate", f"cat {real_config}/tollgate/*",
+                    "grep -r x ~/.config/git/../tollgate", f"cat {dir_link}/x"):
             with self.subTest(linked=cmd):
                 self.assert_allowed(self.decide("Bash", {"command": cmd}, real_config), cmd)
 
@@ -240,9 +245,18 @@ class ConfigLinkTest(unittest.TestCase):
         return token_file.decide(adapter.to_event("PreToolUse", raw), self.ctx)
 
     def test_real_path_denied_by_check(self):
+        # Fix round 1, I1: quando Python parte (il wrapper lo fa partire se il testo contiene `/tollgate`), anche
+        # `..` e i collegamenti al file o alla cartella del token sono negati: Python guarda le forme risolte.
+        file_link = self.home.parent / "colle-file"
+        file_link.symlink_to(self.real_token)
+        dir_link = self.home.parent / "colle-cartella"
+        dir_link.symlink_to(self.real_config / "tollgate")
         for tool, ti in (("Read", {"file_path": str(self.real_token)}),
                          ("Grep", {"pattern": "x", "path": str(self.real_config / "tollgate")}),
-                         ("Grep", {"pattern": "x", "path": "tollgate"})):
+                         ("Grep", {"pattern": "x", "path": "tollgate"}),
+                         ("Grep", {"pattern": "x", "path": f"{self.home}/.config/git/../tollgate"}),
+                         ("Read", {"file_path": str(file_link)}),
+                         ("Grep", {"pattern": "x", "path": str(dir_link)})):
             with self.subTest(tool=tool, ti=ti):
                 ds = self.decide(tool, ti, self.real_config)
                 self.assertEqual([(d.kind, d.rule) for d in ds], [("deny", "token_file")])

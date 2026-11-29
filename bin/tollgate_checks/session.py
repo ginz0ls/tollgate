@@ -2,10 +2,10 @@
 delle bacheche quando la coda verso GitHub chiede l'utente (C4a, decisione 22)."""
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 from tollgate_core import boardtoken, ghqueue, sessions, subagents
-from tollgate_core.db import DbError
 from tollgate_core.paths import program_command
 from tollgate_hooks.model import inject, record
 
@@ -78,13 +78,16 @@ def queue_line(summary: dict, program: str) -> str | None:
 
 
 def _queue_line(ctx) -> str | None:
-    """Un blocco illeggibile in `meta` non fa perdere l'avvio di sessione: niente riga (lo dice
-    `board status`)."""
+    """Una riga accessoria: un suo errore (un blocco illeggibile in `meta`, che `board status`
+    dice) non fa perdere legame, stato e checkpoint, e la riga manca. Un errore del DB sale come
+    per ogni controllo."""
     try:
         summary = ghqueue.summary(ctx.db, now=ctx.now, token=boardtoken.status(ctx.state)[0])
-    except DbError:
+        return queue_line(summary, program_command(ctx.plugin_bin))
+    except sqlite3.Error:
+        raise
+    except Exception:
         return None
-    return queue_line(summary, program_command(ctx.plugin_bin))
 
 
 def compose(status: list[str], cp_lines: list[str]) -> str:

@@ -436,6 +436,25 @@ class WrapperTest(unittest.TestCase):
                     r, ran = self.pre_read(tool, ti, cwd=cwd, extra_env=env)
                     self.assertTrue(ran, "Python non è partito")
 
+    def test_pretool_linked_config_link_without_tollgate_text_exits(self):
+        """Fix round 1, I1 (limite dichiarato): con `~/.config` collegamento il wrapper guarda solo il testo. Un
+        percorso che non contiene `/tollgate` (per esempio un collegamento con un altro nome alla cartella del
+        token) esce prima di Python, qualunque cosa sia; uno con `..` che contiene `/tollgate` fa partire Python,
+        che lo nega. I percorsi qui sotto sono solo testo: le cartelle temporanee dei test contengono già
+        `/tollgate` nel nome, quindi il collegamento si scrive come testo fuori da esse."""
+        home, _ = self.linked_config_home()
+        self.register_active(self.repo)
+        for compat in ({}, {"BASH_COMPAT": "3.2"}):
+            env = {"HOME": str(home), **compat}
+            for tool, ti in (("Read", {"file_path": "/collegamento-altrove/board"}),
+                             ("Grep", {"pattern": "x", "path": "/collegamento-altrove"})):
+                with self.subTest(compat=compat, tool=tool):
+                    r, ran = self.pre_read(tool, ti, extra_env=env)
+                    self.assertEqual((r.returncode, r.stdout, ran), (0, "", False))
+            r, ran = self.pre_read("Grep", {"pattern": "x", "path": f"{home}/.config/git/../tollgate"},
+                                   extra_env=env)
+            self.assertTrue(ran, "Python non è partito")
+
     def test_pretool_tollgate_dir_costs_nothing_without_linked_config(self):
         """Controllo opposto: con `.config` cartella vera, un percorso con `/tollgate/` (per
         esempio un checkout che si chiama così) esce dal wrapper senza Python."""

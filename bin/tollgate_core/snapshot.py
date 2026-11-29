@@ -11,7 +11,7 @@ from datetime import datetime
 from tollgate_analysis.turn import TurnFacts, waiting_on
 
 from . import clock, ghqueue
-from .db import load_json
+from .db import DbError, load_json
 
 SNAPSHOT_VERSION = 1
 
@@ -102,7 +102,16 @@ def build(conn: sqlite3.Connection, *, now: datetime, host: str, token: str) -> 
     answered = _answered(conn)
     return {"v": SNAPSHOT_VERSION, "at": clock.fmt(now), "host": host,
             "works": [_work(conn, r, answered) for r in rows.fetchall()],
-            "queue": ghqueue.summary(conn, now=now, token=token)}
+            "queue": _queue(conn, now, token)}
+
+
+def _queue(conn, now: datetime, token: str) -> dict:
+    """Un blocco illeggibile in `meta` non fa cadere la fotografia dei lavori: lo stato viene dal
+    solo token, con i contatori a 0 (`board status` dice l'errore)."""
+    try:
+        return ghqueue.summary(conn, now=now, token=token)
+    except DbError:
+        return ghqueue.summary_without_db(token=token)
 
 
 def empty(*, now: datetime, host: str, token: str) -> dict:

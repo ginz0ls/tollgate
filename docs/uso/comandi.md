@@ -132,7 +132,7 @@ Propone la modifica di `statusLine.command` per avvolgere la statusline con `sta
 
 Propone anche le regole `permissions.allow` per `WebFetch` (per dominio) e `WebSearch`, e controlla il token delle bacheche con `board token status`, l'unico comando che lancia. Se il token manca o non è sicuro ti mostra i passi: un token classico (**Tokens (classic)**) con il solo scope `project` e una scadenza, salvato con `board token set` in un terminale a parte. Il token non va mai incollato nella chat: se succede, revocalo e rifallo. Quando scade, l'avvio di sessione dice `coda ferma: token rifiutato` e si rifà allo stesso modo. Senza token tollgate funziona come prima, senza bacheche.
 
-I comandi del token li lanci tu dal terminale, con il programma del plugin; nessuno apre il DB di tollgate:
+I comandi del token li lanci tu dal terminale, con il programma del plugin; nessuno crea né migra il DB di tollgate:
 
 - `board token set`: legge il token senza mostrarlo, solo da un terminale (niente pipe né argomenti). Rifiuta un valore vuoto, con spazi, oltre 255 caratteri o a grana fine (`github_pat_…`); avvisa se non comincia con `ghp_`. Lo scrive in `~/.config/tollgate/board-token`, cartella 0700 e file 0600.
 - `board token status`: una riga, `token delle bacheche: presente`, `assente` o `non sicuro (<motivo>)` (un collegamento, un file non regolare o di un altro utente, permessi oltre 0600, una cartella collegamento o scrivibile da altri). Esce con 0 solo se è presente. Non legge il contenuto.

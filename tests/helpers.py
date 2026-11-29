@@ -52,6 +52,22 @@ def no_network():
         yield
 
 
+def board_token(test, *, mode: int = 0o600) -> Path:
+    """Il token delle bacheche dei test (`PROVA-123`), solo in `TOLLGATE_BOARD_TOKEN_FILE`, in una cartella
+    temporanea 0700: mai il file vero. `mode` diverso da 0600 dà un file non sicuro. Chiude tutto con
+    `addCleanup`."""
+    from tollgate_core import boardtoken
+    conf = Path(tempfile.mkdtemp(prefix="tollgate-token-"))
+    test.addCleanup(shutil.rmtree, conf, ignore_errors=True)
+    token = conf / boardtoken.TOKEN_NAME
+    token.write_text("PROVA-123\n")
+    os.chmod(token, mode)
+    patch = mock.patch.dict(os.environ, {boardtoken.TOKEN_ENV: str(token)})
+    patch.start()
+    test.addCleanup(patch.stop)
+    return token
+
+
 class TempState:
     """Cartella di stato temporanea con la sentinella dei test (spec 3.1)."""
 

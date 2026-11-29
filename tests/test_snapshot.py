@@ -3,16 +3,14 @@ import builtins
 import io
 import json
 import os
-import shutil
 import socket
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import TempState
+from tests.helpers import TempState, board_token
 from tollgate_core import boardtoken, cli, db, effects, events, ghqueue, phases, snapshot, tasks
 
 T0 = datetime(2026, 11, 21, 10, 0, tzinfo=timezone.utc)
@@ -23,19 +21,6 @@ KEYS = {"repo_key", "issue", "level", "level_cap", "size", "size_by", "slices", 
         "cost", "created", "updated", "last_event_at"}
 QUEUE_KEYS = {"state", "reason", "until", "pending", "due", "abandoned", "last_done_at"}
 EMPTY_COUNTS = {"until": None, "pending": 0, "due": 0, "abandoned": 0, "last_done_at": None}
-
-
-def board_token(test) -> Path:
-    """Il token delle bacheche dei test (`PROVA-123`), solo in `TOLLGATE_BOARD_TOKEN_FILE`: mai il file vero."""
-    conf = Path(tempfile.mkdtemp(prefix="tollgate-token-"))
-    test.addCleanup(shutil.rmtree, conf, ignore_errors=True)
-    token = conf / boardtoken.TOKEN_NAME
-    token.write_text("PROVA-123\n")
-    os.chmod(token, 0o600)
-    patch = mock.patch.dict(os.environ, {boardtoken.TOKEN_ENV: str(token)})
-    patch.start()
-    test.addCleanup(patch.stop)
-    return token
 
 
 def all_keys(value):
@@ -256,6 +241,16 @@ class QueueSnapshotTest(SnapshotBase):
         self.assertEqual((queue["state"], queue["reason"], queue["pending"]), ("off", "no_token", 1))
         queue = snapshot.build(self.conn, now=T1, host=HOST, token="unsafe")["queue"]
         self.assertEqual((queue["state"], queue["reason"]), ("off", "unsafe_token"))
+
+    def test_unreadable_block_keeps_snapshot(self):
+        """m13: un blocco illeggibile in `meta` non fa cadere la fotografia dei lavori: `queue` ha lo stato
+        dal solo token (contatori a 0)."""
+        with db.tx(self.conn):
+            self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                              (ghqueue.BLOCK_KEY, "non è JSON"))
+        snap = snapshot.build(self.conn, now=T1, host=HOST, token="present")
+        self.assertEqual(len(snap["works"]), 1)
+        self.assertEqual(snap["queue"], ghqueue.summary_without_db(token="present"))
 
     def test_queue_blocked_auth(self):
         for reason in ("auth", "auth_agent"):

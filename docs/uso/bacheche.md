@@ -8,11 +8,20 @@ Nei comandi, `<programma>` è il programma del plugin: `python3` seguito dal per
 
 ## Il token delle bacheche
 
-Le bacheche di un account personale si toccano solo con un token classico di GitHub (**Tokens (classic)**). Serve un token con il solo scope `project` e una scadenza. I token a grana fine (`github_pat_…`) non vanno bene: GitHub non dà loro le bacheche di un utente. Il token serve solo per le bacheche. Issue, commenti e assegnazioni passano dal `gh` che l'agente usa già.
+Le bacheche di un account personale si toccano solo con un token classico di GitHub (**Tokens (classic)**). Serve un token con il solo scope `project` (uno scope è un permesso del token: `project` vuol dire «può toccare le bacheche») e una scadenza. I token a grana fine (`github_pat_…`) non vanno bene: GitHub non dà loro le bacheche di un utente. Il token serve solo per le bacheche. Issue, commenti e assegnazioni passano dal `gh` che l'agente usa già.
 
 ### Dove sta
 
 In `~/.config/tollgate/board-token`, nella tua cartella personale. La cartella ha i permessi 0700 e il file 0600: solo il tuo utente li legge. Il percorso è fisso, e una variabile d'ambiente non lo sposta. Non sta nella cartella di stato di tollgate, perché di quella cartella a volte si fanno copie.
+
+### Come si fa su GitHub
+
+1. Su github.com apri la foto del profilo in alto a destra, poi **Settings**.
+2. A sinistra, in fondo, **Developer settings**; poi **Personal access tokens** e **Tokens (classic)**.
+3. **Generate new token**, poi **Generate new token (classic)**. Se GitHub chiede la password o il secondo fattore, è normale: conferma.
+4. In **Note** scrivi un nome che riconosci, per esempio `tollgate bacheche`. In **Expiration** scegli una scadenza (per esempio 90 giorni).
+5. Spunta **solo** `project`. Non spuntare `repo` né altro.
+6. **Generate token**. GitHub lo mostra una volta sola: copialo e mettilo subito nel file, come sotto.
 
 ### Come si mette
 
@@ -22,24 +31,26 @@ Apri un terminale tuo, fuori da Claude Code, e lancia:
 <programma> board token set
 ```
 
-Il comando chiede il token senza mostrarlo mentre lo incolli. Funziona solo da un terminale vero: niente pipe, niente argomenti, così il token non resta nella cronologia della shell. Rifiuta un valore vuoto, con spazi, più lungo di 255 caratteri o a grana fine. Se il token non comincia con `ghp_` ti avvisa, ma lo salva.
+Il comando chiede il token senza mostrarlo mentre lo incolli. Funziona solo da un terminale vero: niente pipe (il valore passato da un altro comando con `|`), niente argomenti, così il token non resta nella cronologia della shell. Rifiuta un valore vuoto, con spazi, più lungo di 255 caratteri o a grana fine. Se il token non comincia con `ghp_` ti avvisa, ma lo salva.
 
 Il token non va mai incollato nella chat di Claude Code. Se succede, revocalo su GitHub e fanne uno nuovo.
 
 Per tua scelta il token può anche essere il login di `gh` del computer, con lo scope `project` aggiunto (`gh auth refresh -s project`). Funziona, ma quel login ha anche altri scope (di solito `repo`, `workflow`, `gist`, `read:org`). Allora una delle due difese vere descritte sotto, il solo scope `project`, non vale più: chi prende il file prende tutto il tuo accesso a GitHub. `board token check` ti avvisa degli scope in più. E quando `gh` rinnova il suo login, il file resta con il valore vecchio: la coda dirà `token rifiutato` e il token va rimesso.
 
+Anche in questo caso il valore arriva nel file solo con `board token set`, lanciato da te in un terminale tuo, incollandolo quando lo chiede. Non chiedere mai a Claude di copiarlo o di leggerlo, e non incollarlo nella chat.
+
 ### Come si controlla
 
-- `<programma> board token status` stampa una riga: `token delle bacheche: presente`, `token delle bacheche: assente` oppure `token delle bacheche: non sicuro (<motivo>)`. Il motivo può essere un collegamento al posto del file, un file che non è un file normale o è di un altro utente, permessi più larghi di 0600, una cartella che è un collegamento o che altri possono scrivere. Esce con 0 solo se il token è presente. Guarda solo il file, non legge il contenuto e non usa la rete.
+- `<programma> board token status` stampa una riga: `token delle bacheche: presente`, `token delle bacheche: assente` oppure `token delle bacheche: non sicuro (<motivo>)`. Il motivo è un codice: `symlink` (un collegamento al posto del file), `not_file` (non è un file normale), `owner` (il file o la cartella sono di un altro utente), `mode` (permessi del file più larghi di 0600), `dir` (la cartella è un collegamento o non è una cartella), `dir_mode` (altri possono scrivere nella cartella). Esce con 0 solo se il token è presente. Guarda solo il file, non legge il contenuto e non usa la rete.
 - `<programma> board token check` chiede a GitHub quali scope ha il token (una sola richiesta) e stampa `scope del token: …`. Se ci sono scope oltre a `project` lo dice: `il token ha scope in più (<elenco>): basta project`. Se manca `project` esce con 1.
 
 ### Come si toglie
 
-`<programma> board token remove` chiede conferma (scrivi `sì`) e cancella il file. Senza token tollgate funziona come prima, senza bacheche.
+`<programma> board token remove` chiede conferma (scrivi `sì`) e cancella il file. Come `set`, funziona solo da un terminale vero. Senza token tollgate funziona come prima, senza bacheche.
 
 ### Quando scade
 
-Il token ha una scadenza. Quando scade, GitHub lo rifiuta e la coda si ferma. All'avvio di ogni sessione vedi:
+Il token ha una scadenza. Quando scade, GitHub lo rifiuta e la coda si ferma. All'avvio di una sessione, dove tollgate è attivo, l'avvio di sessione lo dice a Claude, che te lo riferisce:
 
 ```
 tollgate: bacheche: coda ferma: token rifiutato: <programma> board token set
@@ -62,7 +73,7 @@ enabled = true
 
 tollgate non scrive mai su GitHub mentre lavori. Ogni scritta va prima in una coda, nel database locale della macchina. Poi un processo a parte la svuota.
 
-Lo svuotamento parte da solo alla fine di ogni hook di un repo attivo, al più una volta ogni 30 secondi. Parte solo se il token c'è ed è leggibile, se almeno una voce è pronta e se la coda non è ferma. Un comando che lanci tu dal terminale non lo avvia: parte al primo hook dopo, oppure con `board sync`.
+Lo svuotamento parte da solo alla fine di ogni hook (i controlli che Claude Code fa girare prima e dopo ogni azione) di un repo attivo, al più una volta ogni 30 secondi. Parte solo se il token c'è ed è leggibile, se almeno una voce è pronta e se la coda non è ferma. Un comando che lanci tu dal terminale non lo avvia: parte al primo hook dopo, oppure con `board sync`.
 
 Le voci dello stesso lavoro partono in ordine. Se una fallisce, le altre del suo lavoro aspettano; gli altri lavori no.
 
@@ -80,7 +91,7 @@ Se `board sync` non ha nessuna voce da mandare, il blocco resta: lo toglie il pr
 
 ### Cosa dice l'avvio di sessione
 
-All'avvio di una sessione tollgate aggiunge una riga sulle bacheche solo quando serve una tua mossa:
+All'avvio di una sessione, dove tollgate è attivo, tollgate dà a Claude una riga sulle bacheche solo quando serve una tua mossa; Claude te la riferisce:
 
 - `tollgate: bacheche: 2 scritte abbandonate: <programma> board status`
 - `tollgate: bacheche: coda ferma: token rifiutato: <programma> board token set`
@@ -89,11 +100,13 @@ All'avvio di una sessione tollgate aggiunge una riga sulle bacheche solo quando 
 
 Se ci sono due cose, stanno nella stessa riga, separate da una virgola, con il rimedio della coda ferma: `tollgate: bacheche: 2 scritte abbandonate, coda ferma: token rifiutato: <programma> board token set`.
 
+`coda ferma: token non sicuro` all'avvio e `coda spenta: token delle bacheche non sicuro` in `board status` sono la stessa cosa: il file del token non è protetto come deve, e la coda non parte finché non lo sistemi.
+
 Un limite di frequenza non si mostra, perché passa da solo. Un token assente non si mostra, perché è la scelta di chi non usa le bacheche. La riga c'è anche in una sessione che non è legata a un lavoro, e sta dentro il limite di 10 righe dell'avvio: se c'è, il checkpoint mostra una riga in meno.
 
 ## I comandi `board`
 
-Li lanci tu dal terminale. Sono comandi del coordinatore: un subagente non li lancia.
+Li lanci tu dal terminale. Sono comandi del coordinatore (la sessione principale di Claude, quella con cui parli): un subagente non li lancia.
 
 ### `board status`
 
@@ -114,7 +127,7 @@ Poi:
 
 Con `--json` stampa gli stessi dati in JSON, gli stessi del campo `queue` della fotografia ([gestionale](gestionale.md)).
 
-`coda attiva` non vuol dire che il token funziona. `board status` guarda solo se il file c'è ed è protetto, non lo apre. Se il file c'è ma il contenuto non è un token valido (per esempio è vuoto), `board status` dice comunque `coda attiva`. Lo dice solo `board sync`, con `token delle bacheche: non leggibile`. Se le voci non partono, prova `board sync` o `board token check`.
+`coda attiva` non vuol dire che il token funziona. `board status` guarda solo se il file c'è ed è protetto, non lo apre. Se il file c'è ma il contenuto non è un token valido (per esempio è vuoto), `board status` dice comunque `coda attiva`. Lo dicono `board sync`, con `token delle bacheche: non leggibile`, e `board token check`. Se le voci non partono, prova `board sync` o `board token check`.
 
 ### `board sync`
 
@@ -136,15 +149,15 @@ Dopo `gh auth login` o `board token set`, `board sync` riprova subito.
 
 ### `board drain`
 
-È lo svuotamento che parte da solo dopo gli hook. Non è un comando per te. Non stampa niente; esce con 0, oppure con 1 dopo un errore inatteso, che scrive nel registro degli errori.
+È lo svuotamento che parte da solo dopo gli hook. Non è un comando per te. Non stampa niente; esce con 0, oppure con 1 dopo un errore inatteso, che scrive nel registro degli errori. Con un token presente ma non leggibile non manda niente, scrive nel registro la riga `ValueError: token delle bacheche non leggibile: rifallo con board token set` ed esce con 0.
 
 ### Il modello e la rete
 
-Il modello lavora spesso in una sandbox senza rete. Se lancia `board sync` lì, la chiamata non arriva a GitHub ma la voce non perde nessun tentativo. Se invece lancia `board drain`, la prima voce perde un tentativo: il guasto di rete chiude lo svuotamento lì, e la voce aspetterà la sua attesa. Le altre voci non si toccano.
+Il modello lavora spesso in una sandbox (un ambiente chiuso in cui girano i suoi comandi), senza rete. Se lancia `board sync` lì, la chiamata non arriva a GitHub ma la voce non perde nessun tentativo. Se invece lancia `board drain`, la prima voce perde un tentativo: il guasto di rete chiude lo svuotamento lì, e la voce aspetterà la sua attesa. Le altre voci non si toccano.
 
 ### Quali comandi toccano lo stato locale
 
-`board status`, `board retry`, e `board sync` e `board drain` quando il token c'è ed è leggibile, creano il database di tollgate se manca e lo portano alla versione nuova. I comandi `board token …` non lo creano e non lo migrano: `set` e `remove` toccano solo il blocco «token rifiutato», e solo se il database c'è già. `board sync` e `board drain` senza un token leggibile non toccano niente.
+`board status`, `board retry`, e `board sync` e `board drain` quando il token c'è ed è leggibile, creano il database di tollgate se manca e lo portano alla versione nuova. I comandi `board token …` non lo creano e non lo migrano: `set` e `remove` toccano solo il blocco «token rifiutato», e solo se il database c'è già. `board sync` e `board drain` senza un token leggibile non creano e non migrano il database (`board drain` crea solo la cartella di stato e il suo lucchetto).
 
 ### I file nella cartella di stato
 
@@ -188,7 +201,8 @@ Il filtro è severo di proposito. Ferma anche testi innocui:
 - una lettera seguita da due punti e da una barra o da una barra rovescia (`C:\`), e due barre rovesce seguite da una lettera o una cifra (`\\server`); una barra rovescia sola passa;
 - tutto ciò che ha la forma di un token di GitHub;
 - i caratteri di controllo, compreso l'a capo di Windows;
-- un titolo su più righe o più lungo di 256 caratteri, un testo più lungo di 2000, un elenco di più di 50 voci.
+- un titolo su più righe o più lungo di 256 caratteri, un testo più lungo di 2000, un elenco di più di 50 voci;
+- un testo più lungo del doppio del massimo contando anche i caratteri invisibili, anche se senza di loro starebbe nel massimo.
 
 ### Cosa il filtro lascia passare
 
@@ -200,7 +214,9 @@ Il filtro non vede tutto. Passano:
 - la cartella personale raggiunta da un collegamento: si confronta il testo, non la cartella vera (il nome utente dentro il percorso si riconosce lo stesso);
 - se il sistema non sa dire la cartella personale o il nome utente, quel controllo si spegne senza avvisare;
 - un nome utente con uno spazio dentro si riconosce solo se nel testo è scritto con lo stesso spazio;
-- i caratteri invisibili di formato si ignorano nel confronto ma restano nel testo che esce; uno di questi caratteri che invece si vede può nascondere un nome attaccato a un'altra parola.
+- i caratteri invisibili di formato si ignorano nel confronto ma restano nel testo che esce; uno di questi caratteri che invece si vede può nascondere un nome attaccato a un'altra parola;
+- una chiave non prevista, con un nome semplice, compare nel registro degli eventi (le chiavi le scrive il codice di tollgate, non tu);
+- i valori dei campi di una bacheca non hanno le menzioni (`@nome`) spente come i titoli e i corpi: lo verificherà C4b.
 
 ## Il file del token: che cosa ferma la protezione e che cosa no
 
@@ -216,7 +232,7 @@ La protezione vale dove tollgate è attivo e non è spento con `OFF` (`/tollgate
 - Lo stesso quando `~/.config` è un collegamento a un'altra cartella e il percorso nominato è quello della cartella reale.
 - Lo stesso quando la tua cartella personale è raggiunta da un collegamento.
 - Un comando Bash in cui una parola nomina la cartella del token (`.config/tollgate`) o il nome del file (`board-token`), anche dentro una redirezione o un comando che tollgate non sa analizzare.
-- Ogni scrittura sul file o nella sua cartella (`Edit`, `Write`, i comandi Bash che scrivono).
+- Le scritture sul file o nella sua cartella fatte con `Edit`, `Write` e i comandi Bash che tollgate riconosce come scritture.
 
 Il prezzo: anche un `git commit -m`, un `grep` o un `Read` innocui che nominano il file o la sua cartella sono negati. Si riformula: «il file del token delle bacheche».
 
@@ -225,19 +241,19 @@ Il prezzo: anche un `git commit -m`, un `grep` o un `Read` innocui che nominano 
 Passano, perché non nominano il file né la sua cartella:
 
 - un `Grep` o un `grep -r` da una cartella che contiene quella del token: la cartella personale, `~/.config`, la radice `/`, anche scritte `../..`; e un `Grep` senza percorso da una di quelle cartelle;
-- un glob, come `cat ~/.config/toll*/*`;
-- un percorso che passa da un'altra cartella con `..`, come `grep -r x ~/.config/git/../tollgate`, e lo stesso percorso in un `Grep`, quando la cartella di configurazione è una cartella vera;
+- un glob (un percorso con `*` al posto di una parte del nome), come `cat ~/.config/toll*/*`;
+- un percorso che passa da un'altra cartella con `..`, come `grep -r x ~/.config/git/../tollgate`: da Bash passa sempre; lo stesso percorso in un `Grep` passa quando la cartella di configurazione è una cartella vera;
 - un nome con le maiuscole cambiate su un disco che non le distingue, come `~/.Config/Tollgate/BOARD-TOKEN` su macOS;
 - il nome relativo in due parole in Bash: `cd ~/.config && grep -r . tollgate`, `tar -C ~/.config -c tollgate`;
-- un collegamento al file del token letto con `Read`, quando la cartella di configurazione è una cartella vera;
-- un collegamento alla cartella del token letto con `Grep` o con Bash (`cat <collegamento>/x`), quando la cartella di configurazione è una cartella vera;
+- un collegamento al file del token: da Bash passa sempre; con `Read` passa quando la cartella di configurazione è una cartella vera, e anche con la cartella collegata se il percorso del collegamento non contiene `/tollgate`;
+- un collegamento alla cartella del token: da Bash (`cat <collegamento>/x`) passa sempre; con `Read` e `Grep` passa quando la cartella di configurazione è una cartella vera, e anche con la cartella collegata se il percorso del collegamento non contiene `/tollgate`;
 - un collegamento alla cartella di configurazione seguito dal nome della cartella del token (`Grep <collegamento>/tollgate`), quando la cartella di configurazione è una cartella vera;
 - con la cartella di configurazione collegata, un comando Bash che nomina la cartella reale senza il nome del file (`grep -r . <cartella reale>/tollgate`, `cat <cartella reale>/tollgate/*`): il controllo di Bash guarda solo il testo;
-- un `Grep` senza percorso con la cartella corrente raggiunta da un collegamento alla cartella del token;
+- un `Grep` senza percorso con la cartella corrente raggiunta da un collegamento alla cartella del token (con la cartella di configurazione collegata, solo se quel percorso non contiene `/tollgate`);
 - un collegamento fatto in più passi;
 - un comando offuscato, per esempio con le virgolette in mezzo ai nomi;
 - un programma che il modello scrive e lancia, come un `python3 -c` che costruisce il percorso a pezzi;
-- uno strumento MCP che legge file, o uno strumento che esegue comandi senza passare dai controlli di tollgate;
+- uno strumento MCP (uno strumento aggiunto a Claude da un programma esterno) che legge file, o uno strumento che esegue comandi senza passare dai controlli di tollgate;
 - l'ambiente dello svuotatore letto da `/proc/<numero>/environ` mentre gira: lì il token c'è;
 - un `PATH` cambiato prima di `board sync` o `board token check`, che fa partire un altro programma al posto di `gh`;
 - una sessione non legata la cui cartella corrente non è in un repo attivo;
