@@ -4,6 +4,7 @@ Il rischio da chiudere: un hook che aspetta GitHub, due svuotatori che mandano d
 con un limite di frequenza o con un accesso negato, una voce persa per la rete assente, il testo di un errore nello
 stato. L'ora del DB è data (`now`); il tempo che misura il budget e le attese tra le scritture è finto, salvo nei test
 che lanciano processi. Ogni processo staccato si ferma per gruppo, letto dal suo PID (D21), mai per nome."""
+import ast
 import contextlib
 import fcntl
 import io
@@ -25,8 +26,7 @@ from unittest import mock
 from tests.helpers import BIN, ROOT, TempState, make_origin_repo
 from tests.hookkit import Lab, sample
 from tests.test_ghops import _GQL_NAME, REST_RE, _row
-from tollgate_core import (board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue,
-                           paths)
+from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue
 from tollgate_hooks import runner
 
 FAKEGH = ROOT / "tests" / "fakegh.py"
@@ -430,6 +430,16 @@ class DrainTest(DrainCase):
         self.assertEqual(self.calls(), [])
         self.drain(failed_at + timedelta(seconds=ghqueue.RETRY_DELAYS_S[0]), force=True)
         self.assertEqual(self.item(ident)["state"], "done")
+        # Dopo un accesso negato (o un limite, o un rifiuto) GitHub non l'ha applicata: rimediato, `board sync`
+        # la manda subito.
+        self.update(api_rate_limit={"GET repos/prova/flow/issues": {"status": 401}})
+        denied = self.queue("issue", {"title": "T2", "body": "B", "slot": "s2"}, issue=21)
+        self.drain(self.t0 + timedelta(minutes=30))
+        self.assertEqual((self.item(denied)["error_class"], ghqueue.block(self.conn)["reason"]), ("auth", "auth_agent"))
+        denied_at = clock.parse(self.item(denied)["updated_at"])
+        self.update(api_rate_limit={})
+        self.assertEqual(self.drain(denied_at + timedelta(seconds=1), force=True).done, 1)
+        self.assertEqual(self.item(denied)["state"], "done")
         # Una voce che si ripete senza controllo non aspetta sotto `force`.
         self.update(api_rate_limit={"POST repos/prova/flow/issues/7/assignees": {"status": 500}})
         other = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=20)
@@ -478,19 +488,89 @@ class DrainTest(DrainCase):
                 self.assertFalse(secret in text, f"un testo d'errore è {where}")
 
 
+class DrainRobustnessTest(DrainCase):
+    def test_unreadable_token_never_kicks(self):
+        # m1: un file presente e sicuro ma con un contenuto che `set` non accetterebbe.
+        self.token.write_text("a b\n")
+        self.assertEqual(boardtoken.status(self.state)[0], "present")
+        self.assertIsNone(boardtoken.read(self.state))
+        self.queue("assignee", {"issue": 7, "on": "yes"})       # `submit` guarda solo `status`: la voce entra
+        calls = []
+        os.environ[ghdrain.KICK_ENV] = "1"
+        with mock.patch.object(ghdrain, "_spawn", calls.append):
+            self.assertFalse(ghdrain.kick(self.conn, self.state, now=self.t0))
+        self.assertEqual(calls, [])
+        self.assertEqual(self.drain(), ghdrain.DrainResult(0, 0, 0, 0, None, None))
+        logged = (self.ts.dir / ghdrain.ERRORS_LOG).read_text()
+        self.assertEqual(len(logged.splitlines()), 1)
+        self.assertIn("token delle bacheche non leggibile", logged)
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(board_cli.sync(self.state, out=out, err=err), 1)
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", "token delle bacheche: non leggibile\n"))
+        self.assertEqual(self.calls(), [])
+
+    def test_exception_anywhere_in_item_fails_it(self):
+        # m2: un risultato che non si scrive (dopo la chiamata) non chiude lo svuotamento.
+        def odd(cl, target, payload):
+            return {"id": object()}
+        ident = self.queue("project", {"title": "Bacheca"}, issue=12)
+        other = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=13)
+        with mock.patch.dict(ghops.OPS, {"project": ghops.Op(odd, "board", "check_first")}):
+            result = self.drain()
+        self.assertEqual((result.done, result.retry), (1, 1))
+        row = self.item(ident)
+        self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("pending", 1, "transient"))
+        self.assertEqual(self.item(other)["state"], "done")
+        self.assertIn("TypeError", (self.ts.dir / ghdrain.ERRORS_LOG).read_text())
+
+    def test_row_and_event_in_one_transaction(self):
+        # m3: se l'evento `done` non si scrive, la voce non resta `done` senza evento.
+        real = ghdrain.record_event
+
+        def flaky(conn, type_, data, **kw):
+            if data.get("outcome") == "done":
+                raise RuntimeError("evento non scritto")
+            return real(conn, type_, data, **kw)
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"})
+        with mock.patch.object(ghdrain, "record_event", flaky):
+            self.drain()
+        row = self.item(ident)
+        self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("pending", 1, "transient"))
+        self.assertNotIn("done", [s["outcome"] for s in self.syncs()])
+        self.assertFalse(self.conn.in_transaction)
+
+    def test_errors_log_is_short_and_plain(self):
+        # m5: al più 500 caratteri di messaggio, nessun carattere di controllo.
+        def boom(cl, target, payload):
+            raise ValueError("a\x1b[31mb\rc\x07" + "x" * 2000)
+        self.queue("project", {"title": "Bacheca"})
+        with mock.patch.dict(ghops.OPS, {"project": ghops.Op(boom, "board", "check_first")}):
+            self.drain()
+        line = (self.ts.dir / ghdrain.ERRORS_LOG).read_text()
+        self.assertEqual(line.count("\n"), 1)
+        message = line.rstrip("\n").split(" ValueError: ", 1)[1]
+        self.assertEqual(len(message), ghdrain.ERROR_TEXT_MAX)
+        self.assertTrue(message.startswith("a [31mb c "))
+        self.assertFalse([c for c in line.rstrip("\n") if ord(c) < 32 or ord(c) == 127])
+
+
 class LockAndProcessTest(DrainCase):
     """I test che lanciano `board drain` come processo: tempo vero."""
 
     fake_time = False
 
     def popen(self, argv=DRAIN_ARGV, **kw):
+        # Una sessione sua: la fermata prende anche il `fakegh` figlio (D21), mai il gruppo del test.
         p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             text=True, env=self.env(), **kw)
+                             text=True, env=self.env(), start_new_session=True, **kw)
 
         def finish():
             if p.poll() is None:
-                p.kill()
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
             p.communicate()
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)        # un figlio rimasto del gruppo, se c'è
         self.addCleanup(finish)
         return p
 
@@ -539,12 +619,11 @@ class LockAndProcessTest(DrainCase):
                         "lo svuotatore non ha chiamato gh")
         other = sqlite3.connect(self.state.db_path, timeout=0.5, isolation_level=None)
         self.addCleanup(other.close)
-        t0 = time.monotonic()
+        # Con una transazione dello svuotatore aperta `BEGIN IMMEDIATE` darebbe `OperationalError` dopo 0,5 s.
         other.execute("BEGIN IMMEDIATE")
         other.execute("INSERT INTO events (v, at, host, type, data) VALUES (1, ?, 'h', 'cost', '{}')",
                       (clock.fmt(clock.now()),))
         other.execute("COMMIT")
-        self.assertLess(time.monotonic() - t0, 1.0)
         self.assertIsNone(p.poll(), "lo svuotatore è finito prima della prova: la chiamata non era in corso")
         out, err = p.communicate(timeout=120)
         self.assertEqual((p.returncode, err), (0, ""))
@@ -645,6 +724,24 @@ class KickTest(DrainCase):
                                          plugin_root=lab.plugin_root, kick=True)
             self.assertEqual(result.exit, 0)
 
+    def test_kick_and_spawn_named_only_in_hook_path(self):
+        # m14: nessun comando avvia lo svuotatore: `kick` e `_spawn` si nominano solo in `ghdrain` e nel `finally` di
+        # `run_hook`; `cli.py` passa soltanto `kick=True` a `run_hook` (nel ramo `hook`).
+        names, keywords = {}, {}
+        for path in sorted(BIN.rglob("*.py")):
+            rel = path.relative_to(BIN).as_posix()
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Name) and node.id in ("kick", "_spawn") \
+                        or isinstance(node, ast.Attribute) and node.attr in ("kick", "_spawn") \
+                        or isinstance(node, ast.alias) and node.name in ("kick", "_spawn") \
+                        or isinstance(node, ast.FunctionDef) and node.name in ("kick", "_spawn"):
+                    names.setdefault(rel, set()).add(type(node).__name__)
+                if isinstance(node, ast.keyword) and node.arg == "kick":
+                    keywords.setdefault(rel, 0)
+                    keywords[rel] += 1
+        self.assertEqual(set(names), {"tollgate_core/ghdrain.py", "tollgate_hooks/runner.py"})
+        self.assertEqual(keywords, {"tollgate_core/cli.py": 1})
+
     def test_cli_never_kicks(self):
         lab = Lab()
         self.addCleanup(lab.close)
@@ -730,8 +827,14 @@ class HookDoesNotWaitTest(DrainCase):
             pid = int(text) if text.isdigit() else None
             return pid is not None
         found = wait_for(read_pid, 10)
-        if pid is not None:
-            self.addCleanup(stop_group, pid)
+
+        def stop_late():
+            # Anche uno svuotatore partito dopo l'attesa: il PID si rilegge dal lucchetto prima di cancellare.
+            if pid is not None:
+                stop_group(pid)
+            elif read_pid():
+                stop_group(pid)
+        self.addCleanup(stop_late)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertLess(took, 8, "il hook ha aspettato lo svuotatore")
         self.assertTrue(found, "lo svuotatore non ha scritto il suo PID nel lucchetto")

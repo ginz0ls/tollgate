@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import BIN, ROOT, TempState
-from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue
+from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue, paths
 from tollgate_core.paths import State
 
 TOKEN = "PROVA-123"
@@ -329,7 +329,7 @@ class QueueCommandsTest(BoardCase):
         self.queue(conn, 7, group=12)
         self.queue(conn, 99, group=13)
         self.assertEqual(self.run_main("board", "sync"),
-                         (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate\n", ""))
+                         (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n", ""))
         # Con il lucchetto preso da un altro svuotatore: niente, uscita 0.
         fd = os.open(self.state.root / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
         self.addCleanup(os.close, fd)
@@ -342,7 +342,7 @@ class QueueCommandsTest(BoardCase):
         # uscita 1.
         ghqueue.set_block(conn, "auth_agent", until=None, strikes=1)
         code, out, err = self.run_main("board", "sync")
-        self.assertEqual((code, out), (1, "bacheche: 0 scritte, 1 da riprovare, 0 abbandonate\n"))
+        self.assertEqual((code, out), (1, "bacheche: 0 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n"))
         self.assertEqual(err, "bacheche: coda ferma: gh non autenticato: gh auth login\n")
         # Senza token: la riga del token, uscita 1, nessuna chiamata.
         self.path.unlink()
@@ -361,10 +361,12 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), ghqueue.summary(conn, now=clock.now(), token="present"))
         self.assertEqual(json.loads(out)["abandoned"], 2)
-        code, out, _ = self.run_main("board", "status")
-        self.assertEqual(code, 0)
-        self.assertIn("voci abbandonate: 2: per rimetterle in attesa python3 ", out)
-        self.assertIn(" board retry", out)
+        program = paths.program_command(db.BIN_PATH)
+        self.assertEqual(self.run_main("board", "status"), (0, (
+            "bacheche: coda attiva\n"
+            "voci in attesa: 0 (da mandare adesso: 0)\n"
+            f"voci abbandonate: 2: per rimetterle in attesa {program} board retry\n"
+            "ultima scritta: nessuna\n"), ""))
         self.assertEqual(self.run_main("board", "retry", "--id", str(ident)),
                          (0, "bacheche: 1 voce rimessa in attesa\n", ""))
         self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
@@ -376,6 +378,52 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual((status["state"], status["pending"], status["abandoned"]), ("on", 2, 0))
         self.path.unlink()
         self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1])["reason"], "no_token")
+
+    def test_status_plain_words(self):
+        # m7: parole semplici, il blocco come nelle righe di `board sync`; niente `on`, `blocked`, `rate_limit`.
+        program = paths.program_command(db.BIN_PATH)
+        self.set_token()
+        conn = self.open()
+        self.queue(conn, 7)
+        until = clock.now() + timedelta(hours=1)
+        cases = [
+            ("auth", f"bacheche: coda ferma: token rifiutato: {program} board token set"),
+            ("auth_agent", "bacheche: coda ferma: gh non autenticato: gh auth login"),
+            ("rate_limit", f"bacheche: limite di frequenza di GitHub, coda ferma fino a {clock.fmt(until)}"),
+            (None, "bacheche: coda spenta: token delle bacheche assente"),
+        ]
+        for reason, head in cases:
+            with self.subTest(reason=reason):
+                if reason is None:
+                    ghqueue.clear_block(conn)
+                    self.path.unlink()
+                else:
+                    ghqueue.set_block(conn, reason, until=until if reason == "rate_limit" else None, strikes=1)
+                code, out, _ = self.run_main("board", "status")
+                self.assertEqual(code, 0)
+                self.assertEqual(out.splitlines()[:2], [head, "voci in attesa: 1"])
+                for word in ("coda on", "blocked", "rate_limit", "no_token", "auth_agent"):
+                    self.assertNotIn(word, out)
+        self.set_token()
+        os.chmod(self.path, 0o644)
+        self.assertEqual(self.run_main("board", "status")[1].splitlines()[0],
+                         f"bacheche: coda spenta: token delle bacheche non sicuro: {program} board token status")
+
+    def test_clear_block_warning_on_stderr(self):
+        # m9: l'avviso va sullo stderr, la riga del token sullo stdout.
+        conn = self.open()
+        conn.close()
+        self.state.db_path.write_bytes(b"non sono un database" * 10)
+        self.assertEqual(self.set_token(), 0)
+        self.assertIn("token delle bacheche salvato", self.out.getvalue())
+        self.assertNotIn("blocco della coda", self.out.getvalue())
+        self.assertIn("avviso: blocco della coda non tolto", self.err.getvalue())
+        self.reset()
+        err = io.StringIO()
+        self.assertEqual(board_cli.token_remove(self.state, stdin=Tty(True), ask=asker("sì"), out=self.out,
+                                                err=err), 0)
+        self.assertIn("avviso: blocco della coda non tolto", err.getvalue())
+        self.assertNotIn("blocco della coda", self.out.getvalue())
 
     def test_token_set_and_remove_clear_block(self):
         # Senza DB: nessun `tollgate.db` nasce.

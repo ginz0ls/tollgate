@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 
 from . import boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths
 
@@ -34,7 +35,7 @@ def _board_command(sub: str) -> str:
     return f"{paths.program_command(db.BIN_PATH)} board {sub}"
 
 
-def _clear_auth_block(state, err) -> None:
+def _clear_auth_block(state, out, err) -> None:
     """Toglie il blocco `auth` (token rifiutato) dopo `set` o `remove`, solo se il DB c'è già e con
     una connessione che non migra (D16): `open_db` porterebbe uno stato più vecchio allo schema di
     questo checkout. Il blocco sta in `meta`, che c'è dalla V1; un DB senza `meta` non è un errore.
@@ -51,7 +52,7 @@ def _clear_auth_block(state, err) -> None:
         current = ghqueue.block(conn)
         if current is not None and current["reason"] == "auth":
             ghqueue.clear_block(conn)
-            print("bacheche: coda di nuovo attiva", file=err)
+            print("bacheche: coda di nuovo attiva", file=out)
     except (sqlite3.Error, db.DbError) as e:
         print(f"avviso: blocco della coda non tolto ({type(e).__name__}): lancia "
               f"{_board_command('sync')}", file=err)
@@ -90,7 +91,7 @@ def token_set(state, *, stdin, ask, out, err) -> int:
         print(f"avviso: il token non comincia con {boardtoken.CLASSIC_PREFIX}: serve un token "
               f"classico (Tokens (classic)) con il solo scope project", file=out)
     print("token delle bacheche salvato", file=out)
-    _clear_auth_block(state, out)
+    _clear_auth_block(state, out, err)
     return 0
 
 
@@ -134,7 +135,8 @@ def token_check(state, *, out, err) -> int:
     return 0
 
 
-def token_remove(state, *, stdin, ask, out) -> int:
+def token_remove(state, *, stdin, ask, out, err=None) -> int:
+    err = sys.stderr if err is None else err
     if not stdin.isatty():
         print(_no_tty("remove"), file=out)
         return 1
@@ -152,7 +154,7 @@ def token_remove(state, *, stdin, ask, out) -> int:
         return 1
     print("token delle bacheche cancellato" if removed
           else "token delle bacheche: assente, niente da cancellare", file=out)
-    _clear_auth_block(state, out)
+    _clear_auth_block(state, out, err)
     return 0
 
 
@@ -164,18 +166,34 @@ _BLOCK_LINES = {
 }
 
 
+_OFF_LINES = {
+    "no_token": "bacheche: coda spenta: token delle bacheche assente",
+    "unsafe_token": f"bacheche: coda spenta: token delle bacheche non sicuro: {_command('status')}",
+}
+
+
 def sync(state, *, out, err) -> int:
     """`board sync`: svuota adesso, con `force` (decisione 14), e dice come è andata in una riga."""
     kind, reason = boardtoken.status(state)
     if kind != "present":
         print(_status_line(kind, reason), file=err)
         return 1
+    if boardtoken.read(state) is None:
+        print("token delle bacheche: non leggibile", file=err)
+        return 1
     result = ghdrain.drain(state, budget=ghdrain.SYNC_BUDGET_S, force=True)
     if result.locked:
         print("bacheche: svuotamento già in corso", file=out)
         return 0
+    conn = db.open_db(state)
+    try:
+        waiting = ghqueue.summary(conn, now=clock.now(), token="present")["pending"]
+    finally:
+        conn.close()
+    # Le voci rimaste in attesa (trattenute, dietro una voce ferma, fuori budget): tre zeri con
+    # la coda piena non sono «tutto fatto».
     print(f"bacheche: {result.done} scritte, {result.retry} da riprovare, "
-          f"{result.abandoned + result.skipped} abbandonate", file=out)
+          f"{result.abandoned + result.skipped} abbandonate, {waiting} in attesa", file=out)
     if result.blocked is not None:
         print(_BLOCK_LINES[result.blocked](result.until), file=err)
         return 1
@@ -218,12 +236,14 @@ def status(state, *, as_json, out) -> int:
     if as_json:
         print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True), file=out)
         return 0
-    head = f"bacheche: coda {summary['state']}"
-    if summary["reason"] is not None:
-        until = f", fino a {summary['until']}" if summary["until"] else ""
-        head += f" ({summary['reason']}{until})"
+    if summary["state"] == "blocked":
+        head = _BLOCK_LINES[summary["reason"]](summary["until"])
+    else:
+        head = _OFF_LINES.get(summary["reason"], "bacheche: coda attiva")
     print(head, file=out)
-    print(f"voci in attesa: {summary['pending']} (da mandare adesso: {summary['due']})", file=out)
+    # Con la coda ferma o spenta non parte niente: «da mandare adesso» direbbe il falso.
+    now_part = f" (da mandare adesso: {summary['due']})" if summary["state"] == "on" else ""
+    print(f"voci in attesa: {summary['pending']}{now_part}", file=out)
     hint = f": per rimetterle in attesa {_board_command('retry')}" if summary["abandoned"] else ""
     print(f"voci abbandonate: {summary['abandoned']}{hint}", file=out)
     print(f"ultima scritta: {summary['last_done_at'] or 'nessuna'}", file=out)

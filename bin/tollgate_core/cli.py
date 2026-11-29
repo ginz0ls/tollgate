@@ -309,7 +309,8 @@ def _board(state, args) -> int:
         return board_cli.token_status(state, out=sys.stdout)
     if sub == "check":
         return board_cli.token_check(state, out=sys.stdout, err=sys.stderr)
-    return board_cli.token_remove(state, stdin=sys.stdin, ask=input, out=sys.stdout)
+    return board_cli.token_remove(state, stdin=sys.stdin, ask=input, out=sys.stdout,
+                                  err=sys.stderr)
 
 
 def _stats(conn, args) -> int:

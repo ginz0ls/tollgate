@@ -5,7 +5,7 @@ con un doppio `fork`; `board sync` svuota in primo piano con `force`. `drain` pr
 non bloccante (chi non lo prende non fa niente: due svuotatori non mandano mai due volte), abbandona le voci con il
 payload illeggibile, si ferma davanti a un blocco attivo, poi manda le voci scadute in ordine di `id`, ricontrollando
 ogni payload con il filtro (`outbound.check`, senza `normalize`) prima della chiamata. Nessuna transazione resta
-aperta durante una chiamata a `gh`: ogni scrittura della coda è una transazione breve di `ghqueue`.
+aperta durante una chiamata a `gh`: ogni scrittura della coda sta in una transazione breve con il suo evento.
 
 Un fallimento ferma il resto del gruppo della voce (`repo_key`, `issue`), non gli altri gruppi; `rate_limit`, `auth`
 e la rete assente fermano tutto lo svuotamento. Il blocco si decide dal client della chiamata fallita
@@ -17,6 +17,7 @@ import fcntl
 import os
 import sys
 import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ from pathlib import Path
 from tollgate_analysis import outbound
 
 from . import boardtoken, clock, db, ghcli, ghops, ghqueue, paths
+from .db import tx
 from .events import record_event
 
 DRAIN_BUDGET_S = 120
@@ -35,6 +37,8 @@ LOCK_FILE = "board-drain.lock"
 STAMP_FILE = "board-drain.stamp"
 ERRORS_LOG = "board-errors.log"
 KICK_ENV = "TOLLGATE_BOARD_KICK"
+# Al più tanti caratteri del messaggio di un errore in `ERRORS_LOG`.
+ERROR_TEXT_MAX = 500
 # Il limite dei descrittori da chiudere nel nipote.
 _FD_LIMIT = 65536
 
@@ -56,9 +60,11 @@ class DrainResult:
 
 
 def log_error(state, error: BaseException, secret, at) -> None:
-    """Una riga in `ERRORS_LOG`: l'ora, il tipo dell'eccezione e il messaggio redatto (mai il valore del token)."""
+    """Una riga in `ERRORS_LOG`: l'ora, il tipo dell'eccezione e il messaggio redatto (mai il valore del token),
+    senza caratteri di controllo e al più `ERROR_TEXT_MAX` caratteri."""
     secrets = (secret,) if secret is not None else ()
-    text = ghcli.redact(str(error), secrets).replace("\n", " ")
+    text = "".join(" " if unicodedata.category(c) == "Cc" else c for c in ghcli.redact(str(error), secrets))
+    text = text[:ERROR_TEXT_MAX]
     try:
         fd = os.open(state.root / ERRORS_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as f:
@@ -92,8 +98,10 @@ def _rate_limit_until(conn, retry_after_s, at):
 
 def _held_by_first_wait(conn, item: ghqueue.QueueItem, at) -> bool:
     """S22 sotto `force`: una creazione che ricontrolla prima (`check_first`) e che è già fallita aspetta la prima
-    attesa dall'ultimo fallimento: dopo un 500 GitHub può averla applicata senza mostrarla ancora nella lettura."""
-    if ghops.OPS[item.kind].repeat != "check_first" or item.error_class is None:
+    attesa dall'ultimo fallimento, ma solo dopo un guasto passeggero (`transient`: un 500, un timeout), quando GitHub
+    può averla applicata senza mostrarla ancora nella lettura. Dopo `auth`, `rate_limit` o `rejected` non l'ha
+    applicata: rimediato il guasto, `board sync` la ritenta subito."""
+    if ghops.OPS[item.kind].repeat != "check_first" or item.error_class != "transient":
         return False
     failed_at = clock.parse(_row(conn, item.id)["updated_at"])
     return failed_at + timedelta(seconds=ghqueue.RETRY_DELAYS_S[0]) > at
@@ -144,19 +152,25 @@ def _drain(state, *, budget: float, force: bool, now) -> DrainResult:
     deadline = _clock() + budget
     secret = boardtoken.read(state)
     if secret is None:
+        if boardtoken.status(state)[0] == "present":
+            # Un file sicuro con un contenuto che `set` non accetterebbe: `kick` non avvia per questo.
+            log_error(state, ValueError("token delle bacheche non leggibile: rifallo con board token set"),
+                      None, at())
         return DrainResult(0, 0, 0, 0, None, None)
-    done = retry = abandoned = skipped = 0
+    counts = {"done": 0, "retry": 0, "abandoned": 0, "skipped": 0}
     conn = db.open_db(state)
     try:
         # Un payload illeggibile fermerebbe il suo gruppo in silenzio: si abbandona, con il `rev` letto.
         for ident, rev in ghqueue.broken(conn):
             row = _row(conn, ident)
-            if ghqueue.abandon(conn, ident, now=at(), rev=rev):
-                _sync(conn, ident, row["kind"], row["work"], "abandoned", row["attempts"], None, at())
-                abandoned += 1
+            with tx(conn):
+                if ghqueue.abandon(conn, ident, now=at(), rev=rev):
+                    _sync(conn, ident, row["kind"], row["work"], "abandoned", row["attempts"], None, at())
+                    counts["abandoned"] += 1
         active = ghqueue.active_block(conn, now=at())
         if active is not None and (active["reason"] == "rate_limit" or not force):
-            return DrainResult(done, retry, abandoned, skipped, active["reason"], active["until"])
+            return DrainResult(counts["done"], counts["retry"], counts["abandoned"], counts["skipped"],
+                               active["reason"], active["until"])
         tmp = state.root / "tmp"
         tmp.mkdir(mode=0o700, exist_ok=True)
         os.chmod(tmp, 0o700)
@@ -165,87 +179,101 @@ def _drain(state, *, budget: float, force: bool, now) -> DrainResult:
         cl = ghops.Clients(state, secret, tmp, CALL_TIMEOUT_S, {})
         stopped: set[tuple] = set()
         for item in ghqueue.due(conn, now=at(), force=force):
-            # Un'operazione fa più chiamate, ognuna con il suo timeout: può sforare il budget. Qui si evita solo
-            # di cominciarne una che non ha nemmeno il tempo di una chiamata.
+            # Si comincia una voce solo se resta almeno il tempo di una chiamata. Lo svuotamento può sforare il
+            # budget: un'operazione fa più chiamate (di solito da 2 a 6, ognuna con il suo `CALL_TIMEOUT_S`), e una
+            # lista paginata letta prima di una creazione arriva a `ghops.MAX_PAGES` pagine. Un timeout chiude lo
+            # svuotamento (rete assente), quindi lo sforamento viene da chiamate lente che riescono: di solito
+            # qualche decina di secondi, al limite molti minuti.
             if deadline - _clock() < CALL_TIMEOUT_S:
                 break
             group = (item.repo_key, item.issue)
             if group in stopped:
                 continue
-            slug = outbound.repo_slug(item.repo_key)
-            if item.kind not in outbound.KINDS or item.kind not in ghops.OPS or slug is None:
-                # Un tipo che questa versione non sa mandare, o un repo che non è di github.com.
-                if ghqueue.abandon(conn, item.id, now=at(), rev=item.rev):
-                    _sync(conn, item.id, item.kind, item.work, "abandoned", item.attempts, None, at())
-                    abandoned += 1
-                else:
-                    stopped.add(group)
-                continue
-            if force and _held_by_first_wait(conn, item, at()):
-                stopped.add(group)
-                continue
-            problems = outbound.check(item.kind, item.payload, ghqueue.forbidden_now())
-            if problems:
-                if ghqueue.abandon(conn, item.id, now=at(), rev=item.rev):
-                    _sync(conn, item.id, item.kind, item.work, "skipped", 0, None, at(), reason="forbidden",
-                          problems=[{"field": p.field, "code": p.code} for p in problems])
-                    skipped += 1
-                else:
-                    stopped.add(group)          # sostituita dopo la lettura: la testa del gruppo è ancora lì
-                continue
-            ref_key = None
-            if item.kind == "field_value" and item.payload.get("target") == "draft":
-                ref_key = ghqueue.item_key("draft", item.repo_key, item.issue, {"project": item.payload.get("project")})
-            target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, ref_key)
-            # La classe, lo stato nullo («rete assente», solo per `transient`), il client e l'attesa del fallimento.
-            failure = None
             try:
-                result = ghops.OPS[item.kind].run(cl, target, item.payload)
-            except ghops.CallFailed as e:
-                failure = (e.error_class, e.error_class == "transient" and e.status is None, e.client,
-                           e.retry_after_s)
-            except Exception as e:      # un payload di forma sbagliata o un errore di programma: `transient`
+                outcome, hold, whole = _one(conn, cl, state, item, force=force, at=at)
+            except Exception as e:      # in qualunque punto della voce: la voce fallisce, gli altri gruppi vanno
                 log_error(state, e, secret, at())
-                failure = ("transient", False, ghops.OPS[item.kind].client, None)
-            if failure is None:
-                if ghqueue.mark_done(conn, item.id, item.rev, result, now=at()):
-                    _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at())
-                    done += 1
-                    # Un successo azzera gli `strikes` di un limite scaduto e toglie il blocco `auth`/`auth_agent`
-                    # che `force` ha scavalcato.
-                    if ghqueue.block(conn) is not None:
-                        ghqueue.clear_block(conn)
-                else:
-                    stopped.add(group)          # sostituita durante la chiamata: ripassa con il payload nuovo
-                continue
-            stopped.add(group)
-            cls, offline, client, retry_after_s = failure
-            whole = cls in ("rate_limit", "auth") or offline      # ferma tutto lo svuotamento
-            if cls == "rate_limit":
-                until, strikes = _rate_limit_until(conn, retry_after_s, at())
-                ghqueue.set_block(conn, "rate_limit", until=until, strikes=strikes)
-            elif cls == "auth":
-                # Il client della chiamata fallita: `item` e `field_value` leggono l'issue con l'agente.
-                ghqueue.set_block(conn, "auth" if client == "board" else "auth_agent", until=None, strikes=1)
-            # `rate_limit` e `auth` non contano un tentativo; la rete assente sì, salvo sotto `force` (il modello
-            # nella sandbox senza rete non abbandona le voci).
-            count = cls in ("transient", "rejected") and not (offline and force)
-            outcome = ghqueue.mark_failed(conn, item.id, cls, now=at(), count=count)
-            if outcome != "ignored":
-                attempts = _row(conn, item.id)["attempts"]
-                if outcome == "abandoned":
-                    _sync(conn, item.id, item.kind, item.work, "abandoned", attempts, cls, at())
-                    abandoned += 1
-                else:
-                    if item.error_class is None:    # il primo `retry` della voce, non ogni tentativo
-                        _sync(conn, item.id, item.kind, item.work, "retry", attempts, cls, at())
-                    retry += 1
+                outcome, hold, whole = _failed(conn, item, ("transient", False, None, None), force=force, at=at())
+            if outcome is not None:
+                counts[outcome] += 1
+            if hold:
+                stopped.add(group)
             if whole:
                 break
         final = ghqueue.active_block(conn, now=at())
-        return DrainResult(done, retry, abandoned, skipped, final and final["reason"], final and final["until"])
+        return DrainResult(counts["done"], counts["retry"], counts["abandoned"], counts["skipped"],
+                           final and final["reason"], final and final["until"])
     finally:
         conn.close()
+
+
+def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[str | None, bool, bool]:
+    """Una voce: `(contatore o None, ferma il gruppo, ferma lo svuotamento)`. Ogni riga della coda si scrive
+    insieme al suo evento `sync`, in una transazione breve, mai durante la chiamata a `gh`."""
+    slug = outbound.repo_slug(item.repo_key)
+    if item.kind not in outbound.KINDS or item.kind not in ghops.OPS or slug is None:
+        # Un tipo che questa versione non sa mandare, o un repo che non è di github.com.
+        with tx(conn):
+            if ghqueue.abandon(conn, item.id, now=at(), rev=item.rev):
+                _sync(conn, item.id, item.kind, item.work, "abandoned", item.attempts, None, at())
+                return "abandoned", False, False
+        return None, True, False
+    if force and _held_by_first_wait(conn, item, at()):
+        return None, True, False
+    problems = outbound.check(item.kind, item.payload, ghqueue.forbidden_now())
+    if problems:
+        with tx(conn):
+            if ghqueue.abandon(conn, item.id, now=at(), rev=item.rev):
+                _sync(conn, item.id, item.kind, item.work, "skipped", 0, None, at(), reason="forbidden",
+                      problems=[{"field": p.field, "code": p.code} for p in problems])
+                return "skipped", False, False
+        return None, True, False                # sostituita dopo la lettura: la testa del gruppo è ancora lì
+    ref_key = None
+    if item.kind == "field_value" and item.payload.get("target") == "draft":
+        ref_key = ghqueue.item_key("draft", item.repo_key, item.issue, {"project": item.payload.get("project")})
+    target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, ref_key)
+    try:
+        result = ghops.OPS[item.kind].run(cl, target, item.payload)
+    except ghops.CallFailed as e:
+        # La classe, lo stato nullo («rete assente», solo per `transient`), il client e l'attesa.
+        return _failed(conn, item, (e.error_class, e.error_class == "transient" and e.status is None, e.client,
+                                    e.retry_after_s), force=force, at=at())
+    with tx(conn):
+        if not ghqueue.mark_done(conn, item.id, item.rev, result, now=at()):
+            return None, True, False            # sostituita durante la chiamata: ripassa con il payload nuovo
+        _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at())
+        # Un successo azzera gli `strikes` di un limite scaduto e toglie il blocco `auth`/`auth_agent` che
+        # `force` ha scavalcato.
+        if ghqueue.block(conn) is not None:
+            ghqueue.clear_block(conn)
+    return "done", False, False
+
+
+def _failed(conn, item: ghqueue.QueueItem, failure: tuple, *, force: bool, at) -> tuple[str | None, bool, bool]:
+    """Il fallimento di una voce: blocco, tentativo, evento. Ferma sempre il gruppo; `rate_limit`, `auth` e la rete
+    assente fermano lo svuotamento."""
+    cls, offline, client, retry_after_s = failure
+    whole = cls in ("rate_limit", "auth") or offline
+    # `rate_limit` e `auth` non contano un tentativo; la rete assente sì, salvo sotto `force` (il modello nella
+    # sandbox senza rete non abbandona le voci).
+    count = cls in ("transient", "rejected") and not (offline and force)
+    with tx(conn):
+        if cls == "rate_limit":
+            until, strikes = _rate_limit_until(conn, retry_after_s, at)
+            ghqueue.set_block(conn, "rate_limit", until=until, strikes=strikes)
+        elif cls == "auth":
+            # Il client della chiamata fallita: `item` e `field_value` leggono l'issue con l'agente.
+            ghqueue.set_block(conn, "auth" if client == "board" else "auth_agent", until=None, strikes=1)
+        outcome = ghqueue.mark_failed(conn, item.id, cls, now=at, count=count)
+        if outcome == "ignored":
+            return None, True, whole
+        attempts = _row(conn, item.id)["attempts"]
+        if outcome == "abandoned":
+            _sync(conn, item.id, item.kind, item.work, "abandoned", attempts, cls, at)
+            return "abandoned", True, whole
+        if item.error_class is None:            # il primo `retry` della voce, non ogni tentativo
+            _sync(conn, item.id, item.kind, item.work, "retry", attempts, cls, at)
+    return "retry", True, whole
 
 
 def _stamp_recent(path: Path, now) -> bool:
@@ -269,6 +297,8 @@ def kick(conn, state, *, now) -> bool:
         if boardtoken.status(state)[0] != "present":
             return False
         if ghqueue.active_block(conn, now=now) is not None or not ghqueue.due(conn, now=now):
+            return False
+        if boardtoken.read(state) is None:      # un contenuto non valido: uno svuotatore non farebbe niente
             return False
         stamp.write_text(clock.fmt(now) + "\n", encoding="utf-8")
         _spawn([sys.executable, "-B", str(db.BIN_PATH), "board", "drain"])
