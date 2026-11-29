@@ -448,6 +448,44 @@ class DrainTest(DrainCase):
         self.drain(self.t0 + timedelta(hours=1), force=True)
         self.assertEqual(self.item(other)["state"], "done")
 
+    def test_first_wait_after_uncounted_failure_holds_every_drain(self):
+        # F1: un 500 a corpo vuoto sotto `board sync` non conta il tentativo (`next_at` resta nel passato); lo
+        # svuotamento normale avviato subito dopo dall'hook rispetta lo stesso la prima attesa, e non nasce un doppione.
+        self.update(api_500_after={"POST repos/prova/flow/issues": 1}, list_lag=True)
+        ident = self.queue("issue", {"title": "T", "body": "B", "slot": "s1"})
+        at = self.t0 + timedelta(hours=1)
+        self.drain(at, force=True)
+        self.assertEqual((self.item(ident)["attempts"], self.item(ident)["error_class"]), (0, "transient"))
+        self.clear_log()
+        self.drain(at + timedelta(seconds=5))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(len(self.marked_issues()), 1)
+        # Dopo la prima attesa la lista mostra l'issue creata: la voce la adotta, senza crearne un'altra.
+        data = json.loads(self.data.read_text())
+        for row in data["open_issues"]:
+            row.pop("lag", None)
+        data["list_lag"] = 0
+        self.data.write_text(json.dumps(data))
+        self.drain(at + timedelta(seconds=ghqueue.RETRY_DELAYS_S[0]))
+        self.assertEqual(self.item(ident)["state"], "done")
+        self.assertEqual(len(self.marked_issues()), 1)
+
+    def test_agent_calls_pin_github_com(self):
+        # F2: con `GH_HOST` nell'ambiente (chi usa anche un altro host) le chiamate dell'agente vanno lo stesso a
+        # github.com; quelle col token delle bacheche lo facevano già.
+        os.environ["GH_HOST"] = "ghe.prova.invalid"
+        ident = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        self.assertEqual(self.drain().done, 1)
+        self.assertEqual(self.item(ident)["state"], "done")
+        calls = self.calls()
+        self.assertEqual([c["auth"] for c in calls], ["agent", "agent"])
+        for call in calls:
+            self.assertEqual(call["argv"][:3], ["api", "--hostname", "github.com"])
+
+    def marked_issues(self):
+        data = json.loads(self.data.read_text())
+        return [r["number"] for r in data["open_issues"] if "tollgate:issue:" in (r.get("body") or "")]
+
     def test_unexpected_exception_is_logged_and_transient(self):
         def boom(cl, target, payload):
             raise TypeError(f"forma sbagliata vicino a {TOKEN}")

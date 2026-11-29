@@ -139,7 +139,7 @@ I comandi del token li lanci tu dal terminale, con il programma del plugin; ness
 - `board token check`: chiede a GitHub gli scope del token (una richiesta a `rate_limit`) e stampa `scope del token: …`; avvisa degli scope in più ed esce con 1 se manca `project`.
 - `board token remove`: chiede conferma (`sì`) da un terminale e cancella il file.
 
-Sono comandi del coordinatore: un subagente non li lancia. Il modello non legge il file del token né la sua cartella nominandoli (con `Read`, `Grep` o un comando che ne scrive il percorso): dove tollgate è attivo la lettura è negata. Non è una cassaforte: una lettura che non li nomina passa, e le difese vere sono i permessi 0600 e il solo scope `project`. Il token, la coda delle scritte, i comandi `board status`, `board sync` e `board retry`, cosa esce dalla macchina e l'elenco intero di ciò che la protezione del file ferma e non ferma: [bacheche](bacheche.md).
+Sono comandi del coordinatore: un subagente non li lancia. Il modello non legge il file del token né la sua cartella nominandoli (con `Read`, `Grep` o un comando che ne scrive il percorso): dove tollgate è attivo la lettura è negata. Non è una cassaforte: una lettura che non li nomina passa, e le difese vere sono i permessi 0600 e il solo scope `project` (solo con un token fatto apposta, non con il login di `gh`). Il token, la coda delle scritte, i comandi `board status`, `board sync` e `board retry`, cosa esce dalla macchina e l'elenco intero di ciò che la protezione del file ferma e non ferma: [bacheche](bacheche.md).
 
 ## Controllo
 

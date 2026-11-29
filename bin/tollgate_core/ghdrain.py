@@ -97,10 +97,13 @@ def _rate_limit_until(conn, retry_after_s, at):
 
 
 def _held_by_first_wait(conn, item: ghqueue.QueueItem, at) -> bool:
-    """S22 sotto `force`: una creazione che ricontrolla prima (`check_first`) e che è già fallita aspetta la prima
-    attesa dall'ultimo fallimento, ma solo dopo un guasto passeggero (`transient`: un 500, un timeout), quando GitHub
-    può averla applicata senza mostrarla ancora nella lettura. Dopo `auth`, `rate_limit` o `rejected` non l'ha
-    applicata: rimediato il guasto, `board sync` la ritenta subito."""
+    """S22, in ogni svuotamento: una creazione che ricontrolla prima (`check_first`) e che è già fallita aspetta la
+    prima attesa dall'ultimo fallimento, ma solo dopo un guasto passeggero (`transient`: un 500, un timeout), quando
+    GitHub può averla applicata senza mostrarla ancora nella lettura. Serve anche senza `force`: un fallimento non
+    contato sotto `force` (stato nullo) lascia `next_at` nel passato, e lo svuotamento che l'hook avvia subito dopo
+    `board sync` la troverebbe scaduta (nei 60 s `kick` avvia al più uno svuotatore ogni `KICK_INTERVAL_S`, che non
+    fa niente). Dopo `auth`, `rate_limit` o `rejected` non l'ha applicata: rimediato il guasto, `board sync` la
+    ritenta subito."""
     if ghops.OPS[item.kind].repeat != "check_first" or item.error_class != "transient":
         return False
     failed_at = clock.parse(_row(conn, item.id)["updated_at"])
@@ -218,7 +221,7 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
                 _sync(conn, item.id, item.kind, item.work, "abandoned", item.attempts, None, at())
                 return "abandoned", False, False
         return None, True, False
-    if force and _held_by_first_wait(conn, item, at()):
+    if _held_by_first_wait(conn, item, at()):
         return None, True, False
     problems = outbound.check(item.kind, item.payload, ghqueue.forbidden_now())
     if problems:

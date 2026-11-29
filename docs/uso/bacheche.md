@@ -46,11 +46,11 @@ Anche in questo caso il valore arriva nel file solo con `board token set`, lanci
 
 ### Come si toglie
 
-`<programma> board token remove` chiede conferma (scrivi `sì`) e cancella il file. Come `set`, funziona solo da un terminale vero. Senza token tollgate funziona come prima, senza bacheche.
+`<programma> board token remove` chiede conferma (scrivi `sì`) e cancella il file. Come `set`, funziona solo da un terminale vero. Il controllo guarda solo che l'ingresso sia un terminale: un terminale finto creato da un comando del modello lo passa, e allora il modello può sostituire o cancellare il token, mai leggerlo (nessuno dei due comandi lo stampa). Senza token tollgate funziona come prima, senza bacheche.
 
 ### Quando scade
 
-Il token ha una scadenza. Quando scade, GitHub lo rifiuta e la coda si ferma. All'avvio di una sessione, dove tollgate è attivo, l'avvio di sessione lo dice a Claude, che te lo riferisce:
+Il token ha una scadenza. Quando scade, GitHub lo rifiuta e la coda si ferma. All'avvio di una sessione, dove tollgate è attivo, tollgate lo dice a Claude, che te lo riferisce:
 
 ```
 tollgate: bacheche: coda ferma: token rifiutato: <programma> board token set
@@ -73,7 +73,7 @@ enabled = true
 
 tollgate non scrive mai su GitHub mentre lavori. Ogni scritta va prima in una coda, nel database locale della macchina. Poi un processo a parte la svuota.
 
-Lo svuotamento parte da solo alla fine di ogni hook (i controlli che Claude Code fa girare prima e dopo ogni azione) di un repo attivo, al più una volta ogni 30 secondi. Parte solo se il token c'è ed è leggibile, se almeno una voce è pronta e se la coda non è ferma. Un comando che lanci tu dal terminale non lo avvia: parte al primo hook dopo, oppure con `board sync`.
+Lo svuotamento parte da solo alla fine di ogni hook (i controlli che Claude Code fa girare prima e dopo ogni azione) di un repo attivo, al più una volta ogni 30 secondi. Parte solo se il token c'è ed è leggibile, se almeno una voce è pronta e se la coda non è ferma. Un comando che lanci tu dal terminale non lo avvia: parte al primo hook dopo, oppure con `board sync`. Con tollgate spento (`/tollgate:off`) gli hook non avviano lo svuotamento: le voci restano in coda e le manda `board sync`.
 
 Le voci dello stesso lavoro partono in ordine. Se una fallisce, le altre del suo lavoro aspettano; gli altri lavori no.
 
@@ -149,7 +149,7 @@ Dopo `gh auth login` o `board token set`, `board sync` riprova subito.
 
 ### `board drain`
 
-È lo svuotamento che parte da solo dopo gli hook. Non è un comando per te. Non stampa niente; esce con 0, oppure con 1 dopo un errore inatteso, che scrive nel registro degli errori. Con un token presente ma non leggibile non manda niente, scrive nel registro la riga `ValueError: token delle bacheche non leggibile: rifallo con board token set` ed esce con 0.
+È lo svuotamento che parte da solo dopo gli hook. Non è un comando per te. Non stampa niente; esce con 0, oppure con 1 dopo un errore inatteso, che scrive nel registro degli errori. Con un token presente ma non leggibile non manda niente, scrive nel registro la riga `<ora> ValueError: token delle bacheche non leggibile: rifallo con board token set` (ogni riga del registro comincia con l'ora) ed esce con 0.
 
 ### Il modello e la rete
 
@@ -228,10 +228,10 @@ La protezione vale dove tollgate è attivo e non è spento con `OFF` (`/tollgate
 
 ### Cosa ferma
 
-- Un `Read` o un `Grep` sul file del token o dentro la sua cartella, scritti con `~`, `$HOME`, per intero o relativi alla cartella corrente.
+- Un `Read` o un `Grep` sul file del token o dentro la sua cartella, scritti con `~`, per intero o relativi alla cartella corrente.
 - Lo stesso quando `~/.config` è un collegamento a un'altra cartella e il percorso nominato è quello della cartella reale.
 - Lo stesso quando la tua cartella personale è raggiunta da un collegamento.
-- Un comando Bash in cui una parola nomina la cartella del token (`.config/tollgate`) o il nome del file (`board-token`), anche dentro una redirezione o un comando che tollgate non sa analizzare.
+- Un comando Bash in cui una parola nomina la cartella del token (`.config/tollgate`, anche dopo `~` o `$HOME`) o il nome del file (`board-token`), anche dentro una redirezione o un comando che tollgate non sa analizzare.
 - Le scritture sul file o nella sua cartella fatte con `Edit`, `Write` e i comandi Bash che tollgate riconosce come scritture.
 
 Il prezzo: anche un `git commit -m`, un `grep` o un `Read` innocui che nominano il file o la sua cartella sono negati. Si riformula: «il file del token delle bacheche».

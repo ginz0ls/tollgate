@@ -24,7 +24,7 @@ _REFUSALS = {
     "fine_grained": "è un token a grana fine: i Projects di un utente vogliono un token classico "
                     "(Tokens (classic)) con il solo scope project",
 }
-CONFIRM = ("sì", "si")
+CONFIRM = ("sì",)               # decisione 4: solo `sì`
 
 
 def _command(sub: str) -> str:
@@ -138,7 +138,7 @@ def token_check(state, *, out, err) -> int:
 def token_remove(state, *, stdin, ask, out, err=None) -> int:
     err = sys.stderr if err is None else err
     if not stdin.isatty():
-        print(_no_tty("remove"), file=out)
+        print(_no_tty("remove"), file=err)
         return 1
     try:
         answer = ask("cancellare il token delle bacheche? Scrivi sì per confermare: ")
@@ -150,7 +150,7 @@ def token_remove(state, *, stdin, ask, out, err=None) -> int:
     try:
         removed = boardtoken.remove(state)
     except (boardtoken.TokenPathError, OSError) as e:
-        print(f"rifiuto: token non cancellato: {e}", file=out)
+        print(f"rifiuto: token non cancellato: {e}", file=err)
         return 1
     print("token delle bacheche cancellato" if removed
           else "token delle bacheche: assente, niente da cancellare", file=out)

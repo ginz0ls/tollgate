@@ -8,7 +8,8 @@ Le letture di `gh api` ritentano sugli errori transitori del server (`RETRY_DELA
 prova P4 `commits/<sha>/pulls` ha risposto a volte 500 a corpo vuoto. Le scritture no.
 
 Per le bacheche (C4a, decisioni 7-9): un token dato come `Secret` va solo nell'ambiente del figlio
-(`GH_TOKEN`, tolto ciò che `TOKEN_ENV_DROP` elenca) e `call` fissa `--hostname github.com`; ogni
+(`GH_TOKEN`, tolto ciò che `TOKEN_ENV_DROP` elenca) e `call` fissa `--hostname github.com` (anche senza
+token con `pin_host`, per le chiamate dell'agente fatte dalle bacheche); ogni
 messaggio d'errore passa da `redact`. `call` fa una sola prova e dà una `Reply` con la classe
 dell'errore (`classify`); `graphql` e `rest` passano il corpo solo in un file `--input`."""
 from __future__ import annotations
@@ -369,17 +370,20 @@ def _retry_after(headers: dict) -> int:
     return max(wait if wait is not None else RATE_LIMIT_MIN_S, RATE_LIMIT_MIN_S)
 
 
-def call(state, args, *, token: Secret | None = None, timeout: float = GH_TIMEOUT_S) -> Reply:
+def call(state, args, *, token: Secret | None = None, pin_host: bool = False,
+         timeout: float = GH_TIMEOUT_S) -> Reply:
     """Una sola prova di `gh api` (gli argomenti cominciano con `api`), sempre con `--include`,
     con la cartella di stato come `cwd`. Non solleva per un errore HTTP né per un `gh` assente o
-    lento: la risposta ha la classe dell'errore. Con `token`, `--hostname github.com` subito dopo
-    `api`, così il token non va a un altro host."""
+    lento: la risposta ha la classe dell'errore. Con `token`, o senza e con `pin_host`,
+    `--hostname github.com` subito dopo `api`, così la chiamata non va a un altro host (`GH_HOST`);
+    senza token l'ambiente ereditato resta com'è."""
     args = list(args)
     if args[:1] != ["api"]:
         raise ValueError("call vuole gli argomenti di gh api, con api in testa")
-    argv = ["api", *(["--hostname", TOKEN_HOST] if token is not None else []), *args[1:]]
+    pinned = token is not None or pin_host
+    argv = ["api", *(["--hostname", TOKEN_HOST] if pinned else []), *args[1:]]
     if "--include" not in argv:
-        argv.insert(3 if token is not None else 1, "--include")
+        argv.insert(3 if pinned else 1, "--include")
     try:
         r = run(state, state.root, argv, token=token, timeout=timeout)
     except (GhError, OSError):          # gh assente, non eseguibile o oltre il timeout
@@ -401,7 +405,7 @@ def call(state, args, *, token: Secret | None = None, timeout: float = GH_TIMEOU
 
 
 def _call_with_input(state, args: list[str], body: object, *, token: Secret | None,
-                     tmpdir: Path, timeout: float) -> Reply:
+                     pin_host: bool, tmpdir: Path, timeout: float) -> Reply:
     """`call` con `body` in un file `--input` (0600, in `tmpdir` 0700), messo prima dell'ultimo
     argomento e cancellato dopo la chiamata, comunque vada."""
     tmpdir = Path(tmpdir)
@@ -412,26 +416,28 @@ def _call_with_input(state, args: list[str], body: object, *, token: Secret | No
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(body, f)
         return call(state, [*args[:-1], "--input", name, args[-1]], token=token,
-                    timeout=timeout)
+                    pin_host=pin_host, timeout=timeout)
     finally:
         Path(name).unlink(missing_ok=True)
 
 
-def graphql(state, query: str, variables: dict, *, token: Secret | None = None, tmpdir: Path,
-            timeout: float) -> Reply:
+def graphql(state, query: str, variables: dict, *, token: Secret | None = None,
+            pin_host: bool = False, tmpdir: Path, timeout: float) -> Reply:
     """Una chiamata GraphQL: documento e variabili solo nel file `--input` (decisione 9)."""
     return _call_with_input(state, ["api", "--method", "POST", "--include", "graphql"],
                             {"query": query, "variables": variables}, token=token,
-                            tmpdir=tmpdir, timeout=timeout)
+                            pin_host=pin_host, tmpdir=tmpdir, timeout=timeout)
 
 
 def rest(state, method: str, path: str, *, body: dict | None = None,
-         token: Secret | None = None, tmpdir: Path, timeout: float) -> Reply:
+         token: Secret | None = None, pin_host: bool = False, tmpdir: Path,
+         timeout: float) -> Reply:
     """Una chiamata REST: il corpo, se c'è, solo nel file `--input`; con `GET` niente
     `--method` e niente corpo (con `--input` gh passerebbe a POST)."""
     if method == "GET" and body is not None:
         raise ValueError("rest GET non ha corpo")
     args = ["api", *(["--method", method] if method != "GET" else []), "--include", path]
     if body is None:
-        return call(state, args, token=token, timeout=timeout)
-    return _call_with_input(state, args, body, token=token, tmpdir=tmpdir, timeout=timeout)
+        return call(state, args, token=token, pin_host=pin_host, timeout=timeout)
+    return _call_with_input(state, args, body, token=token, pin_host=pin_host, tmpdir=tmpdir,
+                            timeout=timeout)

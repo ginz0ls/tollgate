@@ -209,14 +209,18 @@ class CheckTest(BoardCase):
 class RemoveTest(BoardCase):
     def remove(self, *answers, tty=True):
         return board_cli.token_remove(self.state, stdin=Tty(tty), ask=asker(*answers),
-                                      out=self.out)
+                                      out=self.out, err=self.err)
 
     def test_remove_needs_tty_and_confirm(self):
         self.set_token()
+        self.reset()
         self.assertEqual(self.remove(AssertionError("ask chiamato"), tty=False), 1)
-        self.assertIn("serve un terminale", self.out.getvalue())
+        # Il rifiuto va sullo stderr, come quelli di `set`.
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertEqual(self.out.getvalue(), "")
         self.assertTrue(self.path.exists())
-        for answer in ("no", "", EOFError()):
+        # Decisione 4: la conferma è solo `sì`.
+        for answer in ("no", "", EOFError(), "si", "SI"):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -263,9 +267,10 @@ class CliWiringTest(BoardCase):
         code, _, err = self.run_main("board", "token", "set")
         self.assertEqual(code, 1)
         self.assertIn("serve un terminale", err)
-        code, out, _ = self.run_main("board", "token", "remove")
+        code, out, err = self.run_main("board", "token", "remove")
         self.assertEqual(code, 1)
-        self.assertIn("serve un terminale", out)
+        self.assertIn("serve un terminale", err)
+        self.assertEqual(out, "")
         self.assertEqual(self.run_main("board", "token", "check")[0], 1)
         self.assertFalse(self.state.db_path.exists())
 

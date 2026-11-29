@@ -4,7 +4,8 @@ Ogni chiamata fa una sola prova (`ghcli.graphql` o `ghcli.rest`), con un documen
 `ghqueries` e il client di `ghqueries.CLIENT`: `board` (il token delle bacheche, `Clients.board`) o `agent` (il `gh`
 già autenticato dell'agente). Un errore diventa `CallFailed`, con la classe di `ghcli.classify`, lo stato HTTP (nullo
 senza) e il client della chiamata fallita, da cui `ghdrain` decide il blocco (decisione 14). Titoli e corpi stanno solo
-nel file `--input`.
+nel file `--input`. Ogni chiamata, di tutti e due i client, fissa `--hostname github.com` (`pin_host`): con
+`GH_HOST` nell'ambiente quella dell'agente andrebbe a un altro host.
 
 Si ripetono senza controllo solo le scritture che GitHub rende idempotenti o che impostano uno stato (`safe`); le
 creazioni si ricontrollano prima (`check_first`), cercando il marcatore della voce (`marker`) e adottando ciò che lo
@@ -168,8 +169,8 @@ def _gql_reply(cl: Clients, name: str, variables: dict, client: str | None = Non
     query = ghqueries.GRAPHQL[name]
     token = _token(cl, who, name)
     reply = _send(cl, query.lstrip().startswith("mutation"),
-                  lambda: ghcli.graphql(cl.state, query, variables, token=token, tmpdir=cl.tmpdir,
-                                        timeout=cl.timeout))
+                  lambda: ghcli.graphql(cl.state, query, variables, token=token, pin_host=True,
+                                        tmpdir=cl.tmpdir, timeout=cl.timeout))
     return reply, who
 
 
@@ -186,8 +187,8 @@ def _rest(cl: Clients, op: str, *, body: dict | None = None, **values) -> _Answe
     path = template.format(**values)
     token = _token(cl, who, op)
     reply = _send(cl, method != "GET",
-                  lambda: ghcli.rest(cl.state, method, path, body=body, token=token, tmpdir=cl.tmpdir,
-                                     timeout=cl.timeout))
+                  lambda: ghcli.rest(cl.state, method, path, body=body, token=token, pin_host=True,
+                                     tmpdir=cl.tmpdir, timeout=cl.timeout))
     if reply.error_class is not None:
         raise _failed(reply, op, who)
     return _Answer(reply.data, op, who, reply.status)

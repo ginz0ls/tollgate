@@ -453,6 +453,21 @@ class ChildEnvTest(EnvGhCase):
         with self.assertRaises(ValueError):
             ghcli.call(self.state, ["pr", "list"])
 
+    def test_pin_host_without_token(self):
+        # F2: le chiamate del client `agent` fatte da `ghops` fissano github.com anche senza token; l'ambiente
+        # ereditato resta com'è (niente `GH_TOKEN` messo da `ghcli`).
+        ghcli.graphql(self.state, "query { viewer { login } }", {}, pin_host=True, tmpdir=self.tmpdir, timeout=5)
+        ghcli.rest(self.state, "GET", "repos/o/r", pin_host=True, tmpdir=self.tmpdir, timeout=5)
+        ghcli.rest(self.state, "POST", "repos/o/r/issues", body={"title": "T"}, pin_host=True,
+                   tmpdir=self.tmpdir, timeout=5)
+        calls = self.calls()
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertEqual(call["argv"][:3], ["api", "--hostname", "github.com"])
+            self.assertIn("--include", call["argv"])
+            self.assertNotEqual(call["gh_token"], "match")
+        self.assertEqual(calls[1]["argv"], ["api", "--hostname", "github.com", "--include", "repos/o/r"])
+
     def test_call_cwd_is_state_root_and_headers_lowercase(self):
         self.answer(stdout=_http(200, {"X-OAuth-Scopes": "repo, project",
                                        "X-Ratelimit-Remaining": "4999"}, {"login": "u"}))
