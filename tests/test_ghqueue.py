@@ -392,6 +392,20 @@ class DueTest(QueueCase):
         s = ghqueue.summary(self.conn, now=T0, token="present")
         self.assertEqual((s["pending"], s["due"]), (3, 1))
 
+    def test_broken_lists_unreadable_pending(self):
+        keys = [self.put("comment", {"issue": 12, "body": "x", "slot": f"c{n}"}, issue=n)[1] for n in range(7)]
+        for key, raw in zip(keys, ("{guasto", "[]", "5", "", '"testo"', "null")):
+            self.conn.execute("UPDATE gh_queue SET payload = ? WHERE key = ?", (raw, key))
+        self.conn.execute("UPDATE gh_queue SET payload = '{guasto', state = 'abandoned' WHERE key = ?", (keys[6],))
+        _, ok = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=20)
+        _, empty = self.put("issue", {"title": "T", "body": "B", "slot": "s2"}, issue=21)
+        self.conn.execute("UPDATE gh_queue SET payload = '{}', rev = 4 WHERE key = ?", (empty,))
+        expected = [(self.ident(k), self.row(k)["rev"]) for k in keys[:6]]
+        self.assertEqual(ghqueue.broken(self.conn), expected)
+        self.assertEqual(ghqueue.broken(ReadDb(self.conn)), expected)
+        self.assertNotIn(self.ident(ok), [i for i, _ in ghqueue.broken(self.conn)])
+        self.assertNotIn(self.ident(empty), [i for i, _ in ghqueue.broken(self.conn)])
+
     def test_force_ignores_next_at(self):
         _, a1 = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=12)
         _, a2 = self.put("comment", {"issue": 12, "body": "x", "slot": "c"}, issue=12)

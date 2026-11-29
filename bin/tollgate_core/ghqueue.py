@@ -12,17 +12,24 @@ sostituzione con un payload diverso o `retry`. La chiave si calcola solo con `it
 
 Il blocco (`rate_limit`, `auth`, `auth_agent`) sta in `meta` sotto `BLOCK_KEY`: lo leggono e lo scrivono solo
 `block`, `set_block` e `clear_block`. `summary` e `result` fanno solo `SELECT` (le chiamano anche i controlli, con il
-DB in sola lettura). L'unico ingresso della coda è `submit` (Task 8): `_enqueue` non filtra niente."""
+DB in sola lettura). L'unico ingresso della coda è `submit`: spento (`off`, niente evento), remoto che non è di
+github.com (`skipped`, niente evento), poi il filtro (`outbound.normalize` una volta, `outbound.check`, e un payload
+rifiutato registra un `sync` `skipped`/`forbidden` con i soli campi e codici), poi `_enqueue`, che non filtra niente."""
 from __future__ import annotations
 
+import getpass
 import json
+import socket
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
+from tollgate_analysis import outbound
 from tollgate_analysis.outbound import KINDS
 
-from . import clock
+from . import boardtoken, clock
 from .db import DbError, load_json, tx
+from .events import record_event
 
 RETRY_DELAYS_S = (60, 300, 1800, 7200, 21600, 86400)
 MAX_ATTEMPTS = 8
@@ -48,6 +55,15 @@ class QueueItem:
     attempts: int
     next_at: str
     error_class: str | None
+
+
+@dataclass(frozen=True)
+class SubmitResult:
+    """`queued`, `kept`, `replaced` (con la chiave), `off` o `skipped` (senza); `problems` (di `outbound.check`) solo
+    per un `skipped` del filtro."""
+    outcome: str
+    key: str | None
+    problems: tuple = ()
 
 
 def _key_part(value) -> str:
@@ -93,6 +109,60 @@ def _enqueue(conn, kind: str, repo_key: str, issue: int | None, payload: dict, *
             "UPDATE gh_queue SET payload = ?, rev = rev + 1, work = ?, state = 'pending', attempts = 0, "
             "error_class = NULL, next_at = ?, updated_at = ? WHERE id = ?", (data, work, at, at, row["id"]))
         return "replaced"
+
+
+def forbidden_now() -> outbound.Forbidden:
+    """Ciò che il filtro non lascia uscire, dalla macchina. Un valore che non si ricava (nome utente in un ambiente
+    senza utente, D17; home senza `HOME` né utente) è vuoto, e la sua regola non scatta."""
+    try:
+        home = str(Path.home())
+    except (RuntimeError, KeyError, OSError):
+        home = ""
+    try:
+        user = getpass.getuser()
+    except (KeyError, OSError):
+        user = ""
+    return outbound.Forbidden(home=home, host=socket.gethostname(), user=user)
+
+
+def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payload: dict, *, work: int | None,
+           now, session: str | None = None) -> SubmitResult:
+    """L'unico ingresso della coda. `issue` è il lavoro (gruppo, ordine, chiave), i numeri del payload sono i
+    bersagli su GitHub. Senza token presente o con `[board] enabled = false` dà `off`; un `repo_key` che non è di
+    github.com dà `skipped`; nei due casi niente riga e niente evento (D23). Un payload che il filtro rifiuta dà
+    `skipped` con i problemi e un evento `sync` `skipped`/`forbidden` a ogni chiamata, mai il valore."""
+    spec = KINDS.get(kind)
+    if spec is None:
+        raise ValueError(f"tipo di voce sconosciuto: {kind}")
+    if boardtoken.status(state)[0] != "present" or not cfg.get("board.enabled"):
+        return SubmitResult("off", None)
+    if outbound.repo_slug(repo_key) is None:
+        return SubmitResult("skipped", None)
+    clean = outbound.normalize(kind, payload)
+    problems = tuple(outbound.check(kind, clean, forbidden_now()))
+    if problems:
+        record_event(conn, "sync", {
+            "item": None, "kind": kind, "outcome": "skipped", "attempts": 0, "error_class": None,
+            "reason": "forbidden", "problems": [{"field": p.field, "code": p.code} for p in problems]},
+            now=now, session=session, work=work)
+        return SubmitResult("skipped", None, problems)
+    key = item_key(kind, repo_key, issue, clean)
+    outcome = _enqueue(conn, kind, repo_key, issue, clean, work=work, upsert=spec.upsert, key=key, now=now)
+    return SubmitResult(outcome, key)
+
+
+def broken(conn) -> list[tuple[int, int]]:
+    """`(id, rev)` delle voci `pending` il cui payload non si legge come oggetto JSON (anche vuoto): `due` non le dà
+    mai e fermano il loro gruppo, lo svuotatore le abbandona. Solo `SELECT`."""
+    out = []
+    for row in conn.execute("SELECT id, rev, payload FROM gh_queue WHERE state = 'pending' ORDER BY id").fetchall():
+        try:
+            if not row["payload"]:
+                raise DbError("payload vuoto")
+            load_json(row["payload"], "gh_queue.payload", dict)
+        except DbError:
+            out.append((row["id"], row["rev"]))
+    return out
 
 
 def _due_rows(conn, now, force: bool) -> list[tuple]:
