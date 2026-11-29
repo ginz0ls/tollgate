@@ -187,10 +187,17 @@ class TableTest(GhOpsCase):
     def test_titles_only_in_input_file(self):
         texts = {"title": "TITOLO-UNICO-1", "body": "CORPO-UNICO-2", "board": "BACHECA-UNICA-3",
                  "draft": "BOZZA-UNICA-4", "dbody": "CORPO-BOZZA-5", "comment": "COMMENTO-UNICO-6",
-                 "field": "CAMPO-UNICO-7"}
+                 "field": "CAMPO-UNICO-7", "option": "OPZIONE-UNICA-8", "value": "VALORE-UNICO-9",
+                 "select": "SCELTA-UNICA-10"}
         cl = self.clients()
         self.run_op("project", {"title": texts["board"]}, cl)
         self.run_op("field", {"project": texts["board"], "name": texts["field"], "data_type": "TEXT"}, cl)
+        self.run_op("field", {"project": texts["board"], "name": texts["select"], "data_type": "SINGLE_SELECT",
+                              "options": [texts["option"]]}, cl)
+        self.run_op("field_value", {"project": texts["board"], "target": "issue", "issue": 7,
+                                    "field": texts["field"], "value": {"text": texts["value"]}}, cl)
+        self.run_op("field_value", {"project": texts["board"], "target": "issue", "issue": 7,
+                                    "field": texts["select"], "value": {"option": texts["option"]}}, cl)
         self.run_op("draft", {"project": texts["board"], "title": texts["draft"], "body": texts["dbody"]}, cl)
         self.run_op("issue", {"title": texts["title"], "body": texts["body"], "slot": "s"}, cl)
         self.run_op("comment", {"issue": 7, "body": texts["comment"], "slot": "c"}, cl)
@@ -600,6 +607,207 @@ class FieldAbsentTest(GhOpsCase):
         failed = self.failed("field", {"project": BOARD, "name": "Fetta", "data_type": "TEXT"}, cl)
         self.assertEqual((failed.error_class, failed.client), ("rejected", "board"))
         self.assertNotIn("CreateField", self.names())
+
+
+class FixRound1Test(GhOpsCase):
+    """Giro di correzione 1 della revisione del Task 6: lo stato HTTP nei fallimenti decisi dopo una risposta di
+    GitHub (I-1) e i minori M-1..M-7."""
+
+    def text_field(self, name="Nota", data_type="TEXT", options=None):
+        payload = {"project": BOARD, "name": name, "data_type": data_type}
+        if options is not None:
+            payload["options"] = options
+        return self.run_op("field", payload)
+
+    # I-1
+    def test_missing_dependencies_carry_the_read_status(self):
+        self.run_op("project", {"title": BOARD})
+        failed = self.failed("field_value", {"project": BOARD, "target": "issue", "issue": 7, "field": "Fetta",
+                                             "value": {"text": "x"}})
+        self.assertEqual((failed.error_class, failed.status), ("transient", 200))          # campo assente
+        self.text_field("Fetta", "SINGLE_SELECT", ["uno"])
+        failed = self.failed("field_value", {"project": BOARD, "target": "issue", "issue": 7, "field": "Fetta",
+                                             "value": {"option": "tre"}})
+        self.assertEqual((failed.error_class, failed.status), ("transient", 200))          # opzione assente
+        failed = self.failed("field_value", {"project": BOARD, "target": "draft", "field": "Fetta",
+                                             "value": {"option": "uno"}}, ref_key=f"draft|{REPO_KEY}|7|altra")
+        self.assertEqual((failed.error_class, failed.status), ("transient", 200))          # bozza assente
+
+    def test_refusals_without_a_call_have_no_status(self):
+        self.text_field()
+        self.clear_log()
+        for payload, target in (
+                ({"project": BOARD, "target": "issue", "issue": 7, "field": "Nota", "value": {"a": 1, "b": 2}}, {}),
+                ({"project": BOARD, "target": "issue", "issue": 7, "field": "Nota", "value": "x"}, {}),
+                ({"project": BOARD, "target": "draft", "field": "Nota", "value": {"text": "x"}}, {})):
+            with self.subTest(payload=payload):
+                failed = self.failed("field_value", payload, **target)
+                self.assertEqual((failed.error_class, failed.status, failed.client), ("rejected", None, "board"))
+        self.assertEqual(self.calls(), [])
+
+    # M-1
+    def test_field_value_checks_before_add_item(self):
+        self.run_op("project", {"title": BOARD})
+        self.clear_log()
+        self.failed("field_value", {"project": BOARD, "target": "issue", "issue": 7, "field": "Fetta",
+                                    "value": {"text": "x"}})
+        self.assertNotIn("AddItem", self.names())
+        self.assertEqual(self.project()["items"], [])                  # l'issue non entra nella bacheca
+        self.text_field("Fetta", "SINGLE_SELECT", ["uno"])
+        self.clear_log()
+        self.failed("field_value", {"project": BOARD, "target": "issue", "issue": 7, "field": "Fetta",
+                                    "value": {"option": "tre"}})
+        self.assertNotIn("AddItem", self.names())
+        self.assertEqual(self.project()["items"], [])
+
+    def test_field_value_adds_item_once_per_drain(self):
+        self.text_field()
+        self.clear_log()
+        cl = self.clients()
+        for text in ("a", "b"):
+            self.run_op("field_value", {"project": BOARD, "target": "issue", "issue": 7, "field": "Nota",
+                                        "value": {"text": text}}, cl)
+        self.assertEqual(self.names().count("AddItem"), 1)
+        self.assertEqual(self.names().count("SetField"), 2)
+
+    # M-2
+    def test_next_page_without_cursor_is_unexpected_shape(self):
+        page = {"data": {"viewer": {"projectsV2": {"nodes": [], "pageInfo": {"hasNextPage": True,
+                                                                             "endCursor": None}}}}}
+        replies = []
+
+        def fake(state, query, variables, **kw):
+            replies.append(variables)
+            return ghcli.Reply(200, {}, page, [], None, None)
+        with mock.patch.object(ghcli, "graphql", fake):
+            failed = self.failed("project", {"title": BOARD})
+        self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "board"))
+        self.assertEqual(len(replies), 1)
+
+    def test_too_many_pages_carries_status(self):
+        data = self.read()
+        data["open_issues"][0]["comments"] = [{"id": 100 + n, "node_id": f"IC_{100 + n}",
+                                               "author": {"login": "prova"}, "body": "c"} for n in range(250)]
+        self.data.write_text(json.dumps(data))
+        with mock.patch.object(ghops, "MAX_PAGES", 2):
+            failed = self.failed("comment", {"issue": 7, "body": "c", "slot": "x"})
+            self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "agent"))
+            self.run_op("project", {"title": BOARD})
+            for n in range(250):
+                self.add_draft_item(f"b{n}", "prova", n=n)
+            failed = self.failed("draft", {"project": BOARD, "title": "Bozza", "body": "corpo"})
+            self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "board"))
+        self.assertNotIn("comment_create", self.names())
+        self.assertNotIn("AddDraft", self.names())
+
+    # M-3
+    def test_field_name_ending_with_dot(self):
+        typed = [{"type": "NOT_FOUND", "message": S1_MESSAGE + "."}]
+        reply = ghcli.Reply(200, {}, {"data": {"node": {"field": None}}, "errors": typed}, typed, "rejected", None)
+        self.assertTrue(ghops._field_absent(reply, "Fetta."))
+        self.assertTrue(ghops._field_absent(reply, "Fetta"))
+        made = self.text_field("Fetta.")
+        self.assertEqual([f["id"] for f in self.project()["fields"] if f["name"] == "Fetta."], [made["id"]])
+
+    # M-4
+    def test_existing_field_of_another_type_is_rejected(self):
+        self.text_field("Fetta", "TEXT")
+        failed = self.failed("field", {"project": BOARD, "name": "Fetta", "data_type": "SINGLE_SELECT",
+                                       "options": ["uno"]})
+        self.assertEqual((failed.error_class, failed.status, failed.client), ("rejected", 200, "board"))
+        self.text_field("Scelta", "SINGLE_SELECT", ["uno"])
+        made = self.run_op("field", {"project": BOARD, "name": "Scelta", "data_type": "SINGLE_SELECT",
+                                     "options": ["uno", "due"]})            # le opzioni sono di C4b
+        self.assertEqual([f["id"] for f in self.project()["fields"] if f["name"] == "Scelta"], [made["id"]])
+
+    # M-5
+    def test_malformed_payloads_are_rejected(self):
+        for kind, payload in (("assignee", {"issue": 7, "on": True}), ("assignee", {"issue": 7, "on": "forse"}),
+                              ("field_value", {"project": BOARD, "target": "altro", "issue": 7, "field": "Nota",
+                                               "value": {"text": "x"}}),
+                              ("issue", {"title": "t", "slot": "s"}), ("project", {}),
+                              ("field", {"project": BOARD, "name": "x"}), ("item", {"project": BOARD}),
+                              ("draft", {"project": BOARD, "title": "t"}), ("sub_issue", {"parent": 7}),
+                              ("blocked_by", {"blocking": 8}), ("comment", {"issue": 7, "slot": "c"}),
+                              ("field_value", {"project": BOARD, "target": "issue", "field": "Nota",
+                                               "value": {"text": "x"}})):
+            with self.subTest(kind=kind, payload=payload):
+                failed = self.failed(kind, payload)
+                self.assertEqual((failed.error_class, failed.status, failed.client),
+                                 ("rejected", None, ghops.OPS[kind].client))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.read()["open_issues"][0]["assignees"], [])
+
+    # M-6
+    def test_unexpected_ids_are_transient(self):
+        options = {"options": ["uno", None, {"id": "O1", "name": "uno"}]}       # un'opzione che non è un dizionario
+        self.assertEqual(ghops._field_value(options, "option", "uno", 200), {"singleSelectOptionId": "O1"})
+        with self.assertRaises(ghops.CallFailed) as caught:
+            ghops._field_value({"options": ["uno"]}, "option", "uno", 200)
+        self.assertEqual((caught.exception.error_class, caught.exception.status), ("transient", 200))
+        mark = ghops.marker("comment", self.target("comment").key)
+        data = self.read()
+        data["open_issues"][0]["comments"] = [{"id": "abc", "author": {"login": "prova"}, "body": "c\n\n" + mark}]
+        self.data.write_text(json.dumps(data))
+        failed = self.failed("comment", {"issue": 7, "body": "c", "slot": "x"})
+        self.assertEqual((failed.error_class, failed.status), ("transient", 200))
+        mark = ghops.marker("issue", self.target("issue").key)
+        self.update(open_issues=[_row(7), _row(60, id="abc", body="x\n\n" + mark)])
+        failed = self.failed("issue", {"title": "t", "body": "b", "slot": "x"})
+        self.assertEqual((failed.error_class, failed.status), ("transient", 200))
+
+    # M-7
+    def test_write_gap_between_ops_and_after_failed_write(self):
+        clock = [100.0]
+
+        def sleep(seconds):
+            self.sleeps.append(seconds)
+            clock[0] += seconds
+        cl = self.clients()
+        with mock.patch.object(ghops, "_clock", lambda: clock[0]), mock.patch.object(ghops, "_sleep", sleep):
+            self.run_op("project", {"title": BOARD}, cl)               # letture e una scrittura: nessuna attesa
+            self.assertEqual(self.sleeps, [])
+            self.run_op("comment", {"issue": 7, "body": "c", "slot": "x"}, cl)    # altra operazione, altro client
+            self.assertEqual(self.sleeps, [ghops.WRITE_GAP_S])
+            clock[0] += 0.4
+            self.update(api_500_after={f"POST {REPO}/issues": 1})
+            self.failed("issue", {"title": "t", "body": "b", "slot": "x"}, cl)
+            self.assertEqual(len(self.sleeps), 2)
+            self.assertAlmostEqual(self.sleeps[1], 0.6)
+            self.run_op("assignee", {"issue": 7, "on": "yes"}, cl)       # dopo una scrittura fallita
+            self.assertEqual(self.sleeps[2], ghops.WRITE_GAP_S)
+            ghops.repo_counts(cl, OWNER, NAME)
+            self.assertEqual(len(self.sleeps), 3)                        # nessuna attesa sulle letture
+
+    def test_exactly_100_reads_second_page(self):
+        data = self.read()
+        data["open_issues"][0]["comments"] = [{"id": 100 + n, "node_id": f"IC_{100 + n}",
+                                               "author": {"login": "prova"}, "body": "c"} for n in range(100)]
+        self.data.write_text(json.dumps(data))
+        self.run_op("comment", {"issue": 7, "body": "c", "slot": "x"})
+        self.assertEqual(self.names(), ["Viewer", "comments_list", "comments_list", "comment_create"])
+        self.run_op("project", {"title": BOARD})
+        for n in range(100):
+            self.add_draft_item(f"b{n}", "prova", n=n)
+        self.clear_log()
+        self.run_op("draft", {"project": BOARD, "title": "Bozza", "body": "corpo"})
+        self.assertEqual(self.names(), ["FindProject", "Viewer", "ProjectItems", "AddDraft"])
+
+    def test_graphql_error_branch_with_board(self):
+        self.update(graphql_errors={"FindProject": [{"type": "NOT_FOUND", "message": "m"}]})
+        failed = self.failed("project", {"title": BOARD})
+        self.assertEqual((failed.error_class, failed.status, failed.client), ("rejected", 200, "board"))
+        self.update(graphql_errors={"FindProject": [{"message": "m"}]})
+        failed = self.failed("project", {"title": BOARD})
+        self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "board"))
+
+    def test_agent_failing_inside_field_value(self):
+        self.set(api_status={f"{REPO}/issues/7": {"status": 401, "message": "Bad credentials",
+                                                  "body": {"message": "Bad credentials"}}})
+        failed = self.failed("field_value", {"project": BOARD, "target": "issue", "issue": 7, "field": "Nota",
+                                             "value": {"text": "x"}})
+        self.assertEqual((failed.error_class, failed.client, failed.status), ("auth", "agent", 401))
+        self.assertEqual(self.read()["projects"], [])
 
 if __name__ == "__main__":
     unittest.main()

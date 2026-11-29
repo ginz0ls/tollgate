@@ -34,7 +34,7 @@ REST_PAGE = 100
 # Pagine al più per una lista: oltre, la risposta è una forma che non si conosce (`transient`).
 MAX_PAGES = 100
 # S1: un campo che non c'è, chiesto con `field(name:)`, dà a HTTP 200 un errore con questo messaggio.
-_FIELD_ABSENT = re.compile(r"Could not resolve to an? \S+ with the name (?P<name>.+?)\.?")
+_FIELD_ABSENT = re.compile(r"Could not resolve to an? \S+ with the name (?P<name>.+)")
 # Il valore di un campo (`outbound`, tipo `value`) e la sua chiave in `ProjectV2FieldValue`.
 _VALUE_KEYS = {"text": "text", "number": "number", "date": "date"}
 
@@ -193,31 +193,41 @@ def _rest(cl: Clients, op: str, *, body: dict | None = None, **values) -> _Answe
     return _Answer(reply.data, op, who, reply.status)
 
 
-def _gql_nodes(cl: Clients, name: str, variables: dict, *path):
-    """Tutti i nodi di una lista GraphQL (`first: 100`, `$after` fino a `hasNextPage` falso)."""
+def _gql_pages(cl: Clients, name: str, variables: dict, *path):
+    """Le pagine di una lista GraphQL (`first: 100`, `$after` fino a `hasNextPage` falso), come `(nodi, risposta)`.
+    `hasNextPage` vero senza cursore, o più di `MAX_PAGES` pagine: forma inattesa, con lo stato dell'ultima
+    risposta."""
     after = None
     for _ in range(MAX_PAGES):
         answer = _gql(cl, name, {**variables, "after": after})
         nodes, info = answer.get(*path, "nodes"), answer.get(*path, "pageInfo")
         if not isinstance(nodes, list) or not isinstance(info, dict):
             raise answer.shape()
-        yield from (n for n in nodes if isinstance(n, dict))
+        yield [n for n in nodes if isinstance(n, dict)], answer
         if not info.get("hasNextPage"):
             return
         after = info.get("endCursor")
-    raise CallFailed("transient", _who(name, None), what=f"{name}: troppe pagine")
+        if not isinstance(after, str) or not after:
+            raise answer.shape()
+    raise CallFailed("transient", answer.client, status=answer.status, what=f"{name}: troppe pagine")
 
 
-def _rest_rows(cl: Clients, op: str, **values):
-    """Tutte le righe di una lista REST (`page` da 1 fino a una pagina con meno di `REST_PAGE` elementi)."""
+def _rest_pages(cl: Clients, op: str, **values):
+    """Le pagine di una lista REST (`page` da 1 fino a una pagina con meno di `REST_PAGE` elementi), come
+    `(righe, risposta)`; oltre `MAX_PAGES` forma inattesa con lo stato dell'ultima risposta."""
     for page in range(1, MAX_PAGES + 1):
         answer = _rest(cl, op, page=page, **values)
         if not isinstance(answer.data, list):
             raise answer.shape()
-        yield from (r for r in answer.data if isinstance(r, dict))
+        yield [r for r in answer.data if isinstance(r, dict)], answer
         if len(answer.data) < REST_PAGE:
             return
-    raise CallFailed("transient", _who(op, None), what=f"{op}: troppe pagine")
+    raise CallFailed("transient", answer.client, status=answer.status, what=f"{op}: troppe pagine")
+
+
+def _rest_has(cl: Clients, op: str, wanted, **values) -> bool:
+    """Vero se una riga della lista (tutte le pagine) ha `id` uguale a `wanted`."""
+    return any(r.get("id") == wanted for rows, _ in _rest_pages(cl, op, **values) for r in rows)
 
 
 def _login(row: dict, key: str) -> str | None:
@@ -273,22 +283,24 @@ def find_or_create_project(cl: Clients, title: str) -> dict:
     key = ("project", title)
     if key in cl.cache:
         return cl.cache[key]
-    found = next((n for n in _gql_nodes(cl, "FindProject", {"query": title}, "viewer", "projectsV2")
-                  if n.get("title") == title), None)
+    found = answer = None
+    for nodes, answer in _gql_pages(cl, "FindProject", {"query": title}, "viewer", "projectsV2"):
+        found = next((n for n in nodes if n.get("title") == title), None)
+        if found is not None:
+            break
     if found is None:
         answer = _gql(cl, "CreateProject", {"ownerId": viewer(cl, "board").id, "title": title})
         found = answer.get("createProjectV2", "projectV2")
-        if not isinstance(found, dict):
-            raise answer.shape()
-    if not isinstance(found.get("id"), str):
-        raise CallFailed("transient", "board", what="FindProject: forma inattesa")
+    if not isinstance(found, dict) or not isinstance(found.get("id"), str):
+        raise answer.shape()
     cl.cache[key] = {"id": found["id"], "number": found.get("number")}
     return cl.cache[key]
 
 
 def _field_absent(reply: ghcli.Reply, name: str) -> bool:
     """Vero se `FieldByName` dice che il campo `name` non c'è: a HTTP 200, ogni errore col messaggio visto in S1 per
-    quel nome (con o senza `type`, qualunque sia la classe), oppure nessun errore e il campo nullo. Un `node` nullo è
+    quel nome (con o senza `type`, qualunque sia la classe; il punto finale del messaggio è facoltativo, anche
+    dopo un nome che finisce con un punto), oppure nessun errore e il campo nullo. Un `node` nullo è
     un Project che non c'è: errore. Falso se il campo c'è; ogni altro errore è `CallFailed`."""
     data = reply.data.get("data") if isinstance(reply.data, dict) else None
     node = data.get("node") if isinstance(data, dict) else None
@@ -297,7 +309,7 @@ def _field_absent(reply: ghcli.Reply, name: str) -> bool:
     messages = [e.get("message") if isinstance(e, dict) else None for e in reply.errors]
     seen = (reply.status == 200 and bool(messages) and not node_missing and found is None
             and all(isinstance(m, str) and (hit := _FIELD_ABSENT.fullmatch(m)) is not None
-                    and hit.group("name") == name for m in messages))
+                    and hit.group("name") in (name, name + ".") for m in messages))
     if seen:
         return True
     if reply.error_class is not None:
@@ -308,25 +320,29 @@ def _field_absent(reply: ghcli.Reply, name: str) -> bool:
     return found is None
 
 
-def _field(cl: Clients, project: dict, name: str) -> dict | None:
-    """Il campo `name` del Project (con le opzioni), `None` se non c'è; per svuotamento solo quando c'è."""
+def _field(cl: Clients, project: dict, name: str) -> tuple[dict | None, int | None]:
+    """Il campo `name` del Project (con le opzioni), `None` se non c'è, con lo stato della risposta che lo ha
+    stabilito; per svuotamento solo quando c'è."""
     key = ("field", project["id"], name)
     if key in cl.cache:
         return cl.cache[key]
     reply, _ = _gql_reply(cl, "FieldByName", {"projectId": project["id"], "name": name})
     if _field_absent(reply, name):
-        return None
+        return None, reply.status
     found = _Answer(reply.data, "FieldByName", "board", reply.status).get("data", "node", "field")
     if not isinstance(found, dict) or not isinstance(found.get("id"), str):
         raise CallFailed("transient", "board", status=reply.status, what="FieldByName: forma inattesa")
-    cl.cache[key] = found
-    return found
+    cl.cache[key] = (found, reply.status)
+    return cl.cache[key]
 
 
 def find_or_create_field(cl: Clients, project: dict, name: str, data_type: str, options) -> dict:
-    """Il campo `name`, o uno nuovo; le opzioni con `color: GRAY` e `description: ""` (obbligatori)."""
-    found = _field(cl, project, name)
+    """Il campo `name`, o uno nuovo; le opzioni con `color: GRAY` e `description: ""` (obbligatori). Un campo che
+    c'è già con un altro tipo è `rejected`; dello stesso tipo si adotta com'è (le sue opzioni sono di C4b)."""
+    found, status = _field(cl, project, name)
     if found is not None:
+        if found.get("dataType") != data_type:
+            raise CallFailed("rejected", "board", status=status, what="FieldByName: campo di un altro tipo")
         return found
     choices = None
     if data_type == "SINGLE_SELECT":
@@ -336,38 +352,46 @@ def find_or_create_field(cl: Clients, project: dict, name: str, data_type: str, 
     made = answer.get("createProjectV2Field", "projectV2Field")
     if not isinstance(made, dict) or not isinstance(made.get("id"), str):
         raise answer.shape()
-    cl.cache[("field", project["id"], name)] = made
+    cl.cache[("field", project["id"], name)] = (made, answer.status)
     return made
 
 
 def add_item(cl: Clients, project: dict, repo: tuple[str, str], issue: int) -> str:
     """L'elemento dell'issue nel Project: `node_id` dal `gh` dell'agente, poi `AddItem`, che ripetuto dà l'elemento
-    che c'è già (S6)."""
+    che c'è già (S6); l'id resta in `cache` per lo svuotamento."""
+    key = ("item", project["id"], *repo, issue)
+    if key in cl.cache:
+        return cl.cache[key]
     node_id = _issue(cl, repo, issue)["node_id"]
     answer = _gql(cl, "AddItem", {"projectId": project["id"], "contentId": node_id})
     item_id = answer.get("addProjectV2ItemById", "item", "id")
     if not isinstance(item_id, str):
         raise answer.shape()
+    cl.cache[key] = item_id
     return item_id
 
 
-def _own_draft(cl: Clients, project: dict, mark: str) -> dict | None:
-    """L'elemento bozza del Project col marcatore e creato dal login del token delle bacheche (tutte le pagine)."""
+def _own_draft(cl: Clients, project: dict, mark: str) -> tuple[dict | None, int | None]:
+    """L'elemento bozza del Project col marcatore e creato dal login del token delle bacheche (tutte le pagine), con
+    lo stato dell'ultima risposta letta."""
     login = viewer(cl, "board").login
-    for node in _gql_nodes(cl, "ProjectItems", {"projectId": project["id"]}, "node", "items"):
-        content = node.get("content")
-        if (node.get("type") == "DRAFT_ISSUE" and isinstance(content, dict)
-                and _has_marker(content.get("body"), mark) and _login(content, "creator") == login
-                and isinstance(node.get("id"), str) and isinstance(content.get("id"), str)):
-            return node
-    return None
+    status = None
+    for nodes, answer in _gql_pages(cl, "ProjectItems", {"projectId": project["id"]}, "node", "items"):
+        status = answer.status
+        for node in nodes:
+            content = node.get("content")
+            if (node.get("type") == "DRAFT_ISSUE" and isinstance(content, dict)
+                    and _has_marker(content.get("body"), mark) and _login(content, "creator") == login
+                    and isinstance(node.get("id"), str) and isinstance(content.get("id"), str)):
+                return node, status
+    return None, status
 
 
 def upsert_draft(cl: Clients, project: dict, key: str, title: str, body: str) -> dict:
     """La scheda bozza della voce: aggiornata (con l'id del `DraftIssue`, S9) se titolo o corpo sono cambiati, o
     nuova. `addProjectV2DraftIssue` ripetuto crea una seconda scheda (S9): prima si cerca."""
     full = _with_marker(body, marker("draft", key))
-    found = _own_draft(cl, project, marker("draft", key))
+    found, _ = _own_draft(cl, project, marker("draft", key))
     if found is not None:
         content = found["content"]
         if content.get("title") != title or content.get("body") != full:
@@ -381,40 +405,55 @@ def upsert_draft(cl: Clients, project: dict, key: str, title: str, body: str) ->
     return {"id": item_id, "draft_id": draft_id}
 
 
-def _field_value(field_info: dict, value) -> dict:
-    """`ProjectV2FieldValue` dal `value` del payload (una sola chiave tra `text`, `number`, `date`, `option`).
-    Un'opzione che il campo non ha ancora è una dipendenza che manca: `transient` (decisione 13)."""
+def _check_value(value) -> tuple[str, object]:
+    """Il `value` del payload: una sola chiave tra `text`, `number`, `date`, `option`; altrimenti `rejected`, senza
+    nessuna chiamata (stato nullo)."""
     if not isinstance(value, dict) or len(value) != 1 or next(iter(value)) not in (*_VALUE_KEYS, "option"):
         raise CallFailed("rejected", "board", what="SetField: valore non valido")
-    (kind, raw), = value.items()
+    return next(iter(value.items()))
+
+
+def _field_value(field_info: dict, kind: str, raw, status: int | None) -> dict:
+    """`ProjectV2FieldValue` per il campo. Un'opzione che il campo non ha ancora è una dipendenza che manca:
+    `transient` (decisione 13), con lo stato della lettura del campo."""
     if kind == "option":
-        option = next((o.get("id") for o in field_info.get("options") or [] if o.get("name") == raw), None)
+        option = next((o.get("id") for o in field_info.get("options") or []
+                       if isinstance(o, dict) and o.get("name") == raw), None)
         if not isinstance(option, str):
-            raise CallFailed("transient", "board", what="SetField: opzione assente")
+            raise CallFailed("transient", "board", status=status, what="SetField: opzione assente")
         return {"singleSelectOptionId": option}
     return {_VALUE_KEYS[kind]: raw}
 
 
-def set_field(cl: Clients, project: dict, target: str, ref, field_name: str, value: dict, *,
+def set_field(cl: Clients, project_title: str, target: str, ref, field_name: str, value: dict, *,
               repo: tuple[str, str] | None = None) -> str:
-    """Imposta il valore di un campo su un elemento: l'issue `ref` (aggiunta al Project se non c'è, `AddItem` è
-    idempotente) o, con `target = "draft"`, la scheda col marcatore della voce `draft` (`ref` è `Target.ref_key`).
-    `repo` serve solo per un'issue. Il campo che manca, o la bozza non ancora creata, sono una dipendenza:
-    `transient` (decisione 13)."""
+    """Imposta il valore di un campo su un elemento del Project `project_title`: l'issue `ref` di `repo` (aggiunta
+    al Project se non c'è, `AddItem` è idempotente) o, con `target = "draft"`, la scheda col marcatore della voce
+    `draft` (`ref` è `Target.ref_key`). Prima i controlli che non chiamano (`target`, `ref`, valore: `rejected`
+    con stato nullo), poi il `node_id` dell'issue (prima di creare il Project), il campo e l'opzione, e solo dopo
+    l'elemento e la scrittura. Il campo o l'opzione che mancano, o la bozza non ancora creata, sono una
+    dipendenza: `transient` con lo stato della lettura (decisione 13)."""
+    if target not in ("issue", "draft"):
+        raise CallFailed("rejected", "board", what="SetField: bersaglio sconosciuto")
+    if not ref or (target == "issue" and repo is None):
+        raise CallFailed("rejected", "board", what="SetField: manca la chiave della bozza o l'issue")
+    kind, raw = _check_value(value)
+    if target == "issue":
+        _issue(cl, repo, ref)
+    project = find_or_create_project(cl, project_title)
+    field_info, status = _field(cl, project, field_name)
+    if field_info is None:
+        raise CallFailed("transient", "board", status=status, what="FieldByName: campo assente")
+    field_value = _field_value(field_info, kind, raw, status)
     if target == "draft":
-        if not ref:
-            raise CallFailed("rejected", "board", what="SetField: manca la chiave della bozza")
-        found = _own_draft(cl, project, marker("draft", ref))
+        found, status = _own_draft(cl, project, marker("draft", ref))
         if found is None:
-            raise CallFailed("transient", "board", what="ProjectItems: bozza assente")
+            raise CallFailed("transient", "board", status=status, what="ProjectItems: bozza assente")
         item_id = found["id"]
     else:
         item_id = add_item(cl, project, repo, ref)
-    field_info = _field(cl, project, field_name)
-    if field_info is None:
-        raise CallFailed("transient", "board", what="FieldByName: campo assente")
     answer = _gql(cl, "SetField", {"projectId": project["id"], "itemId": item_id, "fieldId": field_info["id"],
-                                   "value": _field_value(field_info, value)})
+                                   "value": field_value})
     answer.get("updateProjectV2ItemFieldValue")
     return item_id
 
@@ -448,9 +487,13 @@ def create_issue(cl: Clients, repo: tuple[str, str], key: str, title: str, body:
         answer = _rest(cl, "issue_create", body={"title": title, "body": _with_marker(body, mark)},
                        owner=repo[0], name=repo[1])
         found = answer.data
-    made = _Answer(found, answer.what, "agent", answer.status)
-    out = {"number": made.get("number"), "id": made.get("id"), "node_id": made.get("node_id")}
-    if not isinstance(out["number"], int):
+    return _ids(_Answer(found, answer.what, "agent", answer.status), "number", "id", "node_id")
+
+
+def _ids(made: _Answer, *keys) -> dict:
+    """Numeri e id di una risposta: `number` e `id` interi, `node_id` testo; altrimenti forma inattesa."""
+    out = {k: made.get(k) for k in keys}
+    if not all(isinstance(out[k], str if k == "node_id" else int) and not isinstance(out[k], bool) for k in keys):
         raise made.shape()
     return out
 
@@ -458,8 +501,7 @@ def create_issue(cl: Clients, repo: tuple[str, str], key: str, title: str, body:
 def link_sub_issue(cl: Clients, repo: tuple[str, str], parent: int, child: int) -> dict:
     """La figlia sotto il padre: prima tutte le sotto-issue del padre, poi `POST` con l'`id` della figlia."""
     child_id = _issue(cl, repo, child)["id"]
-    if not any(r.get("id") == child_id for r in _rest_rows(cl, "sub_issues_list", owner=repo[0], name=repo[1],
-                                                           number=parent)):
+    if not _rest_has(cl, "sub_issues_list", child_id, owner=repo[0], name=repo[1], number=parent):
         _rest(cl, "sub_issue_add", body={"sub_issue_id": child_id}, owner=repo[0], name=repo[1], number=parent)
     return {"parent": parent, "child": child, "id": child_id}
 
@@ -467,8 +509,7 @@ def link_sub_issue(cl: Clients, repo: tuple[str, str], parent: int, child: int) 
 def add_blocked_by(cl: Clients, repo: tuple[str, str], issue: int, blocking: int) -> dict:
     """`issue` bloccata da `blocking`: prima tutte le dipendenze, poi `POST` con l'`id` della bloccante."""
     blocking_id = _issue(cl, repo, blocking)["id"]
-    if not any(r.get("id") == blocking_id for r in _rest_rows(cl, "blocked_by_list", owner=repo[0], name=repo[1],
-                                                              number=issue)):
+    if not _rest_has(cl, "blocked_by_list", blocking_id, owner=repo[0], name=repo[1], number=issue):
         _rest(cl, "blocked_by_add", body={"issue_id": blocking_id}, owner=repo[0], name=repo[1], number=issue)
     return {"issue": issue, "blocking": blocking, "id": blocking_id}
 
@@ -477,15 +518,16 @@ def comment(cl: Clients, repo: tuple[str, str], issue: int, key: str, body: str)
     """Il commento della voce: prima tutti i commenti col marcatore e l'autore dell'agente, poi crea."""
     mark = marker("comment", key)
     login = viewer(cl, "agent").login
-    found = next((r for r in _rest_rows(cl, "comments_list", owner=repo[0], name=repo[1], number=issue)
-                  if _has_marker(r.get("body"), mark) and _login(r, "user") == login), None)
-    status = None
+    found = answer = None
+    for rows, answer in _rest_pages(cl, "comments_list", owner=repo[0], name=repo[1], number=issue):
+        found = next((r for r in rows if _has_marker(r.get("body"), mark) and _login(r, "user") == login), None)
+        if found is not None:
+            break
     if found is None:
         answer = _rest(cl, "comment_create", body={"body": _with_marker(body, mark)}, owner=repo[0],
                        name=repo[1], number=issue)
-        found, status = answer.data, answer.status
-    made = _Answer(found, "comment_create", "agent", status)
-    return {"id": made.get("id"), "node_id": made.get("node_id")}
+        found = answer.data
+    return _ids(_Answer(found, answer.what, "agent", answer.status), "id", "node_id")
 
 
 # --- le voci della coda ------------------------------------------------------------------------------------------
@@ -494,56 +536,67 @@ def _repo(t: Target) -> tuple[str, str]:
     return (t.owner, t.name)
 
 
+def _args(p, kind: str, *keys) -> list:
+    """I campi richiesti del payload; uno che manca (o un payload che non è un dizionario) è `rejected`, senza
+    nessuna chiamata (stato nullo), col client della scrittura dell'operazione."""
+    if not isinstance(p, dict) or any(k not in p for k in keys):
+        raise CallFailed("rejected", OPS[kind].client, what=f"{kind}: payload senza un campo richiesto")
+    return [p[k] for k in keys]
+
+
 def _run_project(cl, t, p):
-    return dict(find_or_create_project(cl, p["title"]))
+    title, = _args(p, "project", "title")
+    return dict(find_or_create_project(cl, title))
 
 
 def _run_field(cl, t, p):
-    made = find_or_create_field(cl, find_or_create_project(cl, p["project"]), p["name"], p["data_type"],
-                                p.get("options"))
+    project, name, data_type = _args(p, "field", "project", "name", "data_type")
+    made = find_or_create_field(cl, find_or_create_project(cl, project), name, data_type, p.get("options"))
     return {"id": made["id"]}
 
 
 def _run_item(cl, t, p):
-    _issue(cl, _repo(t), p["issue"])          # il `node_id` prima di creare il Project
-    return {"id": add_item(cl, find_or_create_project(cl, p["project"]), _repo(t), p["issue"])}
+    project, issue = _args(p, "item", "project", "issue")
+    _issue(cl, _repo(t), issue)               # il `node_id` prima di creare il Project
+    return {"id": add_item(cl, find_or_create_project(cl, project), _repo(t), issue)}
 
 
 def _run_draft(cl, t, p):
-    return upsert_draft(cl, find_or_create_project(cl, p["project"]), t.key, p["title"], p["body"])
+    project, title, body = _args(p, "draft", "project", "title", "body")
+    return upsert_draft(cl, find_or_create_project(cl, project), t.key, title, body)
 
 
 def _run_field_value(cl, t, p):
-    if p["target"] == "draft":
-        ref = t.ref_key
-        if not ref:
-            raise CallFailed("rejected", "board", what="SetField: manca la chiave della bozza")
-    else:
-        ref = p.get("issue")
-        _issue(cl, _repo(t), ref)             # il `node_id` prima di creare il Project
-    item_id = set_field(cl, find_or_create_project(cl, p["project"]), p["target"], ref, p["field"], p["value"],
-                        repo=_repo(t))
-    return {"id": item_id}
+    project, target, field_name, value = _args(p, "field_value", "project", "target", "field", "value")
+    ref = t.ref_key if target == "draft" else p.get("issue")
+    return {"id": set_field(cl, project, target, ref, field_name, value, repo=_repo(t))}
 
 
 def _run_assignee(cl, t, p):
-    return set_assignee(cl, _repo(t), p["issue"], p["on"] == "yes")
+    issue, on = _args(p, "assignee", "issue", "on")
+    if on not in ("yes", "no"):
+        raise CallFailed("rejected", "agent", what="assignee: `on` non è yes né no")
+    return set_assignee(cl, _repo(t), issue, on == "yes")
 
 
 def _run_issue(cl, t, p):
-    return create_issue(cl, _repo(t), t.key, p["title"], p["body"])
+    title, body = _args(p, "issue", "title", "body")
+    return create_issue(cl, _repo(t), t.key, title, body)
 
 
 def _run_sub_issue(cl, t, p):
-    return link_sub_issue(cl, _repo(t), p["parent"], p["child"])
+    parent, child = _args(p, "sub_issue", "parent", "child")
+    return link_sub_issue(cl, _repo(t), parent, child)
 
 
 def _run_blocked_by(cl, t, p):
-    return add_blocked_by(cl, _repo(t), p["issue"], p["blocking"])
+    issue, blocking = _args(p, "blocked_by", "issue", "blocking")
+    return add_blocked_by(cl, _repo(t), issue, blocking)
 
 
 def _run_comment(cl, t, p):
-    return comment(cl, _repo(t), p["issue"], t.key, p["body"])
+    issue, body = _args(p, "comment", "issue", "body")
+    return comment(cl, _repo(t), issue, t.key, body)
 
 
 # `client` è quello della scrittura, `repeat` come si ripete (D11); il blocco si decide da `CallFailed.client`.
