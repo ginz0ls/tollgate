@@ -125,15 +125,26 @@ def forbidden_now() -> outbound.Forbidden:
     return outbound.Forbidden(home=home, host=socket.gethostname(), user=user)
 
 
+def _whole(value, low: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= low
+
+
 def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payload: dict, *, work: int | None,
            now, session: str | None = None) -> SubmitResult:
     """L'unico ingresso della coda. `issue` è il lavoro (gruppo, ordine, chiave), i numeri del payload sono i
-    bersagli su GitHub. Senza token presente o con `[board] enabled = false` dà `off`; un `repo_key` che non è di
-    github.com dà `skipped`; nei due casi niente riga e niente evento (D23). Un payload che il filtro rifiuta dà
-    `skipped` con i problemi e un evento `sync` `skipped`/`forbidden` a ogni chiamata, mai il valore."""
+    bersagli su GitHub. Un tipo sconosciuto, un `issue` che non è `None` o un intero ≥ 0, un `work` che non è `None` o
+    un intero > 0 danno `ValueError`, anche da spento. Senza token presente o con `[board] enabled = false` dà `off`;
+    un `repo_key` che non è di github.com dà `skipped`; nei due casi niente riga e niente evento (D23). Un payload che
+    il filtro rifiuta dà `skipped` con i problemi e un evento `sync` `skipped`/`forbidden` a ogni chiamata, mai il
+    valore."""
     spec = KINDS.get(kind)
     if spec is None:
         raise ValueError(f"tipo di voce sconosciuto: {kind}")
+    # Errori del produttore, non esiti: subito, anche da spento.
+    if issue is not None and not _whole(issue, 0):
+        raise ValueError("issue del lavoro non valida: serve None o un intero >= 0")
+    if work is not None and not _whole(work, 1):
+        raise ValueError("work non valido: serve None o un intero > 0")
     if boardtoken.status(state)[0] != "present" or not cfg.get("board.enabled"):
         return SubmitResult("off", None)
     if outbound.repo_slug(repo_key) is None:

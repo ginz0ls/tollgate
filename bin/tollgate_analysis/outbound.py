@@ -23,7 +23,7 @@ from datetime import date
 from types import MappingProxyType
 from typing import Mapping
 
-from .prbody import ZWSP, defuse
+from .prbody import defuse
 
 TITLE_MAX = 256
 TEXT_MAX = 2000
@@ -71,13 +71,20 @@ KINDS: dict[str, Kind] = {
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.
 _REQUIRED_WHEN = {"field_value": (("target", "issue", "issue"),)}
-# Le parole: spazi e `"'`()[]<>,;=`, più `{}|*` (tabelle e enfasi del Markdown davanti a un percorso).
-_SPLIT = re.compile(r"[\s\"'`()\[\]<>,;={}|*]+")
+# Le parole: spazi e `"'`()[]<>,;=`, più `{}|*` (tabelle e enfasi del Markdown davanti a un percorso) e le
+# virgolette tipografiche `«»“”‘’`.
+_WORD = re.compile(r"[^\s\"'`()\[\]<>,;={}|*«»“”‘’]+")
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+# Un indirizzo senza schema (`//host/x`) prende quello della pagina: è un link anche lui. «// nota» passa.
+_SCHEMELESS = re.compile(r"//[^\W_]")
 _GITHUB_LINK = re.compile(r"https://github\.com/[A-Za-z0-9\-._~/%#?&+:]*")
-# Proprietario e repo di un link di github.com: il login può coincidere con il nome utente della macchina.
-_GITHUB_OWNER_REPO = re.compile(r"^https://github\.com/[^/]*(?:/[^/?#]*)?")
-_ABS_PATH = re.compile(r"~[/A-Za-z]|[A-Za-z]:[\\/]|/(?:" + "|".join(SYSTEM_ROOTS) + r")(?:/|$)")
+# La punteggiatura che chiude una frase dopo un link ammesso non ne fa parte.
+_LINK_TAIL = "!.,)"
+_GITHUB_PREFIX = "https://github.com/"
+# Proprietario e repo di un link di github.com, con i soli caratteri dei nomi di GitHub: il login può coincidere con
+# il nome utente della macchina, quindi lì i nomi non si cercano.
+_GITHUB_OWNER_REPO = re.compile(r"https://github\.com/[A-Za-z0-9-]{1,39}(?:/[A-Za-z0-9._-]+)?(?=[/?#]|$)")
+_ABS_PATH = re.compile(r"~[/A-Za-z]|[A-Za-z]:[\\/]|\\\\[^\W_]|/(?i:" + "|".join(SYSTEM_ROOTS) + r")(?:/|$)")
 # Le forme dei token di GitHub, come `ghcli` (che questo modulo non importa): un test le tiene uguali.
 _TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -103,12 +110,19 @@ class Problem:
 
 
 def _visible(text: str) -> str:
-    # Gli spazi invisibili di `defuse` non contano nelle lunghezze e non spezzano niente.
-    return text.replace(ZWSP, "")
+    """Il testo senza i caratteri di formato Unicode (`Cf`: lo spazio invisibile di `defuse`, BOM, ZWNJ, trattino
+    morbido…): non contano nelle lunghezze e non spezzano un percorso, un nome o un token. Non si rifiutano (lo ZWJ
+    serve alle emoji)."""
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
+def _length_ok(v: str, limit: int) -> bool:
+    # `defuse` aggiunge al più un carattere invisibile per carattere: oltre il doppio non è più `defuse`.
+    return len(v) <= 2 * limit and len(_visible(v)) <= limit
 
 
 def _title_ok(v) -> bool:
-    return isinstance(v, str) and "\n" not in v and "\r" not in v and len(_visible(v)) <= TITLE_MAX
+    return isinstance(v, str) and "\n" not in v and "\r" not in v and _length_ok(v, TITLE_MAX)
 
 
 def _date_ok(v) -> bool:
@@ -126,7 +140,7 @@ def _value_ok(v) -> bool:
         return False
     (name, inner), = v.items()
     if name == "text":
-        return isinstance(inner, str) and len(_visible(inner)) <= TEXT_MAX
+        return isinstance(inner, str) and _length_ok(inner, TEXT_MAX)
     if name == "number":
         return isinstance(inner, (int, float)) and not isinstance(inner, bool) and math.isfinite(inner)
     if name == "date":
@@ -142,7 +156,7 @@ def _type_ok(typ: str, v) -> bool:
     if typ == "titles":
         return isinstance(v, list) and len(v) <= TITLES_MAX and all(_title_ok(x) for x in v)
     if typ == "text":
-        return isinstance(v, str) and len(_visible(v)) <= TEXT_MAX
+        return isinstance(v, str) and _length_ok(v, TEXT_MAX)
     if typ == "date":
         return _date_ok(v)
     if typ == "value":
@@ -171,17 +185,22 @@ def _string_codes(text: str, forbidden: Forbidden) -> list[str]:
     home = forbidden.home.rstrip("/")
     if home and home.casefold() in text.casefold():
         found.append("home")
-    named = []
-    for word in filter(None, _SPLIT.split(text)):
-        if _SCHEME.search(word) or word.lower().startswith("www."):
-            if _GITHUB_LINK.fullmatch(word):
-                word = _GITHUB_OWNER_REPO.sub("https://github.com/", word)
-            else:
+    # I nomi si cercano nel testo intero, senza proprietario e repo dei link ammessi.
+    named = list(text)
+    for m in _WORD.finditer(text):
+        word = m.group()
+        if _SCHEME.search(word) or _SCHEMELESS.match(word) or word.lower().startswith("www."):
+            link = word.rstrip(_LINK_TAIL)
+            if not _GITHUB_LINK.fullmatch(link):
                 found.append("url")
+                continue
+            exempt = _GITHUB_OWNER_REPO.match(link)
+            if exempt is not None:
+                start = m.start() + len(_GITHUB_PREFIX)
+                named[start:m.start() + exempt.end()] = " " * (exempt.end() - len(_GITHUB_PREFIX))
         elif _ABS_PATH.match(word):
             found.append("abs_path")
-        named.append(word)
-    lowered = " ".join(named).lower()
+    lowered = "".join(named).lower()
     for code, name in _names(forbidden):
         if re.search(r"(?<![^\W_])" + re.escape(name) + r"(?![^\W_])", lowered):
             found.append(code)

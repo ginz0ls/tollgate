@@ -120,6 +120,15 @@ class FieldsTest(unittest.TestCase):
         self.assertEqual(outbound.check("field", {**GOOD["field"], "data_type": "DATE"}, F), [])
         self.assertEqual(outbound.check("field", {k: v for k, v in GOOD["field"].items() if k != "options"}, F), [])
         self.assertEqual(outbound.check("project", {"title": "e\tpoi"}, F), [])
+        # Tetto alla lunghezza grezza: gli spazi invisibili non contano, ma non oltre il doppio del massimo.
+        zw = prbody.ZWSP
+        self.assertEqual(outbound.check("draft", {**GOOD["draft"], "body": "x" * 2000 + zw * 2000}, F), [])
+        self.assertEqual(outbound.check("draft", {**GOOD["draft"], "body": "x" * 2000 + zw * 2001}, F),
+                         [outbound.Problem("body", "type")])
+        self.assertEqual(outbound.check("project", {"title": "x" * 10 + zw * 503}, F),
+                         [outbound.Problem("title", "type")])
+        self.assertEqual(outbound.check("field_value", {**GOOD["field_value"], "value": {"text": zw * 4001}}, F),
+                         [outbound.Problem("value", "type")])
 
     def test_unknown_field_rejected(self):
         self.assertEqual(outbound.check("project", {"title": "T", "x": 1}, F), [outbound.Problem("x", "field")])
@@ -160,6 +169,18 @@ class StringsTest(unittest.TestCase):
             (TOKEN_SHAPE, "token"), ("chiave=" + TOKEN_SHAPE, "token"), ("x" + TOKEN_SHAPE, "token"),
             ("gh" + "o_" + "b" * 20, "token"), ("github" + "_pat_" + "C" * 30, "token"),
             ("a\x07b", "control"), ("a\x00", "control"), ("a\x1b[31m", "control"),
+            # Link senza schema: prendono lo schema della pagina (giro 1, I2).
+            ("[x](//evil.example/x)", "url"), ("<a href=//evil.example/x>x</a>", "url"), ("//evil.example/x", "url"),
+            ("https&#58;//evil.example/x", "url"), ("//1.2.3.4/x", "url"),
+            # Virgolette tipografiche, maiuscole delle radici, percorsi di rete (giro 1, m1).
+            ("«/tmp/x»", "abs_path"), ("“/tmp/x”", "abs_path"), ("‘~/x’", "abs_path"), ("/TMP/x", "abs_path"),
+            ("/users/x", "abs_path"), ("\\\\server\\share", "abs_path"), ("«https://example.com/x»", "url"),
+            # Caratteri di formato tolti prima del confronto (giro 1, m2).
+            ("\ufeff/tmp/x", "abs_path"), ("\u2060/tmp/x", "abs_path"), ("utente\u200c-finto", "user"),
+            (TOKEN_SHAPE[:8] + "\u200c" + TOKEN_SHAPE[8:], "token"), ("macchina\u00ad-finta", "host"),
+            # Esenzione solo per proprietario e repo con i caratteri di GitHub (giro 1, m6).
+            ("https://github.com/utente-finto:22", "user"), ("https://github.com/#utente-finto", "user"),
+            ("https://github.com/utente-finto.macchina-finta/r", "host"),
         ]
         for text, code in cases:
             with self.subTest(text=text):
@@ -186,6 +207,13 @@ class StringsTest(unittest.TestCase):
         self.assertIn("token", title(TOKEN_SHAPE[:6] + prbody.ZWSP + TOKEN_SHAPE[6:]))
         self.assertIn("control", codes("draft", {**GOOD["draft"], "body": "riga\x07"}))
         self.assertEqual(codes("draft", {**GOOD["draft"], "body": "a\n\tb"}), [])
+        # `\r\n` resta `control`: il produttore normalizza gli a capo prima di `submit`.
+        self.assertEqual(codes("draft", {**GOOD["draft"], "body": "riga\r\naltra"}), ["control"])
+        # Un nome con un separatore dentro (apostrofo, spazio) si cerca nel testo intero (giro 1, m5).
+        quoted = outbound.Forbidden(home="", host="", user="d'arco")
+        self.assertEqual(title("scritto da D'Arco ieri", quoted), ["user"])
+        self.assertEqual(title("scritto da d'arcobaleno", quoted), [])
+        self.assertEqual(title("https://github.com/d/r e d'arco", quoted), ["user"])
         # Ogni stringa, a ogni profondità: opzioni, valori, slot.
         self.assertIn(outbound.Problem("options", "abs_path"),
                       outbound.check("field", {**GOOD["field"], "options": ["a", "/tmp/x"]}, F))
@@ -202,7 +230,10 @@ class StringsTest(unittest.TestCase):
                      "https://github.com/o/r#readme", "https://github.com/o/r/blob/main/a/b.py",
                      "e/o", "correggi /api/v1/users", "~5 minuti", "a=b", "/data/lavoro/x", "a/tmp/x",
                      "/homepage", "/tmpx/y", "github.com/o/r", "50% fatto", "ok: 3/5", "#12 e #13",
-                     "./tmp/x", "/", "~", "--dir=src/x", "Fase: revisione"):
+                     "./tmp/x", "/", "~", "--dir=src/x", "Fase: revisione", "// nota", "a // b", "e//o",
+                     "«https://github.com/o/r/issues/3»", "https://github.com/o/r/issues/3!",
+                     "(https://github.com/o/r/pull/4).", "vedi https://github.com/o/r/issues/3, poi",
+                     "“https://github.com/utente-finto/r”", "fatto 👩\u200d💻", "\\n", "\\ x"):
             with self.subTest(text=text):
                 self.assertEqual(title(text), [])
         # Limite dichiarato (decisione 19): attaccato a un `:` un percorso passa.

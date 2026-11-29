@@ -8,9 +8,10 @@ produzione). Nomi, home e percorsi sono finti: mai quelli della macchina vera.
 
 Il filtro è strutturale: rifiuta percorsi, home, host, utente, token e link di terzi. Il testo delle note, dei veti,
 dei rilievi e delle ruling è una stringa qualunque e resta fuori **perché nessun codice lo mette in un payload**:
-`test_submit_callers_are_covered` lo verifica sull'AST di `bin/`. Un produttore nuovo (C4b, C5) aggiunge il suo
-modulo a `COVERED_PRODUCERS` e qui il suo caso, che parte da `canary_state()` e passa dal codice vero che costruisce
-il payload."""
+`test_submit_callers_are_covered` lo verifica sull'AST di `bin/`: ogni modulo che importa `ghqueue` sta in
+`COVERED_PRODUCERS` o in `QUEUE_READERS` (che non scrivono mai). Un produttore nuovo (C4b, C5) aggiunge il suo modulo
+a `COVERED_PRODUCERS` e qui il suo caso, che parte da `canary_state()` e passa dal codice vero che costruisce il
+payload."""
 import ast
 import getpass
 import json
@@ -28,9 +29,13 @@ from tollgate_analysis import outbound
 from tollgate_core import boardtoken, clock, config, db, events, ghqueue, lookups, phases, reviews, tasks
 from tollgate_flow import ruling_cmd
 
-# I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che chiamano `ghqueue.submit`, ognuno con il
-# suo caso dei canarini in questo file. Vuoto in C4a.
+# I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che importano `ghqueue`, in qualunque forma: ognuno
+# sta in uno dei due elenchi. `COVERED_PRODUCERS` chiamano `submit`, ognuno con il suo caso dei canarini in questo
+# file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). Vuoti in C4a: i Task 9 e 10
+# aggiungono i lettori (`ghdrain`, `board_cli`, `snapshot`, …).
 COVERED_PRODUCERS: tuple[str, ...] = ()
+QUEUE_READERS: tuple[str, ...] = ()
+WRITERS = ("submit", "_enqueue")
 T0 = clock.parse("2026-11-29T10:00:00.000000Z")
 REPO = "github.com/prova/flow"
 TOKEN = "PROVA-123"
@@ -49,8 +54,8 @@ CLEAN = {
     "blocked_by": {"issue": 1, "blocking": 2},
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
 }
-STRING_TYPES = {"title": lambda v: v, "text": lambda v: v, "titles": lambda v: ["a", v],
-                "value": lambda v: {"text": v}}
+STRING_TYPES = {"title": [lambda v: v], "text": [lambda v: v], "titles": [lambda v: ["a", v]],
+                "value": [lambda v: {"text": v}, lambda v: {"option": v}]}
 
 
 @dataclass
@@ -125,31 +130,89 @@ def db_text(conn) -> str:
     return "\n".join(repr(tuple(row)) for n in names for row in conn.execute(f'SELECT * FROM "{n}"'))
 
 
-def submit_callers(source: str) -> bool:
-    """Vero se il sorgente chiama (o prende) `ghqueue.submit`: `ghqueue.submit(...)`, `x.ghqueue.submit`, `from
-    ….ghqueue import submit`, `getattr(ghqueue, "submit")`."""
+def _is_queue_module(name: str | None) -> bool:
+    return bool(name) and name.split(".")[-1] == "ghqueue"
+
+
+def imports_queue(source: str) -> bool:
+    """Vero se il sorgente importa `ghqueue` in qualunque forma (`import …ghqueue [as x]`, `from … import ghqueue
+    [as x]`, `from …ghqueue import <nome>`, anche relativa) o lo nomina in una stringa (`import_module`)."""
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Attribute) and node.attr == "submit":
-            base = node.value
-            if (isinstance(base, ast.Name) and base.id == "ghqueue") or \
-                    (isinstance(base, ast.Attribute) and base.attr == "ghqueue"):
+        if isinstance(node, ast.Import) and any(_is_queue_module(a.name) for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom):
+            if _is_queue_module(node.module) or any(a.name == "ghqueue" for a in node.names):
                 return True
-        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == "ghqueue":
-            if any(a.name in ("submit", "*") for a in node.names):
-                return True
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
-            if any(isinstance(a, ast.Constant) and a.value == "submit" for a in node.args):
-                return True
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and _is_queue_module(node.value) \
+                and "." in node.value:
+            return True
     return False
+
+
+def queue_writes(source: str) -> set[str]:
+    """I nomi di `WRITERS` che il sorgente usa sul modulo `ghqueue`: attraverso ogni nome legato al modulo (import
+    con o senza `as`, `x = ghqueue` e catene di assegnazioni semplici), una catena `….ghqueue.<nome>`, un import per
+    nome (`from …ghqueue import submit`, `*`) o `getattr(…, "submit")`."""
+    tree = ast.parse(source)
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            bound |= {a.asname for a in node.names if a.asname and _is_queue_module(a.name)}
+        elif isinstance(node, ast.ImportFrom):
+            bound |= {a.asname or a.name for a in node.names if a.name == "ghqueue"}
+    found: set[str] = set()
+
+    def is_module(expr) -> bool:
+        return (isinstance(expr, ast.Name) and expr.id in bound) or \
+            (isinstance(expr, ast.Attribute) and expr.attr == "ghqueue")
+
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and is_module(node.value):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for t in targets:
+                    if isinstance(t, ast.Name) and t.id not in bound:
+                        bound.add(t.id)
+                        changed = True
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in WRITERS and is_module(node.value):
+            found.add(node.attr)
+        elif isinstance(node, ast.ImportFrom) and _is_queue_module(node.module):
+            for a in node.names:
+                if a.name == "*":
+                    found |= set(WRITERS)
+                elif a.name in WRITERS:
+                    found.add(a.name)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+            found |= {a.value for a in node.args if isinstance(a, ast.Constant) and a.value in WRITERS}
+    return found
+
+
+def queue_internal_calls(source: str) -> dict[str, set[str]]:
+    """Per `ghqueue.py`: dove si nominano `submit` e `_enqueue` (fuori dalla loro definizione), per funzione di primo
+    livello; `<module>` per il resto del file."""
+    where: dict[str, set[str]] = {}
+    for node in ast.parse(source).body:
+        owner = node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else "<module>"
+        for inner in ast.walk(node):
+            name = inner.id if isinstance(inner, ast.Name) else inner.attr if isinstance(inner, ast.Attribute) \
+                else None
+            if name in WRITERS and name != owner:
+                where.setdefault(name, set()).add(owner)
+    return where
 
 
 class CanaryTest(unittest.TestCase):
     def setUp(self):
         self.cs = canary_state(self)
 
-    def submit(self, kind, payload, repo_key=REPO):
+    def submit(self, kind, payload, repo_key=REPO, **kw):
         cs = self.cs
-        return ghqueue.submit(cs.conn, cs.state, cs.cfg, kind, repo_key, 12, payload, work=cs.work, now=cs.now)
+        kw = {"issue": 12, "work": cs.work, **kw}
+        issue = kw.pop("issue")
+        return ghqueue.submit(cs.conn, cs.state, cs.cfg, kind, repo_key, issue, payload, now=cs.now, **kw)
 
     def rows(self, sql, *args):
         return self.cs.conn.execute(sql, args).fetchall()
@@ -176,21 +239,21 @@ class CanaryTest(unittest.TestCase):
             for name, typ in outbound.KINDS[kind].fields.items():
                 if typ not in STRING_TYPES:
                     continue
-                for what, (value, expected) in hostile.items():
+                for (what, (value, expected)), wrap in ((h, w) for h in hostile.items() for w in STRING_TYPES[typ]):
                     with self.subTest(kind=kind, field=name, canary=what):
-                        result = self.submit(kind, {**clean, name: STRING_TYPES[typ](value)})
+                        result = self.submit(kind, {**clean, name: wrap(value)}, session="sessione-prova")
                         submitted += 1
                         self.assertEqual((result.outcome, result.key), ("skipped", None))
                         got = {p.code for p in result.problems if p.field == name}
                         self.assertTrue(got & expected, "il canarino non è rifiutato con il suo codice")
-        self.assertGreaterEqual(submitted, 16 * 5)
+        self.assertGreaterEqual(submitted, 17 * 5)
         self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
         syncs = self.rows("SELECT work, session, data FROM events WHERE type = 'sync' ORDER BY seq")
         self.assertEqual(len(syncs), submitted)
         for row in syncs:
             data = json.loads(row["data"])
-            self.assertEqual((row["work"], data["outcome"], data["reason"], data["item"]),
-                             (cs.work, "skipped", "forbidden", None))
+            self.assertEqual((row["work"], row["session"], data["outcome"], data["reason"], data["item"]),
+                             (cs.work, "sessione-prova", "skipped", "forbidden", None))
             self.assertEqual(set(data), {"item", "kind", "outcome", "attempts", "error_class", "reason", "problems"})
             self.assertTrue(data["problems"])
             self.assertTrue(all(set(p) == {"field", "code"} for p in data["problems"]))
@@ -199,22 +262,56 @@ class CanaryTest(unittest.TestCase):
                              "un canarino è in un evento sync")
 
     def test_submit_callers_are_covered(self):
-        # Il rivelatore vede le forme di chiamata.
-        self.assertTrue(submit_callers("from tollgate_core import ghqueue\nghqueue.submit(1)"))
-        self.assertTrue(submit_callers("import tollgate_core.ghqueue\ntollgate_core.ghqueue.submit(1)"))
-        self.assertTrue(submit_callers("from .ghqueue import submit\nsubmit(1)"))
-        self.assertTrue(submit_callers("from tollgate_core.ghqueue import submit as s"))
-        self.assertTrue(submit_callers("f = getattr(ghqueue, 'submit')"))
-        self.assertFalse(submit_callers("from . import ghqueue\nghqueue.due(1)\nform.submit()"))
-        callers = set()
+        # Il rivelatore vede ogni forma d'import e d'uso (tabella della revisione del Task 8).
+        writes = {
+            "from tollgate_core import ghqueue\nghqueue.submit(1)": {"submit"},
+            "from tollgate_core import ghqueue as queue\nqueue.submit(1)": {"submit"},
+            "from . import ghqueue as gq\ngq.submit(1)": {"submit"},
+            "import tollgate_core.ghqueue as gq\ngq.submit(1)": {"submit"},
+            "import tollgate_core.ghqueue\ntollgate_core.ghqueue.submit(1)": {"submit"},
+            "from . import ghqueue\nq = ghqueue\nr = q\nr.submit(1)": {"submit"},
+            "from . import ghqueue\nq: object = ghqueue\nq._enqueue(1)": {"_enqueue"},
+            "from .ghqueue import _enqueue\n_enqueue(1)": {"_enqueue"},
+            "from tollgate_core import ghqueue\nghqueue._enqueue(1)": {"_enqueue"},
+            "from .ghqueue import submit as s\ns(1)": {"submit"},
+            "from tollgate_core.ghqueue import *": {"submit", "_enqueue"},
+            "f = getattr(ghqueue, 'submit')": {"submit"},
+            "from . import ghqueue\nghqueue.due(1)\nform.submit()": set(),
+        }
+        for source, expected in writes.items():
+            with self.subTest(source=source):
+                self.assertEqual(queue_writes(source), expected)
+        for source in [*writes][:-2] + ["from tollgate_core.ghqueue import due", "from ..tollgate_core import ghqueue",
+                                         "importlib.import_module('tollgate_core.ghqueue')",
+                                         "def f():\n    from . import ghqueue"]:
+            with self.subTest(imports=source):
+                self.assertTrue(imports_queue(source))
+        self.assertFalse(imports_queue("from . import ghops, events\nimport json\nx = 'ghqueue'"))
+        # Ogni modulo di `bin/` che importa la coda sta in uno dei due elenchi, e un lettore non scrive.
+        self.assertFalse(set(COVERED_PRODUCERS) & set(QUEUE_READERS))
+        importers, readers_writing, producers_enqueue = set(), [], []
         for path in sorted(BIN.rglob("*.py")):
             rel = path.relative_to(BIN).as_posix()
             if rel == "tollgate_core/ghqueue.py":
                 continue
-            if submit_callers(path.read_text(encoding="utf-8")):
-                callers.add(rel)
-        self.assertEqual(callers, set(COVERED_PRODUCERS),
-                         "un modulo chiama ghqueue.submit senza il suo caso dei canarini (COVERED_PRODUCERS)")
+            source = path.read_text(encoding="utf-8")
+            if not imports_queue(source):
+                continue
+            importers.add(rel)
+            used = queue_writes(source)
+            if rel in QUEUE_READERS and used:
+                readers_writing.append(rel)
+            if "_enqueue" in used:
+                producers_enqueue.append(rel)
+        self.assertEqual(importers, set(COVERED_PRODUCERS) | set(QUEUE_READERS),
+                         "un modulo importa ghqueue senza stare in COVERED_PRODUCERS o QUEUE_READERS")
+        self.assertEqual(readers_writing, [], "un lettore della coda chiama submit o _enqueue")
+        self.assertEqual(producers_enqueue, [], "un modulo chiama _enqueue, che salta il filtro")
+        # Dentro `ghqueue.py`: `_enqueue` solo da `submit`, `submit` da nessuno (nessun involucro).
+        self.assertEqual(queue_internal_calls("def submit():\n    _enqueue()\ndef board():\n    submit()\n"),
+                         {"_enqueue": {"submit"}, "submit": {"board"}})
+        own = queue_internal_calls((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8"))
+        self.assertEqual(own, {"_enqueue": {"submit"}})
 
     def test_local_remote_skipped(self):
         for key in ("/tmp/x/remote", "gitlab.com/o/r", "github.com/o", str(Path(self.cs.worktree) / "origin.git")):
@@ -272,6 +369,32 @@ class CanaryTest(unittest.TestCase):
         self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
         with self.assertRaises(ValueError):
             self.submit("boh", {})
+
+    def test_submit_checks_arguments(self):
+        for kw in ({"issue": True}, {"issue": -1}, {"issue": 1.5}, {"issue": "12"}, {"work": 0}, {"work": True},
+                   {"work": "1"}, {"work": -2}):
+            with self.subTest(kw=kw):
+                with self.assertRaises(ValueError):
+                    self.submit("issue", CLEAN["issue"], **kw)
+        self.assertEqual(self.submit("issue", CLEAN["issue"], issue=None, work=None).outcome, "queued")
+        self.assertEqual(self.submit("comment", CLEAN["comment"], issue=0).outcome, "queued")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 2)
+
+    def test_submit_joins_open_transaction(self):
+        cs = self.cs
+        hostile = {"title": "/tmp/x", "body": "B", "slot": "s9"}
+        with self.assertRaises(RuntimeError):
+            with db.tx(cs.conn):
+                self.assertEqual(self.submit("issue", CLEAN["issue"]).outcome, "queued")
+                self.assertEqual(self.submit("issue", hostile).outcome, "skipped")
+                raise RuntimeError("annulla")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+        with db.tx(cs.conn):
+            self.assertEqual(self.submit("issue", CLEAN["issue"]).outcome, "queued")
+            self.assertEqual(self.submit("issue", hostile).outcome, "skipped")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 1)
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 1)
 
     def test_forbidden_now_without_user(self):
         # D17: senza nome utente la regola `user` non scatta e `submit` non fallisce.
