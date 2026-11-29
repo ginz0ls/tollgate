@@ -554,9 +554,9 @@ def main(argv: list[str]) -> int:
             return 0
         if args.cmd == "snapshot" and not state.db_path.exists():
             # sola lettura: senza DB si stampa una fotografia vuota e non si crea nulla
-            from . import snapshot
-            print(snapshot.dumps({"v": snapshot.SNAPSHOT_VERSION, "at": clock.fmt(clock.now()),
-                                  "host": socket.gethostname(), "works": []}))
+            from . import boardtoken, snapshot
+            print(snapshot.dumps(snapshot.empty(now=clock.now(), host=socket.gethostname(),
+                                                token=boardtoken.status(state)[0])))
             return 0
         if args.cmd == "status":
             if not state.db_path.exists():
@@ -590,9 +590,10 @@ def main(argv: list[str]) -> int:
                     _print_status(items, _detect_active(conn, key))
                 return 0
             if args.cmd == "snapshot":
-                from . import snapshot
+                from . import boardtoken, snapshot
                 print(snapshot.dumps(snapshot.build(conn, now=clock.now(),
-                                                    host=socket.gethostname())))
+                                                    host=socket.gethostname(),
+                                                    token=boardtoken.status(state)[0])))
                 return 0
             if args.cmd == "stats":
                 return _stats(conn, args)

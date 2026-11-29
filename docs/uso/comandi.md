@@ -139,7 +139,7 @@ I comandi del token li lanci tu dal terminale, con il programma del plugin; ness
 - `board token check`: chiede a GitHub gli scope del token (una richiesta a `rate_limit`) e stampa `scope del token: …`; avvisa degli scope in più ed esce con 1 se manca `project`.
 - `board token remove`: chiede conferma (`sì`) da un terminale e cancella il file.
 
-Sono comandi del coordinatore: un subagente non li lancia. Il modello non legge il file del token né la sua cartella nominandoli (con `Read`, `Grep` o un comando che ne scrive il percorso): dove tollgate è attivo la lettura è negata. Non è una cassaforte: una lettura che non li nomina passa, e le difese vere sono i permessi 0600 e il solo scope `project`.
+Sono comandi del coordinatore: un subagente non li lancia. Il modello non legge il file del token né la sua cartella nominandoli (con `Read`, `Grep` o un comando che ne scrive il percorso): dove tollgate è attivo la lettura è negata. Non è una cassaforte: una lettura che non li nomina passa, e le difese vere sono i permessi 0600 e il solo scope `project`. Il token, la coda delle scritte, i comandi `board status`, `board sync` e `board retry`, cosa esce dalla macchina e l'elenco intero di ciò che la protezione del file ferma e non ferma: [bacheche](bacheche.md).
 
 ## Controllo
 
@@ -215,7 +215,8 @@ La CLI è `bin/tollgate` e si lancia con `python3` davanti al percorso, tra virg
 - `status [--json]`: lo stesso di `/tollgate:status`. `--checkpoint [--note TESTO]` scrive il checkpoint nel worktree del lavoro.
 - `stats [--since AAAA-MM-GG] [--work N]`: statistiche dagli eventi, in JSON (tempo per fase, veti per regola, blocchi, deroghe, token). Serve a vedere se tollgate rallenta più di quanto protegge.
 - `events --after-seq N`: esporta gli eventi in JSONL.
-- `snapshot`: una fotografia JSON dei lavori aperti (taglia, fase, task, a chi tocca, cosa aspetta l'utente, costo), in sola lettura, senza testo libero. Come usarla: [leggere lo stato da un gestionale](gestionale.md).
+- `snapshot`: una fotografia JSON dei lavori aperti (taglia, fase, task, a chi tocca, cosa aspetta l'utente, costo) e dello stato della coda verso GitHub, in sola lettura, senza testo libero. Come usarla: [leggere lo stato da un gestionale](gestionale.md).
+- `board status [--json]`, `board sync`, `board retry [--id N]` e i comandi `board token …`: la coda delle scritte verso GitHub e il suo token. Vedi [bacheche](bacheche.md).
 - `init --propose` e `init --update`: come sopra.
 - `models check [--refresh]`: il controllo dei modelli sul repo corrente, senza aprire un lavoro. Vedi [il controllo dei modelli](#il-controllo-dei-modelli).
 - `ruling add [--task K] [--by agent|user]`: registra nello stato locale una decisione presa al posto dell'utente. Il testo va da stdin, in un heredoc, con tre righe: `cosa:`, `perché:`, `costo:` (al più 1000 caratteri per campo; le etichette valgono anche in maiuscolo). Lo usano gli agenti, e il coordinatore con `--by user` per una scelta data dall'utente in chat: un subagente non può usare `--by user`. Niente va su GitHub.

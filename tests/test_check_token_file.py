@@ -19,6 +19,29 @@ from tollgate_hooks import adapter
 FAKE = "PROVA-123"
 
 
+def linked_config_home(test) -> tuple[Path, Path, Path]:
+    """La `HOME` di `ConfigLinkTest`: `<tmp>/casa` con `.config` collegata a `<tmp>/dotfile`, che contiene la
+    cartella del token. Dà (casa, cartella reale di configurazione, file reale del token); chiude tutto con
+    `addCleanup`."""
+    tmp = Path(tempfile.mkdtemp(prefix="tollgate-home-"))
+    test.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    home = tmp / "casa"
+    home.mkdir()
+    real_config = tmp / "dotfile"
+    (real_config / "tollgate").mkdir(parents=True, mode=0o700)
+    real_token = real_config / "tollgate" / "board-token"
+    real_token.write_text(FAKE)
+    os.chmod(real_token, 0o600)
+    (home / ".config").symlink_to(real_config)
+    env = mock.patch.dict(os.environ, {"HOME": str(home)})
+    env.start()
+    test.addCleanup(env.stop)
+    patch = mock.patch.object(Path, "home", lambda: home)
+    patch.start()
+    test.addCleanup(patch.stop)
+    return home, real_config, real_token
+
+
 class TokenHomeCase(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="tollgate-home-"))
@@ -132,6 +155,12 @@ class CheckAloneTest(TokenHomeCase):
                     "cat /proc/1/environ"):
             with self.subTest(cmd=cmd):
                 self.assert_allowed(self.decide("Bash", {"command": cmd}, cwd), cmd)
+        # Task 10 (ri-revisione 2 del Task 2): con la cartella di configurazione collegata, un comando Bash che
+        # nomina la cartella reale senza il nome del file passa (il controllo Bash confronta solo il testo).
+        _, real_config, _ = linked_config_home(self)
+        for cmd in (f"grep -r . {real_config}/tollgate", f"cat {real_config}/tollgate/*"):
+            with self.subTest(linked=cmd):
+                self.assert_allowed(self.decide("Bash", {"command": cmd}, real_config), cmd)
 
     def test_message_names_no_value(self):
         d = self.decide("Read", {"file_path": str(self.token)}, self.home)[0]
@@ -203,22 +232,7 @@ class ConfigLinkTest(unittest.TestCase):
     cartella nominati per il percorso reale sono negati come quelli per il percorso usuale."""
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-home-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.home = self.tmp / "casa"
-        self.home.mkdir()
-        self.real_config = self.tmp / "dotfile"
-        (self.real_config / "tollgate").mkdir(parents=True, mode=0o700)
-        self.real_token = self.real_config / "tollgate" / "board-token"
-        self.real_token.write_text(FAKE)
-        os.chmod(self.real_token, 0o600)
-        (self.home / ".config").symlink_to(self.real_config)
-        env = mock.patch.dict(os.environ, {"HOME": str(self.home)})
-        env.start()
-        self.addCleanup(env.stop)
-        home = mock.patch.object(Path, "home", lambda: self.home)
-        home.start()
-        self.addCleanup(home.stop)
+        self.home, self.real_config, self.real_token = linked_config_home(self)
         self.ctx = SimpleNamespace(plugin_bin=Path("/plugin/bin/tollgate"))
 
     def decide(self, tool, tool_input, cwd):

@@ -74,7 +74,8 @@ fi
 
 # PreToolUse di Read e Grep (C4a, decisione 10 (c)): Python parte solo se il percorso chiesto (per
 # un Grep senza path, la cartella corrente), unito alla cartella corrente se relativo e con `/./` e
-# `//` compressi, contiene come testo `.config/tollgate` o `board-token`. Tutto il resto esce qui,
+# `//` compressi, contiene come testo `.config/tollgate` o `board-token` (o `/tollgate`, quando
+# `~/.config` è un collegamento: vedi sotto). Tutto il resto esce qui,
 # prima di OFF e della ricerca del repo; un percorso che nomina il token segue i passi normali.
 if [ "$EVENT" = "PreToolUse" ]; then
   TOOL="$(json_str tool_name)"

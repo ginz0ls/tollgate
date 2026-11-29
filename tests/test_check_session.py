@@ -3,7 +3,12 @@ import unittest
 from datetime import timedelta
 
 from tests.hookkit import SESSION, T0, Lab, sample
-from tollgate_core import phases, sessions, subagents
+from tests.test_snapshot import board_token
+from tollgate_checks import session
+from tollgate_core import db, ghqueue, phases, sessions, subagents
+from tollgate_core.paths import program_command
+
+PROG = "python3 /plugin/bin/tollgate"
 
 
 def start_payload(lab, session, cwd=None, source="startup"):
@@ -130,6 +135,142 @@ class SessionStartTest(unittest.TestCase):
         try:
             r = lab.hook(start_payload(lab, "s1"))
             self.assertIn("/tollgate:adopt #7", context_of(r))
+        finally:
+            lab.close()
+
+
+def summary(state="on", reason=None, abandoned=0, until=None):
+    return {"state": state, "reason": reason, "until": until, "pending": 3, "due": 1, "abandoned": abandoned,
+            "last_done_at": None}
+
+
+def put(conn, issue, *, abandon=False):
+    payload = {"title": "T", "body": "B", "slot": "s1"}
+    key = ghqueue.item_key("issue", "github.com/o/r", issue, payload)
+    ghqueue._enqueue(conn, "issue", "github.com/o/r", issue, payload, work=None, upsert="keep", key=key, now=T0)
+    if abandon:
+        ident = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (key,)).fetchone()[0]
+        ghqueue.abandon(conn, ident, now=T0)
+
+
+def board_lines(ctx: str) -> list[str]:
+    return [line for line in ctx.splitlines() if line.startswith("tollgate: bacheche:")]
+
+
+class QueueLineTest(unittest.TestCase):
+    """La riga delle bacheche all'avvio di sessione (C4a, decisione 22)."""
+
+    def test_session_line_forms(self):
+        cases = (
+            (summary(abandoned=2), f"tollgate: bacheche: 2 scritte abbandonate: {PROG} board status"),
+            (summary(abandoned=1), f"tollgate: bacheche: 1 scritta abbandonata: {PROG} board status"),
+            (summary("blocked", "auth"), f"tollgate: bacheche: coda ferma: token rifiutato: {PROG} board token set"),
+            (summary("blocked", "auth_agent"), "tollgate: bacheche: coda ferma: gh non autenticato: gh auth login"),
+            (summary("off", "unsafe_token"),
+             f"tollgate: bacheche: coda ferma: token non sicuro: {PROG} board token status"),
+            (summary("blocked", "auth", abandoned=4),
+             f"tollgate: bacheche: 4 scritte abbandonate, coda ferma: token rifiutato: {PROG} board token set"),
+            (summary("blocked", "auth_agent", abandoned=2),
+             "tollgate: bacheche: 2 scritte abbandonate, coda ferma: gh non autenticato: gh auth login"),
+            (summary("off", "unsafe_token", abandoned=3),
+             f"tollgate: bacheche: 3 scritte abbandonate, coda ferma: token non sicuro: {PROG} board token status"),
+        )
+        for given, line in cases:
+            with self.subTest(line=line):
+                self.assertEqual(session.queue_line(given, PROG), line)
+
+    def test_no_line_when_clean(self):
+        for given in (summary(), summary("off", "no_token")):
+            with self.subTest(given=given):
+                self.assertIsNone(session.queue_line(given, PROG))
+        # Senza token le voci abbandonate si dicono lo stesso: basta `abandoned > 0` (decisione 22).
+        self.assertEqual(session.queue_line(summary("off", "no_token", abandoned=1), PROG),
+                         f"tollgate: bacheche: 1 scritta abbandonata: {PROG} board status")
+
+    def test_no_line_for_rate_limit(self):
+        self.assertIsNone(session.queue_line(summary("blocked", "rate_limit", until="2026-11-29T10:00:00.000000Z"),
+                                             PROG))
+
+    def test_no_line_through_hook_without_token(self):
+        """Il caso comune: senza token (la variabile manca) la coda è spenta per `no_token`, e un blocco `auth`
+        rimasto in `meta` non conta: nessuna riga."""
+        lab = Lab()
+        try:
+            ghqueue.set_block(lab.conn, "auth", until=None, strikes=0)
+            ctx = context_of(lab.hook(start_payload(lab, SESSION)))
+            self.assertIn("#7", ctx)
+            self.assertEqual(board_lines(ctx), [])
+        finally:
+            lab.close()
+
+    def test_session_line_with_work(self):
+        board_token(self)
+        lab = Lab()
+        try:
+            ghqueue.set_block(lab.conn, "auth", until=None, strikes=0)
+            ctx = context_of(lab.hook(start_payload(lab, SESSION)))
+            command = program_command(lab.plugin_root / "bin" / "tollgate")
+            self.assertEqual(board_lines(ctx),
+                             [f"tollgate: bacheche: coda ferma: token rifiutato: {command} board token set"])
+            self.assertIn("#7", ctx)
+        finally:
+            lab.close()
+
+    def test_session_line_without_work(self):
+        """Una sessione non legata dalla radice del repo: nessun lavoro, la riga c'è lo stesso (un'iniezione a sé)."""
+        board_token(self)
+        lab = Lab(bind=False)
+        try:
+            put(lab.conn, 12, abandon=True)
+            put(lab.conn, 13, abandon=True)
+            ctx = context_of(lab.hook(start_payload(lab, "s-fuori", cwd=lab.main)))
+            command = program_command(lab.plugin_root / "bin" / "tollgate")
+            self.assertEqual(board_lines(ctx), [f"tollgate: bacheche: 2 scritte abbandonate: {command} board status"])
+            self.assertNotIn("#7", ctx)
+        finally:
+            lab.close()
+
+    def test_unreadable_block_keeps_session_start(self):
+        """Un blocco illeggibile in `meta` non fa perdere l'avvio: niente riga delle bacheche, il resto c'è."""
+        board_token(self)
+        lab = Lab()
+        try:
+            with db.tx(lab.conn):
+                lab.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                                 (ghqueue.BLOCK_KEY, "non è JSON"))
+            ctx = context_of(lab.hook(start_payload(lab, SESSION)))
+            self.assertIn("#7", ctx)
+            self.assertEqual(board_lines(ctx), [])
+            self.assertNotIn("in errore", ctx)
+        finally:
+            lab.close()
+
+    def test_line_within_budget(self):
+        """Stato e checkpoint pieni (D1): attraverso `run_hook`, che rifà il budget, restano la riga delle
+        bacheche e l'ultima riga del checkpoint, entro 10 righe e 1.500 caratteri."""
+        board_token(self)
+        lab = Lab()
+        try:
+            for n in range(3):
+                phases.open_block(lab.conn, lab.ts.state, lab.work, "needs_you", f"motivo {n} " + "m" * 200, now=T0)
+            from tollgate_core import tasks
+            for n in (1, 2, 3):
+                tasks.add_task(lab.conn, lab.work, n, source="plan", now=T0)
+            for issue in range(20, 32):
+                put(lab.conn, issue, abandon=True)
+            ghqueue.set_block(lab.conn, "auth", until=None, strikes=0)
+            cp = lab.wt / "docs/superpowers/reviews/7/checkpoint.md"
+            cp.parent.mkdir(parents=True)
+            cp.write_text("\n".join(f"riga {i} " + "c" * 150 for i in range(1, 40))
+                          + "\nProssimo passo: task 3 ULTIMO\n")
+            ctx = context_of(lab.hook(start_payload(lab, SESSION, source="clear")))
+            command = program_command(lab.plugin_root / "bin" / "tollgate")
+            self.assertEqual(board_lines(ctx), [f"tollgate: bacheche: 12 scritte abbandonate, coda ferma: token "
+                                                f"rifiutato: {command} board token set"])
+            self.assertEqual(ctx.splitlines()[-1], "Prossimo passo: task 3 ULTIMO")
+            self.assertEqual(len(ctx.splitlines()), 10)
+            self.assertLessEqual(len(ctx), 1500)
+            self.assertNotIn("…", ctx)
         finally:
             lab.close()
 

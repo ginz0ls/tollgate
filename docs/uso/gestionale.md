@@ -1,6 +1,6 @@
 # Leggere lo stato di tollgate da un gestionale
 
-Questa pagina è per chi vuole costruire sopra tollgate un cruscotto o un gestionale: cosa leggere, in che forma, e cosa non aspettarsi. Tutto resta nello stato locale della macchina. Niente di ciò che segue passa da GitHub.
+Questa pagina è per chi vuole costruire sopra tollgate un cruscotto o un gestionale: cosa leggere, in che forma, e cosa non aspettarsi. Tutto resta nello stato locale della macchina. Niente di ciò che segue passa da GitHub: la coda delle scritte verso GitHub è descritta in [bacheche](bacheche.md), qui c'è solo come leggerne lo stato.
 
 ## Cosa si legge
 
@@ -22,7 +22,7 @@ Ogni evento ha la stessa busta, alla versione 1:
 
 `seq` cresce di uno per volta in un solo DB. Con più macchine o più DB un evento si identifica con la coppia `host` e `seq`; un lavoro, con `repo_key` e `issue`. `work` è un numero interno del DB e non vale fuori da lì. I tipi nuovi e i campi nuovi in `data` non cambiano `v`.
 
-## I cinque tipi nuovi
+## I tipi nuovi
 
 - `size_decided`: la taglia del lavoro. `data`: `proposed`, `applied`, `previous`, `cause`, `by` (`rules` o `user`), `reason`, `signals` (o nullo), `confirmed`.
 - `ruling`: una decisione presa al posto dell'utente. `data`: `what`, `why`, `cost`, `by` (`agent` o `user`), `task`.
@@ -30,13 +30,15 @@ Ogni evento ha la stessa busta, alla versione 1:
 - `stop_answered`: la risposta, o il rifiuto. `data`: `tool_use_id`, `answers` (o nullo), `source` (`tool_response`, `tool_input`, `failure`, `none`). Ha la stessa `tool_use_id` della domanda.
 - `cost`: il costo in token di un subagente. `data`: `agent`, `type`, `task`, `tokens`, `by_model` (`input`, `cache_creation`, `cache_read`, `output`), `usd` (sempre nullo: i dollari non si inventano), `source`.
 
+- `sync` (C4a): l'esito di una scritta verso GitHub. `data`: `item` (il numero della voce nella coda, nullo per una scritta che il filtro ha fermato prima della coda), `kind` (il tipo di scritta), `outcome` (`done`, `retry`, `abandoned`, `skipped`), `attempts`, `error_class` (`transient`, `rate_limit`, `auth`, `rejected`, o nullo), `reason` per `skipped` (`forbidden`, il filtro), `problems` per `forbidden` (lista di `{"field", "code"}`: il nome del campo e il codice, mai il valore). Si scrive per `done`, `abandoned`, `skipped` e per il primo `retry` di una voce, non per ogni tentativo. Un `retry` può avere `attempts` a 0: un limite di frequenza o un accesso negato non contano un tentativo. Mai testo libero, mai il contenuto della scritta.
+
 Il tipo `session_start`, che già esisteva, ora si scrive davvero, con `data.source`.
 
 Un `cost` è cumulativo per agente: un subagente ripreso rilegge tutta la sua trascrizione e scrive un `cost` nuovo. Per sapere cosa è costato un agente si prende l'ultimo, non la somma. Il costo di un lavoro è la somma dei subagenti: la sessione principale non ha un evento di chiusura e resta fuori.
 
 ## La fotografia
 
-`snapshot` stampa `{"v": 1, "at", "host", "works": [...]}`. Per ogni lavoro non chiuso:
+`snapshot` stampa `{"v": 1, "at", "host", "works": [...], "queue": {...}}`. Per ogni lavoro non chiuso:
 
 - identità e stato: `repo_key`, `issue`, `level`, `level_cap`, `phase`, `phase_before_block`, `branch`, `pr_number`, `created`, `updated`, `last_event_at`;
 - taglia: `size` (`small`, `medium`, `large`), `size_by` (`rules` o `user`), `slices`;
@@ -44,6 +46,17 @@ Un `cost` è cumulativo per agente: un subagente ripreso rilegge tutta la sua tr
 - `turn`: `decision` se qualcosa aspetta una scelta dell'utente, `user` se il passo dopo è suo (fase `pr_open`, il merge, o `approval`, l'approvazione del piano), `agent` negli altri casi;
 - `waiting`: le cose che aspettano una scelta, `{"kind": "block" | "effect" | "question", "id"}`, e `waiting_user`, il loro numero più uno se `turn` è `user`;
 - `cost`: `tokens` (la somma, per agente, dell'ultimo `cost`) e `by_task`, il costo per task: somma anche i revisori del task, perché il loro `cost` porta il task rivisto in `data.task` (la riga del subagente e il suo `subagent_stop` restano senza task). I `cost` scritti prima di questa correzione non portano il task del revisore: per quei lavori `by_task` conta solo gli implementatori.
+
+`queue` è lo stato della coda delle scritte verso GitHub, di tutta la macchina (lo stesso di `board status --json`):
+
+- `state`: `on` (la coda gira), `off` (spenta) o `blocked` (ferma);
+- `reason`: perché è spenta o ferma, o nullo: `no_token` (nessun token delle bacheche), `unsafe_token` (il file del token non è protetto), `auth` (GitHub rifiuta il token), `auth_agent` (il `gh` dell'agente non è autenticato), `rate_limit` (limite di frequenza);
+- `until`: fino a quando dura un `rate_limit`, o nullo;
+- `pending`: le voci in attesa, comprese quelle da riprovare; `due`: quante si possono mandare adesso (con la coda ferma può restare sopra zero: non vuol dire che partiranno);
+- `abandoned`: le voci abbandonate, comprese quelle fermate dal filtro;
+- `last_done_at`: l'ora dell'ultima scritta riuscita, o nullo.
+
+Lo stato del token viene solo dal file, guardato senza aprirlo: `on` non garantisce che GitHub lo accetti. Senza DB `queue` c'è lo stesso, con i contatori a 0. La configurazione `[board] enabled` è di un repo, quindi la fotografia, che è della macchina, non la legge: `off` vuol dire solo senza token o con un token non sicuro.
 
 Nella fotografia non c'è testo libero: né i motivi dei blocchi, né le ruling, né le domande. Quel testo sta negli eventi. Fa eccezione `branch`, che nasce dal titolo dell'issue ed è già visibile su GitHub. Una fotografia si può quindi mostrare ovunque, salvo il limite di `repo_key` scritto nei limiti noti.
 
@@ -53,7 +66,7 @@ Una domanda diretta all'utente è in attesa se non ha una risposta con la stessa
 
 ### Versione
 
-Un campo nuovo non cambia `v`; uno tolto o cambiato sì. Avanzamento, dipendenze e coda arrivano con le fette C4 e C5 del sotto-progetto C, come campi nuovi.
+Un campo nuovo non cambia `v`; uno tolto o cambiato sì. `queue` è arrivato così, con C4a. Avanzamento e dipendenze arrivano con le fette C4b e C5 del sotto-progetto C, come campi nuovi.
 
 ### Limiti noti
 

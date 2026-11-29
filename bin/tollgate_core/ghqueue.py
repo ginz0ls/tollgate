@@ -328,18 +328,30 @@ def active_block(conn, *, now) -> dict | None:
     return current
 
 
+def _token_state(token: str) -> tuple[str, str | None]:
+    """`("on", None)` con il token presente, `("off", <motivo>)` senza; `token` è lo stato di `boardtoken.status`."""
+    if token not in ("present", *_OFF_REASONS):
+        raise ValueError(f"stato del token sconosciuto: {token}")
+    return ("off", _OFF_REASONS[token]) if token in _OFF_REASONS else ("on", None)
+
+
+def summary_without_db(*, token: str) -> dict:
+    """La forma di `summary` per una macchina senza DB (la fotografia senza DB, D10): niente da contare e nessun
+    blocco, lo stato viene solo dal token. Non apre e non crea niente."""
+    state, reason = _token_state(token)
+    return {"state": state, "reason": reason, "until": None, "pending": 0, "due": 0, "abandoned": 0,
+            "last_done_at": None}
+
+
 def summary(conn, *, now, token: str) -> dict:
     """Lo stato della coda per la fotografia e i comandi (decisione 21); `token` è lo stato di `boardtoken.status`
     (`present`, `absent`, `unsafe`). Senza token la coda è `off` e il blocco non interessa (D23). Solo `SELECT`."""
-    if token not in ("present", *_OFF_REASONS):
-        raise ValueError(f"stato del token sconosciuto: {token}")
+    state, reason = _token_state(token)
+    until = None
     counts = dict(conn.execute(
         "SELECT state, count(*) FROM gh_queue WHERE state IN ('pending', 'abandoned') GROUP BY state").fetchall())
     last_done = conn.execute("SELECT max(updated_at) FROM gh_queue WHERE state = 'done'").fetchone()[0]
-    state, reason, until = "on", None, None
-    if token in _OFF_REASONS:
-        state, reason = "off", _OFF_REASONS[token]
-    else:
+    if state == "on":
         active = active_block(conn, now=now)
         if active is not None:
             state, reason, until = "blocked", active.get("reason"), active.get("until")

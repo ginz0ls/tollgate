@@ -38,7 +38,8 @@ from tollgate_flow import ruling_cmd
 # file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). In C4a nessun produttore; i
 # lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10).
 COVERED_PRODUCERS: tuple[str, ...] = ()
-QUEUE_READERS: tuple[str, ...] = ("tollgate_core/board_cli.py", "tollgate_core/ghdrain.py")
+QUEUE_READERS: tuple[str, ...] = ("tollgate_checks/session.py", "tollgate_core/board_cli.py",
+                                  "tollgate_core/ghdrain.py", "tollgate_core/snapshot.py")
 WRITERS = ("submit", "_enqueue")
 # Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
 GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
