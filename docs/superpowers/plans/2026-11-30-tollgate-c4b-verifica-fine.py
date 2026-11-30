@@ -288,7 +288,8 @@ def part1_closed(repo: Path, home: Path) -> list[str]:
     plan = on_main(repo, PIANO_PRINCIPALE) or ""
     row = next((l for l in plan.splitlines() if l.startswith("| **C4b")), "")
     if p1.row_words not in row:
-        missing.append("lo stato nel piano principale")
+        missing.append("le parole «C4b-1 unita su» nella riga «| **C4b» del piano principale "
+                       "(da rimettere se le ha tolte il lavoro della parte 2)")
     if on_main(repo, f"{p1.sdd}/README.md") is None:
         missing.append("il registro")
     mem = memory_text(repo, home) or ""
@@ -490,9 +491,11 @@ def check_merge(c: Check, args: argparse.Namespace, repo: Path, lines: list[str]
                 from_main: bool, part: Part, m1: str | None, login: str) -> str:
     merge_lines = [line for line in lines if line.startswith("Merge:")]
     if not merge_lines:
-        c("merge" in open_stops(lines),
+        waiting = "merge" in open_stops(lines)
+        c(waiting,
           "6 rapporto consegnato, fermata «merge» aperta e nessuna riga «Merge:»: finito per ora")
-        return "merge in attesa della risposta dell'utente (finito per ora)"
+        return ("merge in attesa della risposta dell'utente (finito per ora)" if waiting
+                else "fermata «merge» non aperta e nessuna riga «Merge:»")
     last = merge_lines[-1]
     if last.startswith("Merge: no dell'utente"):
         c(True, "6 ultima riga «Merge: no dell'utente»: il lavoro è finito qui")

@@ -8,7 +8,7 @@ C4b si esegue **in due parti**, con due sessioni d'esecuzione e due merge (scelt
 - **Parte 1, «C4b-1: le bacheche»**: Task 1-8 del piano, ramo `c4b-bacheche`, worktree `.claude/worktrees/c4b`.
 - **Parte 2, «C4b-2: avvisi, Telegram e allineamento»**: Task 9-16, ramo `c4b-avvisi`, worktree `.claude/worktrees/c4b2`. **Solo dopo che la parte 1 è unita su `main`.**
 
-**Come si capisce:** lo dice lo script di verifica, dalla radice del repo. `python3 -B docs/superpowers/plans/2026-11-30-tollgate-c4b-verifica-fine.py 2` dice «lavoro non cominciato (la parte 1 non è ancora unita su main)» finché su `main` non c'è un commit di merge (due genitori) con l'oggetto che comincia con `tollgate C4b-1:`, e «… (la chiusura della parte 1 non è finita)» finché mancano lo stato nel piano principale, il registro o la riga della memoria: in tutti e due i casi si esegue (o si chiude) la parte 1. La parte 2 comincia solo quando lo script con `1` dice «A: lavoro completo, unita su main, …» con uscita 0 e quello con `2` dice «lavoro non cominciato» senza altro (passo 0 della parte 2 in «Ordine» delle istruzioni). Il prompt per `/goal` nomina già la parte: se il prompt e lo script non vanno d'accordo, chiedilo all'utente prima di cominciare.
+**Come si capisce:** lo dice lo script di verifica, dalla radice del repo. `python3 -B docs/superpowers/plans/2026-11-30-tollgate-c4b-verifica-fine.py 2` dice «lavoro non cominciato (la parte 1 non è ancora unita su main)» finché su `main` non c'è un commit di merge (due genitori) con l'oggetto che comincia con `tollgate C4b-1:`, e «… (la chiusura della parte 1 non è finita)» finché mancano lo stato nel piano principale, il registro o la riga della memoria: in tutti e due i casi si esegue (o si chiude) la parte 1. La parte 2 comincia quando lo script con `2` dice «lavoro non cominciato» senza altro: fa fede lui (passo 0 della parte 2 in «Ordine» delle istruzioni, con cosa fare nei due casi che bloccano). Lo script con `1` è solo un'informazione: dopo la chiusura della parte 1 può dire «non finito» sulle condizioni 6.6 o 6.8 per commit arrivati dopo su `main`, e non è un blocco. La parte 2 va lanciata dallo stesso computer della parte 1 (la riga della memoria sta lì). Il prompt per `/goal` nomina già la parte: se il prompt e lo script non vanno d'accordo, chiedilo all'utente prima di cominciare.
 
 ## Cosa fare
 
@@ -92,6 +92,11 @@ Nel primo messaggio, in parole semplici e in poche righe:
 - **Il valore di un token o di una chiave non si legge, non si stampa e non si scrive mai.** Non si aprono `~/.config/tollgate/`, `~/.config/gh/` né alcun `.env`, nemmeno quello nella radice di questo repo.
 - Il repo è pubblico: niente nomi di progetti privati, nome utente, host, login, id, chat id o token nei file.
 - I profili e le regole approvati non si toccano.
+- **Scelte dell'utente dell'1/12/2026** (le conferme stanno nel piano):
+  - le bacheche si accendono da sole dopo l'aggiornamento del plugin (decisione 16);
+  - un comando fermato in attesa della sua approvazione conta come attesa, con l'avviso nella parte 2 (decisione 4);
+  - «Aspettano te» conta tutte le issue aperte assegnate all'utente, anche quelle assegnate a mano (decisione 6);
+  - rispondere da Telegram non entra in C4b: è un'idea per dopo C (piano principale, sezione 8).
 
 ## Punti delicati di C4b
 
@@ -117,7 +122,7 @@ I passi esatti stanno nel piano, sezione «Cosa prepara l'utente»: si copiano d
 
 - **`main`** contiene il nucleo, B, C1, C2 e C4a (merge `1f3b075`, registro in `docs/sdd/2026-11-25-tollgate-c4-ponte-github/`), il piano di C4b (revisione chiusa: «Pronto» al giro 9, 0 critical, 0 important) con i suoi documenti d'esecuzione e il rapporto della sonda di C4b (`Esito: riuscita con differenze`). La spec del nucleo è alla revisione 38. Tutto è inviato a GitHub e la CI di `main` è verde.
 - **Suite:** 4859 test verdi tre volte di fila su Python 3.11 e 3.13 con `PYTHONWARNINGS=error::ResourceWarning`.
-- **Il token delle bacheche** nel file è il login di `gh` del computer, con fra gli altri gli scope `project` e `repo` (scelta dell'utente).
+- **Il token delle bacheche** nel file è un token classico fatto dal sito, con gli scope `project` e `repo`, **scadenza 90 giorni**; non è più il login di `gh` (rapporto della sonda di C4b, `docs/verifiche/2026-11-30-c4b-sonda.md`). Alla scadenza va rifatto dal sito e rimesso con `board token set`: il rapporto prima del merge della parte 1 lo dice all'utente.
 - **C3** (profilo `ci`) non è iniziata e non ha un piano: è indipendente da C4b (regola 3 del piano principale per il numero della revisione della spec).
 - **Sulla macchina:** `gh` 2.46.0 (`gh pr edit` rotto: memoria `github-500-transitorio`), Superpowers 7.0.0. Nessun worktree aperto.
 - **Il repo locale non ha un remoto configurato**: il push di `main` si fa verso il repo pubblico del progetto, con l'indirizzo costruito da `git config user.name` e dopo `spikes/gh-p4/ghguard.py gitcheck` con `P4_PROFILE=p5` (eccezione 1 delle istruzioni).
