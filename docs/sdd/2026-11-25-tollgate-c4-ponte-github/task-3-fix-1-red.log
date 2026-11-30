@@ -1,0 +1,232 @@
+F.FFE...FFEE..F....................................................................................F.........F...FEFEFFEF................
+======================================================================
+ERROR: test_c4_every_id_registered (tests.test_p4_ghguard.C4ProfileTest.test_c4_every_id_registered)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1178, in test_c4_every_id_registered
+    self.no4(*self.gql(name, replaced(variables, path, "X_non_registrato")))
+              ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1138, in gql
+    doc = self.queries.C4_DOCUMENTS[name] if query is None else query
+          ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'C4ProjectChecks'
+
+======================================================================
+ERROR: test_c4_refuses_unknown_query (tests.test_p4_ghguard.C4ProfileTest.test_c4_refuses_unknown_query)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1160, in test_c4_refuses_unknown_query
+    self.no4(*self.gql(name, query=doc + " "))
+              ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1139, in gql
+    f = self.infile({"query": doc, "variables": C4_SAMPLES[name] if variables is None else variables})
+                                                ~~~~~~~~~~^^^^^^
+KeyError: 'C4Checks'
+
+======================================================================
+ERROR: test_c4_repo_names_only_the_probe_repo (tests.test_p4_ghguard.C4ProfileTest.test_c4_repo_names_only_the_probe_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1211, in test_c4_repo_names_only_the_probe_repo
+    self.no4(*self.gql("C4RepoChecks", {"owner": owner, "name": name}))
+              ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1138, in gql
+    doc = self.queries.C4_DOCUMENTS[name] if query is None else query
+          ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'C4RepoChecks'
+
+======================================================================
+ERROR: test_esegui_refuses_after_incomplete_cleanup (tests.test_c4_probe.StopsAndRobustnessTest.test_esegui_refuses_after_incomplete_cleanup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 472, in test_esegui_refuses_after_incomplete_cleanup
+    probe._check_previous(d)
+    ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_check_previous'
+
+======================================================================
+ERROR: test_placeholders_before_the_cut (tests.test_c4_probe.StopsAndRobustnessTest.test_placeholders_before_the_cut)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 503, in test_placeholders_before_the_cut
+    shown = probe._bozza_value({"messages": [message]}, created, [ghguard.OWNER])
+            ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_bozza_value'
+
+======================================================================
+ERROR: test_unexpected_shape_keeps_going (tests.test_c4_probe.StopsAndRobustnessTest.test_unexpected_shape_keeps_going)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 443, in test_unexpected_shape_keeps_going
+    code, out, err = self.controlla(real_gh=real_gh)
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 366, in controlla
+    code = probe.run_controlla(self.work, **kwargs)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/probe.py", line 1079, in run_controlla
+    code = esegui(setup, secret)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/probe.py", line 765, in esegui
+    seen, verdict = step.run(ctx)
+                    ~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/probe.py", line 480, in s22
+    ctx.created.add_issue(issue)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/probe.py", line 201, in add_issue
+    self.data[kind].append({"number": row["number"], "id": row["id"], "node_id": row["node_id"]})
+                                      ~~~^^^^^^^^^^
+KeyError: 'number'
+
+======================================================================
+FAIL: test_c4_allows_product_documents (tests.test_p4_ghguard.C4ProfileTest.test_c4_allows_product_documents)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1154, in test_c4_allows_product_documents
+    self.assertEqual(set(C4_SAMPLES), set(self.queries.C4_DOCUMENTS))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the first set but not the second:
+'C4RepoChecks'
+'C4ProjectChecks'
+Items in the second set but not the first:
+'C4Checks'
+
+======================================================================
+FAIL: test_c4_delete_only_a_live_registered_project (tests.test_p4_ghguard.C4ProfileTest.test_c4_delete_only_a_live_registered_project)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1365, in test_c4_delete_only_a_live_registered_project
+    self.no4(*self.gql("C4DeleteProject", {"projectId": other}))
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1129, in no4
+    self.no(*args, profile="c4")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 60, in no
+    self.assertIsNotNone(ghguard.violation(list(args), profile=profile), " ".join(args))
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None : api --hostname github.com --method POST --include --input /tmp/tollgate p4 guard x18cry2v/c4-tmp/gh-input-2.json graphql
+
+======================================================================
+FAIL: test_c4_duplicate_keys_refused (tests.test_p4_ghguard.C4ProfileTest.test_c4_duplicate_keys_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1377, in test_c4_duplicate_keys_refused
+    self.no4("api", "--method", "POST", "--include", "--input", str(f), "graphql")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1129, in no4
+    self.no(*args, profile="c4")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 60, in no
+    self.assertIsNotNone(ghguard.violation(list(args), profile=profile), " ".join(args))
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None : api --method POST --include --input /tmp/tollgate p4 guard 6cjvwn3h/c4-tmp/gh-dup-1.json graphql
+
+======================================================================
+FAIL: test_c4_malformed_created_refused_with_a_reason (tests.test_p4_ghguard.C4ProfileTest.test_c4_malformed_created_refused_with_a_reason)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1394, in test_c4_malformed_created_refused_with_a_reason
+    self.assertIsInstance(why, str, over)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: None is not an instance of <class 'str'> : {'ids': {'X': 1}}
+
+======================================================================
+FAIL: test_c4_patch_only_closed_and_pull_numbers_of_pulls (tests.test_p4_ghguard.C4ProfileTest.test_c4_patch_only_closed_and_pull_numbers_of_pulls)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1412, in test_c4_patch_only_closed_and_pull_numbers_of_pulls
+    self.no4(*self.rest("PATCH", self.repo("issues/101"), {"state": "open"}))
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1129, in no4
+    self.no(*args, profile="c4")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 60, in no
+    self.assertIsNotNone(ghguard.violation(list(args), profile=profile), " ".join(args))
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None : api --method PATCH --include --input /tmp/tollgate p4 guard 1a2_g6k4/c4-tmp/gh-input-1.json repos/OWNER/REPO-DI-PROVA/issues/101
+
+======================================================================
+FAIL: test_c4_wrapper_does_not_run_git (tests.test_p4_ghguard.C4ProfileTest.test_c4_wrapper_does_not_run_git)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1433, in test_c4_wrapper_does_not_run_git
+    self.assertFalse(mark.exists())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_controlla_passes_on_fakegh (tests.test_c4_probe.ControllaTest.test_controlla_passes_on_fakegh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 141, in test_controlla_passes_on_fakegh
+    self.assertEqual(stat.S_IMODE((self.dir / name).stat().st_mode), 0o600, name)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 436 != 384 : comandi.log
+
+======================================================================
+FAIL: test_dir_must_be_outside_config_dirs (tests.test_c4_probe.RefusalTest.test_dir_must_be_outside_config_dirs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 608, in test_dir_must_be_outside_config_dirs
+    self.assertIn("configurazione", err.getvalue())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'configurazione' not found in 'rifiuto: la sonda su GitHub vero vuole C4_PROBE_REAL=1 (la lancia solo il controller)\n'
+
+======================================================================
+FAIL: test_bozza_keeps_small_numbers_outside_seen (tests.test_c4_probe.StopsAndRobustnessTest.test_bozza_keeps_small_numbers_outside_seen)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 489, in test_bozza_keeps_small_numbers_outside_seen
+    self.assertIn(1, numbers)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: 1 not found in {101, 102, 103, 104, 41, 42}
+
+======================================================================
+FAIL: test_other_account_stops_before_any_write (tests.test_c4_probe.StopsAndRobustnessTest.test_other_account_stops_before_any_write)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 414, in test_other_account_stops_before_any_write
+    self.assertNotIn("account-diverso", json.dumps(created))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'account-diverso' unexpectedly found in '{"viewer": {"id": "U_altro", "login": "account-diverso"}, "logins": ["account-diverso"], "repo": null, "projects": [], "ids": [], "issues": [], "pulls": [], "branches": [], "links": []}'
+
+======================================================================
+FAIL: test_pulisci_is_repeatable (tests.test_c4_probe.StopsAndRobustnessTest.test_pulisci_is_repeatable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 461, in test_pulisci_is_repeatable
+    self.assertEqual(probe.pulisci(setup, secret), 0, err.getvalue())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0 : 
+
+======================================================================
+FAIL: test_rate_limit_stops_the_probe (tests.test_c4_probe.StopsAndRobustnessTest.test_rate_limit_stops_the_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 421, in test_rate_limit_stops_the_probe
+    self.assert_stopped_at("S22")
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 393, in assert_stopped_at
+    self.assertEqual(facts[later]["status"], "non eseguito", later)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'errore' != 'non eseguito'
+- errore
++ non eseguito
+ : S6
+
+======================================================================
+FAIL: test_viewer_failure_stops_before_any_write (tests.test_c4_probe.StopsAndRobustnessTest.test_viewer_failure_stops_before_any_write)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 401, in test_viewer_failure_stops_before_any_write
+    self.assert_stopped_at("S20")
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 393, in assert_stopped_at
+    self.assertEqual(facts[later]["status"], "non eseguito", later)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'errore' != 'non eseguito'
+- errore
++ non eseguito
+ : S19
+
+----------------------------------------------------------------------
+Ran 137 tests in 202.363s
+
+FAILED (failures=13, errors=6)

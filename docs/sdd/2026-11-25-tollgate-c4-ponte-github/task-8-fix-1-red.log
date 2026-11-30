@@ -1,0 +1,44 @@
+$ python3 -B -m unittest tests.test_outbound tests.test_outbound_canaries
+FAIL: test_field_types (tests.test_outbound.FieldsTest.test_field_types)
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='[x](//evil.example/x)')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='<a href=//evil.example/x>x</a>')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='//evil.example/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='https&#58;//evil.example/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='//1.2.3.4/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='«/tmp/x»')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='“/tmp/x”')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='‘~/x’')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='/TMP/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='/users/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='\\\\server\\share')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='\ufeff/tmp/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='\u2060/tmp/x')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='utente\u200c-finto')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='ghp_AAAA\u200cAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='macchina\xad-finta')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='https://github.com/utente-finto:22')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='https://github.com/#utente-finto')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings) (text='https://github.com/utente-finto.macchina-finta/r')
+FAIL: test_forbidden_strings (tests.test_outbound.StringsTest.test_forbidden_strings)
+FAIL: test_links_and_routes_pass (tests.test_outbound.StringsTest.test_links_and_routes_pass) (text='«https://github.com/o/r/issues/3»')
+FAIL: test_links_and_routes_pass (tests.test_outbound.StringsTest.test_links_and_routes_pass) (text='https://github.com/o/r/issues/3!')
+FAIL: test_links_and_routes_pass (tests.test_outbound.StringsTest.test_links_and_routes_pass) (text='“https://github.com/utente-finto/r”')
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'issue': True})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'issue': -1})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'issue': 1.5})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'issue': '12'})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'work': 0})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'work': True})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'work': '1'})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments) (kw={'work': -2})
+FAIL: test_submit_checks_arguments (tests.test_outbound_canaries.CanaryTest.test_submit_checks_arguments)
+Ran 23 tests in 0.732s
+FAILED (failures=33)
+
+# I1: il rivelatore di 4601a71 (submit_callers) sulle forme della tabella della revisione
+'from tollgate_core import ghqueue as queue\nqueue.submit(1)' NON VISTO
+'from . import ghqueue as gq\ngq.submit(1)' NON VISTO
+'import tollgate_core.ghqueue as gq\ngq.submit(1)' NON VISTO
+'from . import ghqueue\nq = ghqueue\nq.submit(1)' NON VISTO
+'from .ghqueue import _enqueue\n_enqueue(1)' NON VISTO
+'from tollgate_core import ghqueue\nghqueue._enqueue(1)' NON VISTO

@@ -1,0 +1,235 @@
+E.EEEFFFFFFF..E....F..F....FF.F.E......F......F..
+======================================================================
+ERROR: test_active_block (tests.test_ghqueue.BlockAndSummaryTest.test_active_block)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 421, in test_active_block
+    self.assertIsNone(ghqueue.active_block(self.conn, now=T0))
+                      ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'active_block'
+
+======================================================================
+ERROR: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{guasto')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 448, in test_corrupt_block_is_dberror
+    call()
+    ~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 445, in <lambda>
+    lambda: ghqueue.active_block(self.conn, now=T0),
+            ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'active_block'
+
+======================================================================
+ERROR: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='[]')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 448, in test_corrupt_block_is_dberror
+    call()
+    ~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 445, in <lambda>
+    lambda: ghqueue.active_block(self.conn, now=T0),
+            ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'active_block'
+
+======================================================================
+ERROR: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='"testo"')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 448, in test_corrupt_block_is_dberror
+    call()
+    ~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 445, in <lambda>
+    lambda: ghqueue.active_block(self.conn, now=T0),
+            ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'active_block'
+
+======================================================================
+ERROR: test_corrupt_payload_stops_only_its_group (tests.test_ghqueue.DueTest.test_corrupt_payload_stops_only_its_group)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/db.py", line 44, in load_json
+    value = json.loads(raw if raw else ("{}" if kind is dict else "[]"))
+  File "/usr/lib/python3.13/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/usr/lib/python3.13/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/json/decoder.py", line 361, in raw_decode
+    obj, end = self.scan_once(s, idx)
+               ~~~~~~~~~~~~~~^^^^^^^^
+json.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 389, in test_corrupt_payload_stops_only_its_group
+    self.assertEqual([i.key for i in ghqueue.due(self.conn, now=T0)], [b1])
+                                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghqueue.py", line 115, in due
+    items.append(_item(row))
+                 ~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghqueue.py", line 98, in _item
+    load_json(row["payload"], "gh_queue.payload", dict), row["rev"], row["state"],
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/db.py", line 46, in load_json
+    raise DbError(f"il campo {what} del DB non è un JSON leggibile: {e}") from e
+tollgate_core.db.DbError: il campo gh_queue.payload del DB non è un JSON leggibile: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)
+
+======================================================================
+ERROR: test_abandon_with_stale_rev_keeps_new_payload (tests.test_ghqueue.FailureTest.test_abandon_with_stale_rev_keeps_new_payload)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 278, in test_abandon_with_stale_rev_keeps_new_payload
+    self.assertIs(ghqueue.abandon(self.conn, item.id, now=T0, rev=item.rev), False)
+                  ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: abandon() got an unexpected keyword argument 'rev'
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"reason": "rate_limit", "until": "domani", "strikes": 1}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"reason": "rate_limit", "until": 12, "strikes": 1}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"reason": "rate_limit", "until": null, "strikes": 1}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"reason": "boh", "until": null, "strikes": 1}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"until": null, "strikes": 1}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"reason": "auth", "until": null, "strikes": "uno"}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_corrupt_block_is_dberror (tests.test_ghqueue.BlockAndSummaryTest.test_corrupt_block_is_dberror) (raw='{"reason": "auth", "until": null}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 447, in test_corrupt_block_is_dberror
+    with self.assertRaisesRegex(db.DbError, "gh_block"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: DbError not raised
+
+======================================================================
+FAIL: test_abandoned_stays_with_same_payload (tests.test_ghqueue.EnqueueTest.test_abandoned_stays_with_same_payload)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 129, in test_abandoned_stays_with_same_payload
+    self.assertEqual(self.put("field_value", payload, now=T0 + timedelta(hours=1))[0], "kept")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'replaced' != 'kept'
+- replaced
++ kept
+
+
+======================================================================
+FAIL: test_keep_ignores_existing (tests.test_ghqueue.EnqueueTest.test_keep_ignores_existing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 94, in test_keep_ignores_existing
+    self.assertTrue(ghqueue.abandon(self.conn, self.ident(k2), now=T0))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true
+
+======================================================================
+FAIL: test_replace_on_pending_resets_attempts_and_restarts (tests.test_ghqueue.EnqueueTest.test_replace_on_pending_resets_attempts_and_restarts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 155, in test_replace_on_pending_resets_attempts_and_restarts
+    self.assertEqual((r["attempts"], r["error_class"], r["next_at"]), (0, None, clock.fmt(later)))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, None, '2026-11-30T10:00:00.000000Z') != (0, None, '2026-11-29T10:05:00.000000Z')
+
+First differing element 2:
+'2026-11-30T10:00:00.000000Z'
+'2026-11-29T10:05:00.000000Z'
+
+- (0, None, '2026-11-30T10:00:00.000000Z')
+?                    ^^     ^
+
++ (0, None, '2026-11-29T10:05:00.000000Z')
+?                    ^^     ^
+
+
+======================================================================
+FAIL: test_replace_updates_work (tests.test_ghqueue.EnqueueTest.test_replace_updates_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 143, in test_replace_updates_work
+    self.assertEqual(self.row(key)["work"], work)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 1
+
+======================================================================
+FAIL: test_abandon (tests.test_ghqueue.FailureTest.test_abandon)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 269, in test_abandon
+    self.assertIs(ghqueue.abandon(self.conn, ident, now=later), True)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not True
+
+======================================================================
+FAIL: test_writes_only_on_pending (tests.test_ghqueue.FailureTest.test_writes_only_on_pending)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 293, in test_writes_only_on_pending
+    self.assertEqual(ghqueue.mark_failed(self.conn, ident, "transient", now=later), "ignored")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'abandoned' != 'ignored'
+- abandoned
++ ignored
+
+
+======================================================================
+FAIL: test_kind_is_frozen (tests.test_outbound.KindsTest.test_kind_is_frozen)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_outbound.py", line 54, in test_kind_is_frozen
+    with self.assertRaises(TypeError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: TypeError not raised
+
+----------------------------------------------------------------------
+Ran 40 tests in 0.811s
+
+FAILED (failures=14, errors=6)

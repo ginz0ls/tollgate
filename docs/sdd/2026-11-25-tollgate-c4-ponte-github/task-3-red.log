@@ -1,0 +1,197 @@
+EEEEEEEEEEEE..................................................................................E
+======================================================================
+ERROR: test_c4_allows_product_documents (tests.test_p4_ghguard.C4ProfileTest.test_c4_allows_product_documents)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_create_project_title_prefix (tests.test_p4_ghguard.C4ProfileTest.test_c4_create_project_title_prefix)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_every_id_registered (tests.test_p4_ghguard.C4ProfileTest.test_c4_every_id_registered)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_forbidden (tests.test_p4_ghguard.C4ProfileTest.test_c4_forbidden)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_hostname_optional_and_auth_status (tests.test_p4_ghguard.C4ProfileTest.test_c4_hostname_optional_and_auth_status)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_id_variables_named_id (tests.test_p4_ghguard.C4ProfileTest.test_c4_id_variables_named_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_refuses_unknown_query (tests.test_p4_ghguard.C4ProfileTest.test_c4_refuses_unknown_query)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_repo_names_only_the_probe_repo (tests.test_p4_ghguard.C4ProfileTest.test_c4_repo_names_only_the_probe_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_rest_forms_of_the_probe (tests.test_p4_ghguard.C4ProfileTest.test_c4_rest_forms_of_the_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_rest_only_probe_repo (tests.test_p4_ghguard.C4ProfileTest.test_c4_rest_only_probe_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_wrapper_keeps_gh_token_and_refuses_other_repo (tests.test_p4_ghguard.C4ProfileTest.test_c4_wrapper_keeps_gh_token_and_refuses_other_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_other_profiles_unchanged (tests.test_p4_ghguard.C4ProfileTest.test_other_profiles_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1114, in setUp
+    self.queries = load_c4_queries()
+                   ~~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_p4_ghguard.py", line 1054, in load_c4_queries
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 1022, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 1159, in get_code
+  File "<frozen importlib._bootstrap_external>", line 1217, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/spikes/c4/queries.py'
+
+======================================================================
+ERROR: test_c4_probe (unittest.loader._FailedTest.test_c4_probe)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_c4_probe
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 20, in <module>
+    from tollgate_core import ghqueries
+ImportError: cannot import name 'ghqueries' from 'tollgate_core' (/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/__init__.py)
+
+
+----------------------------------------------------------------------
+Ran 95 tests in 2.153s
+
+FAILED (errors=13)

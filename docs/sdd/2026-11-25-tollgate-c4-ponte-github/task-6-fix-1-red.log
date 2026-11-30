@@ -1,0 +1,343 @@
+.........................FEFF.FFFEEEEEEEEFFFFFFE.............
+======================================================================
+ERROR: test_field_name_ending_with_dot (tests.test_ghops.FixRound1Test.test_field_name_ending_with_dot)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 707, in test_field_name_ending_with_dot
+    self.assertTrue(ghops._field_absent(reply, "Fetta."))
+                    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 304, in _field_absent
+    raise _failed(reply, "FieldByName", "board")
+tollgate_core.ghops.CallFailed: FieldByName: rejected (HTTP 200)
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='issue', payload={'title': 't', 'slot': 's'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 534, in _run_issue
+    return create_issue(cl, _repo(t), t.key, p["title"], p["body"])
+                                                         ~^^^^^^^^
+KeyError: 'body'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='project', payload={})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 498, in _run_project
+    return dict(find_or_create_project(cl, p["title"]))
+                                           ~^^^^^^^^^
+KeyError: 'title'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='field', payload={'project': 'Bacheca', 'name': 'x'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 502, in _run_field
+    made = find_or_create_field(cl, find_or_create_project(cl, p["project"]), p["name"], p["data_type"],
+                                                                                         ~^^^^^^^^^^^^^
+KeyError: 'data_type'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='item', payload={'project': 'Bacheca'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 508, in _run_item
+    _issue(cl, _repo(t), p["issue"])          # il `node_id` prima di creare il Project
+                         ~^^^^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='draft', payload={'project': 'Bacheca', 'title': 't'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 513, in _run_draft
+    return upsert_draft(cl, find_or_create_project(cl, p["project"]), t.key, p["title"], p["body"])
+                                                                                         ~^^^^^^^^
+KeyError: 'body'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='sub_issue', payload={'parent': 7})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 538, in _run_sub_issue
+    return link_sub_issue(cl, _repo(t), p["parent"], p["child"])
+                                                     ~^^^^^^^^^
+KeyError: 'child'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='blocked_by', payload={'blocking': 8})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 542, in _run_blocked_by
+    return add_blocked_by(cl, _repo(t), p["issue"], p["blocking"])
+                                        ~^^^^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='comment', payload={'issue': 7, 'slot': 'c'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 546, in _run_comment
+    return comment(cl, _repo(t), p["issue"], t.key, p["body"])
+                                                    ~^^^^^^^^
+KeyError: 'body'
+
+======================================================================
+ERROR: test_unexpected_ids_are_transient (tests.test_ghops.FixRound1Test.test_unexpected_ids_are_transient)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 744, in test_unexpected_ids_are_transient
+    self.assertEqual(ghops._field_value(options, "option", "uno", 200), {"singleSelectOptionId": "O1"})
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: _field_value() takes 2 positional arguments but 4 were given
+
+======================================================================
+FAIL: test_existing_field_of_another_type_is_rejected (tests.test_ghops.FixRound1Test.test_existing_field_of_another_type_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 715, in test_existing_field_of_another_type_is_rejected
+    failed = self.failed("field", {"project": BOARD, "name": "Fetta", "data_type": "SINGLE_SELECT",
+                                   "options": ["uno"]})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 94, in failed
+    with self.assertRaises(ghops.CallFailed) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CallFailed not raised
+
+======================================================================
+FAIL: test_field_value_adds_item_once_per_drain (tests.test_ghops.FixRound1Test.test_field_value_adds_item_once_per_drain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 670, in test_field_value_adds_item_once_per_drain
+    self.assertEqual(self.names().count("AddItem"), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_field_value_checks_before_add_item (tests.test_ghops.FixRound1Test.test_field_value_checks_before_add_item)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 654, in test_field_value_checks_before_add_item
+    self.assertNotIn("AddItem", self.names())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'AddItem' unexpectedly found in ['issue_get', 'FindProject', 'AddItem', 'FieldByName']
+
+======================================================================
+FAIL: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='assignee', payload={'issue': 7, 'on': True})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 94, in failed
+    with self.assertRaises(ghops.CallFailed) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CallFailed not raised
+
+======================================================================
+FAIL: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='assignee', payload={'issue': 7, 'on': 'forse'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 735, in test_malformed_payloads_are_rejected
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 94, in failed
+    with self.assertRaises(ghops.CallFailed) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CallFailed not raised
+
+======================================================================
+FAIL: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='field_value', payload={'project': 'Bacheca', 'target': 'altro', 'issue': 7, 'field': 'Nota', 'value': {'text': 'x'}})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 736, in test_malformed_payloads_are_rejected
+    self.assertEqual((failed.error_class, failed.status, failed.client),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     ("rejected", None, ghops.OPS[kind].client))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('transient', None, 'board') != ('rejected', None, 'board')
+
+First differing element 0:
+'transient'
+'rejected'
+
+- ('transient', None, 'board')
+?    ----- ^^
+
++ ('rejected', None, 'board')
+?   +++++  ^
+
+
+======================================================================
+FAIL: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected) (kind='field_value', payload={'project': 'Bacheca', 'target': 'issue', 'field': 'Nota', 'value': {'text': 'x'}})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 736, in test_malformed_payloads_are_rejected
+    self.assertEqual((failed.error_class, failed.status, failed.client),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     ("rejected", None, ghops.OPS[kind].client))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('transient', None, 'agent') != ('rejected', None, 'board')
+
+First differing element 0:
+'transient'
+'rejected'
+
+- ('transient', None, 'agent')
++ ('rejected', None, 'board')
+
+======================================================================
+FAIL: test_malformed_payloads_are_rejected (tests.test_ghops.FixRound1Test.test_malformed_payloads_are_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 738, in test_malformed_payloads_are_rejected
+    self.assertEqual(self.calls(), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'argv': ['api', '--method', 'POST', '--i[4601 chars]nt'}] != []
+
+First list contains 13 additional elements.
+First extra element 0:
+{'argv': ['api', '--method', 'POST', '--include', '--input', '/tmp/tollgate-test-uwq9fubk/tmp/gh-input-ldzxjcmv.json', 'graphql'], 'cwd': '/tmp/tollgate-test-uwq9fubk', 'auth': 'agent', 'inputs': ['{"query": "query Viewer { viewer { id login } }", "variables": {}}']}
+
+Diff is 6348 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_missing_dependencies_carry_the_read_status (tests.test_ghops.FixRound1Test.test_missing_dependencies_carry_the_read_status)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 627, in test_missing_dependencies_carry_the_read_status
+    self.assertEqual((failed.error_class, failed.status), ("transient", 200))          # campo assente
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('transient', None) != ('transient', 200)
+
+First differing element 1:
+None
+200
+
+- ('transient', None)
+?               ^^^^
+
++ ('transient', 200)
+?               ^^^
+
+
+======================================================================
+FAIL: test_next_page_without_cursor_is_unexpected_shape (tests.test_ghops.FixRound1Test.test_next_page_without_cursor_is_unexpected_shape)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 684, in test_next_page_without_cursor_is_unexpected_shape
+    self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "board"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('transient', None, 'board') != ('transient', 200, 'board')
+
+First differing element 1:
+None
+200
+
+- ('transient', None, 'board')
+?               ^^^^
+
++ ('transient', 200, 'board')
+?               ^^^
+
+
+======================================================================
+FAIL: test_refusals_without_a_call_have_no_status (tests.test_ghops.FixRound1Test.test_refusals_without_a_call_have_no_status)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 646, in test_refusals_without_a_call_have_no_status
+    self.assertEqual(self.calls(), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'argv': ['api', '--include', 'repos/prov[3317 chars]}']}] != []
+
+First list contains 8 additional elements.
+First extra element 0:
+{'argv': ['api', '--include', 'repos/prova/flow/issues/7'], 'cwd': '/tmp/tollgate-test-0puk9nyz', 'auth': 'agent'}
+
+Diff is 4537 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_too_many_pages_carries_status (tests.test_ghops.FixRound1Test.test_too_many_pages_carries_status)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 694, in test_too_many_pages_carries_status
+    self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "agent"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('transient', None, 'agent') != ('transient', 200, 'agent')
+
+First differing element 1:
+None
+200
+
+- ('transient', None, 'agent')
+?               ^^^^
+
++ ('transient', 200, 'agent')
+?               ^^^
+
+
+----------------------------------------------------------------------
+Ran 49 tests in 31.838s
+
+FAILED (failures=12, errors=10)

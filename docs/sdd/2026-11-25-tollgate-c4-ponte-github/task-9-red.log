@@ -1,0 +1,22 @@
+# RED: test del Task 9 su cbbbf65 (senza il codice del task)
+== python3 -B -m unittest tests.test_ghdrain
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+== python3 -B -m unittest tests.test_board_cli
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+== python3 -B -m unittest tests.test_outbound_canaries
+'tollgate_core/ghdrain.py' : un modulo importa ghqueue senza stare in COVERED_PRODUCERS o QUEUE_READERS
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.940s
+
+FAILED (failures=1, errors=2)

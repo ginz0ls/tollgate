@@ -1,0 +1,7 @@
+$ python3 -B -m unittest tests.test_outbound tests.test_outbound_canaries tests.test_ghqueue tests.test_analysis_isolation tests.test_layers
+== python3.11
+Ran 69 tests in 1.867s
+OK
+== python3
+Ran 69 tests in 1.946s
+OK

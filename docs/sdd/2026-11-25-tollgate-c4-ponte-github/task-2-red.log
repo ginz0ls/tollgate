@@ -1,0 +1,42 @@
+FAIL: test_board_coordinator_only (tests.test_check_cli_calls.CliCallsTest.test_board_coordinator_only)
+C4a, decisione 4: `board` è del coordinatore (e `set`/`remove` vogliono un terminale).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_cli_calls.py", line 223, in test_board_coordinator_only
+    self.assertEqual(r.exit, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_mapping (tests.test_hook_engine.AdapterTest.test_mapping) (name='PreToolUse-Read')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_hook_engine.py", line 124, in test_mapping
+    self.assertEqual(ev.kind if ev else None, kind)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'pre_read'
+
+======================================================================
+FAIL: test_mapping (tests.test_hook_engine.AdapterTest.test_mapping) (name='PreToolUse-Grep')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_hook_engine.py", line 124, in test_mapping
+    self.assertEqual(ev.kind if ev else None, kind)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'pre_read'
+
+======================================================================
+FAIL: test_mapping (tests.test_hook_engine.AdapterTest.test_mapping)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_hook_engine.py", line 126, in test_mapping
+    self.assertIn("pre_read", INPUT_EVENTS)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'pre_read' not found in ('session_start', 'prompt_expansion', 'pre_edit', 'post_edit', 'pre_bash', 'post_bash', 'pre_agent', 'post_agent', 'pre_send_message', 'pre_mcp', 'subagent_start', 'subagent_stop', 'subagent_handback', 'post_skill', 'prompt_submit', 'post_lookup', 'pre_question', 'post_question')
+
+----------------------------------------------------------------------
+Ran 241 tests in 179.148s
+
+FAILED (failures=26, errors=5)
+
+[exited with code 0]

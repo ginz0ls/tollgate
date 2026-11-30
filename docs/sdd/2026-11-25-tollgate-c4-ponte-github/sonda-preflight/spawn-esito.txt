@@ -1,0 +1,22 @@
+#### python3
+test_fork_with_live_thread_warns (__main__.SpawnProbe.test_fork_with_live_thread_warns) ... 
+[(3, 13)] avvisi del fork con un thread vivo: ['DeprecationWarning']
+ok
+test_spawn_leaves_no_zombie (__main__.SpawnProbe.test_spawn_leaves_no_zombie) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.096s
+
+OK
+rc=0
+#### python3.11
+test_fork_with_live_thread_warns (__main__.SpawnProbe.test_fork_with_live_thread_warns) ... 
+[(3, 11)] avvisi del fork con un thread vivo: []
+ok
+test_spawn_leaves_no_zombie (__main__.SpawnProbe.test_spawn_leaves_no_zombie) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.149s
+
+OK
+rc=0

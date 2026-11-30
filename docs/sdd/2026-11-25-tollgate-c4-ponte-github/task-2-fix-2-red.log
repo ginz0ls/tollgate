@@ -1,0 +1,115 @@
+FFFFFFFFFF.F
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={}, tool='Grep', ti={'pattern': 'x', 'path': '/tmp/tollgate wrapper 43048xhy/dotfile/tollgate'}, cwd='None')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={}, tool='Grep', ti={'pattern': 'x', 'path': 'tollgate'}, cwd='/tmp/tollgate wrapper 43048xhy/dotfile')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={}, tool='Grep', ti={'pattern': 'x'}, cwd='/tmp/tollgate wrapper 43048xhy/dotfile/tollgate')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={}, tool='Read', ti={'file_path': '/tmp/tollgate wrapper 43048xhy/dotfile/tollgate/altro'}, cwd='None')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={}, tool='Grep', ti={'pattern': 'x', 'path': '/tmp/tollgate wrapper 43048xhy/dotfile/./tollgate'}, cwd='None')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={'BASH_COMPAT': '3.2'}, tool='Grep', ti={'pattern': 'x', 'path': '/tmp/tollgate wrapper 43048xhy/dotfile/tollgate'}, cwd='None')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={'BASH_COMPAT': '3.2'}, tool='Grep', ti={'pattern': 'x', 'path': 'tollgate'}, cwd='/tmp/tollgate wrapper 43048xhy/dotfile')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={'BASH_COMPAT': '3.2'}, tool='Grep', ti={'pattern': 'x'}, cwd='/tmp/tollgate wrapper 43048xhy/dotfile/tollgate')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={'BASH_COMPAT': '3.2'}, tool='Read', ti={'file_path': '/tmp/tollgate wrapper 43048xhy/dotfile/tollgate/altro'}, cwd='None')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_pretool_linked_config_real_path_runs_python (tests.test_wrapper.WrapperTest.test_pretool_linked_config_real_path_runs_python) (compat={'BASH_COMPAT': '3.2'}, tool='Grep', ti={'pattern': 'x', 'path': '/tmp/tollgate wrapper 43048xhy/dotfile/./tollgate'}, cwd='None')
+Con `~/.config` collegamento, un percorso che contiene `/tollgate` passa a Python, che
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 436, in test_pretool_linked_config_real_path_runs_python
+    self.assertTrue(ran, "Python non è partito")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Python non è partito
+
+======================================================================
+FAIL: test_linked_config_real_path_denied_by_whole_chain (tests.test_wrapper.WrapperTest.test_linked_config_real_path_denied_by_whole_chain) (tool='Grep')
+La catena intera (wrapper vero, programma vero) nega il `Grep` sulla cartella reale e
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 470, in test_linked_config_real_path_denied_by_whole_chain
+    self.assertEqual(r.returncode, 2, r.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : 
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.609s
+
+FAILED (failures=11)

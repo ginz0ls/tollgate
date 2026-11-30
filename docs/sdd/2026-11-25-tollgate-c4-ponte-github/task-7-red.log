@@ -1,0 +1,76 @@
+..............F.........FF................EE........................
+======================================================================
+ERROR: test_ghqueue (unittest.loader._FailedTest.test_ghqueue)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_ghqueue
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghqueue.py", line 10, in <module>
+    from tollgate_core import clock, db, events, ghqueue
+ImportError: cannot import name 'ghqueue' from 'tollgate_core' (/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/__init__.py)
+
+
+======================================================================
+ERROR: test_outbound (unittest.loader._FailedTest.test_outbound)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_outbound
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_outbound.py", line 5, in <module>
+    from tollgate_analysis import outbound
+ImportError: cannot import name 'outbound' from 'tollgate_analysis' (/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_analysis/__init__.py)
+
+
+======================================================================
+FAIL: test_latest_version_is_8 (tests.test_db.MigrationV4Test.test_latest_version_is_8)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_db.py", line 199, in test_latest_version_is_8
+    self.assertEqual(db.latest_version(), 8)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 7 != 8
+
+======================================================================
+FAIL: test_migration_8_creates_gh_queue (tests.test_db.MigrationV8Test.test_migration_8_creates_gh_queue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_db.py", line 426, in test_migration_8_creates_gh_queue
+    self.assertEqual(set(info), GH_QUEUE_COLUMNS)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'work'
+'state'
+'id'
+'error_class'
+'kind'
+'issue'
+'next_at'
+'rev'
+'key'
+'result'
+'created_at'
+'payload'
+'repo_key'
+'attempts'
+'updated_at'
+
+======================================================================
+FAIL: test_migration_8_from_7_keeps_rows_and_backs_up (tests.test_db.MigrationV8Test.test_migration_8_from_7_keeps_rows_and_backs_up)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_db.py", line 472, in test_migration_8_from_7_keeps_rows_and_backs_up
+    self.assertEqual(conn.execute(
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+        "SELECT value FROM meta WHERE key='schema_version'").fetchone()[0], "8")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '7' != '8'
+- 7
++ 8
+
+
+----------------------------------------------------------------------
+Ran 68 tests in 5.692s
+
+FAILED (failures=3, errors=2)

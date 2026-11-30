@@ -1,0 +1,11 @@
+ERROR: test_exception_anywhere_in_item_fails_it (tests.test_ghdrain.DrainRobustnessTest.test_exception_anywhere_in_item_fails_it)
+ERROR: test_row_and_event_in_one_transaction (tests.test_ghdrain.DrainRobustnessTest.test_row_and_event_in_one_transaction)
+FAIL: test_errors_log_is_short_and_plain (tests.test_ghdrain.DrainRobustnessTest.test_errors_log_is_short_and_plain)
+FAIL: test_unreadable_token_never_kicks (tests.test_ghdrain.DrainRobustnessTest.test_unreadable_token_never_kicks)
+FAIL: test_force_respects_first_wait_for_check_first (tests.test_ghdrain.DrainTest.test_force_respects_first_wait_for_check_first)
+FAIL: test_clear_block_warning_on_stderr (tests.test_board_cli.QueueCommandsTest.test_clear_block_warning_on_stderr)
+FAIL: test_retry_and_status_json (tests.test_board_cli.QueueCommandsTest.test_retry_and_status_json)
+FAIL: test_status_plain_words (tests.test_board_cli.QueueCommandsTest.test_status_plain_words)
+FAIL: test_sync_prints_summary (tests.test_board_cli.QueueCommandsTest.test_sync_prints_summary)
+Ran 52 tests in 42.904s
+FAILED (failures=7, errors=2)

@@ -1,0 +1,43 @@
+2026-11-27T12:12:01Z
+#### interprete del driver: python3 (Python 3.13.5)
+== a-full (PF_MODE=full, evento SessionStart, nipote dorme 8.0 s, cane da guardia a 1+2 s)
+wrapper: uscita 0 dopo 0.227 s; stdout='OUT\n' stderr=''
+nipote: pid sid ppid fds = 1284718 sid=1284717 ppid=1646 fds=[0, 1, 2, 3, 4] (sid del driver 1284050)
+t=0.28 s: nipote vivo=True, sentinella=False
+t=4.00 s (oltre il cane da guardia): nipote vivo=True, sentinella=False
+il driver non ha figli (nessuno zombie suo)
+t=8.32 s: sentinella=True (1795781530.153 ppid=1646)
+dopo la sentinella: nipote vivo=False
+ESITO a-full: OK
+== b-noclose (PF_MODE=noclose, evento SessionStart, nipote dorme 8.0 s, cane da guardia a 1+2 s)
+wrapper: uscita 0 dopo 0.408 s; stdout='OUT\n' stderr=''
+nipote: pid sid ppid fds = 1287397 sid=1287396 ppid=1646 fds=[0, 1, 2, 3, 4] (sid del driver 1284050)
+t=0.46 s: nipote vivo=True, sentinella=False
+t=4.00 s (oltre il cane da guardia): nipote vivo=True, sentinella=False
+il driver non ha figli (nessuno zombie suo)
+t=8.42 s: sentinella=True (1795781539.039 ppid=1646)
+dopo la sentinella: nipote vivo=False
+ESITO b-noclose: OK
+TOTALE: OK
+rc=0
+#### interprete del driver: python3.11 (Python 3.11.16)
+== a-full (PF_MODE=full, evento SessionStart, nipote dorme 8.0 s, cane da guardia a 1+2 s)
+wrapper: uscita 0 dopo 0.700 s; stdout='OUT\n' stderr=''
+nipote: pid sid ppid fds = 1289792 sid=1289790 ppid=1646 fds=[0, 1, 2, 3, 4] (sid del driver 1284050)
+t=0.75 s: nipote vivo=True, sentinella=False
+t=4.00 s (oltre il cane da guardia): nipote vivo=True, sentinella=False
+il driver non ha figli (nessuno zombie suo)
+t=8.81 s: sentinella=True (1795781548.560 ppid=1646)
+dopo la sentinella: nipote vivo=False
+ESITO a-full: OK
+== b-noclose (PF_MODE=noclose, evento SessionStart, nipote dorme 8.0 s, cane da guardia a 1+2 s)
+wrapper: uscita 0 dopo 0.453 s; stdout='OUT\n' stderr=''
+nipote: pid sid ppid fds = 1291954 sid=1291953 ppid=1646 fds=[0, 1, 2, 3, 4] (sid del driver 1284050)
+t=0.50 s: nipote vivo=True, sentinella=False
+t=4.00 s (oltre il cane da guardia): nipote vivo=True, sentinella=False
+il driver non ha figli (nessuno zombie suo)
+t=8.52 s: sentinella=True (1795781557.495 ppid=1646)
+dopo la sentinella: nipote vivo=False
+ESITO b-noclose: OK
+TOTALE: OK
+rc=0

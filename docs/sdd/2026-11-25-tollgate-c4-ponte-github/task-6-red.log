@@ -1,0 +1,689 @@
+EEEEEEEEEEEEEEEEEEEEEEEEEEEEEFEEEEEEEEEEEFEEEEEEEEEEEEE
+======================================================================
+ERROR: test_comment_check_reads_all_pages (tests.test_ghops.CheckFirstTest.test_comment_check_reads_all_pages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 474, in test_comment_check_reads_all_pages
+    mark = ghops.marker("comment", self.target("comment").key)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 61, in marker
+    raise NotImplementedError
+NotImplementedError
+
+======================================================================
+ERROR: test_draft_check_reads_all_pages (tests.test_ghops.CheckFirstTest.test_draft_check_reads_all_pages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 460, in test_draft_check_reads_all_pages
+    self.run_op("project", {"title": BOARD})
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_draft_updates_title_and_body_with_draft_id (tests.test_ghops.CheckFirstTest.test_draft_updates_title_and_body_with_draft_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 444, in test_draft_updates_title_and_body_with_draft_id
+    made = self.run_op("draft", {"project": BOARD, "title": "Bozza", "body": "corpo"}, cl)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'draft'
+
+======================================================================
+ERROR: test_field_value_missing_field_is_transient (tests.test_ghops.CheckFirstTest.test_field_value_missing_field_is_transient)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 393, in test_field_value_missing_field_is_transient
+    self.run_op("project", {"title": BOARD})
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_field_value_on_draft_finds_card (tests.test_ghops.CheckFirstTest.test_field_value_on_draft_finds_card)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 424, in test_field_value_on_draft_finds_card
+    self.run_op("project", {"title": BOARD})
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_field_value_sets_each_kind (tests.test_ghops.CheckFirstTest.test_field_value_sets_each_kind)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 402, in test_field_value_sets_each_kind
+    self.run_op("field", {"project": BOARD, "name": "Fetta", "data_type": "SINGLE_SELECT",
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                          "options": ["uno", "due"]}, cl)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field'
+
+======================================================================
+ERROR: test_issue_check_skips_pull_requests (tests.test_ghops.CheckFirstTest.test_issue_check_skips_pull_requests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 486, in test_issue_check_skips_pull_requests
+    mark = ghops.marker("issue", self.target("issue").key)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 61, in marker
+    raise NotImplementedError
+NotImplementedError
+
+======================================================================
+ERROR: test_item_creates_missing_project (tests.test_ghops.CheckFirstTest.test_item_creates_missing_project)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 379, in test_item_creates_missing_project
+    made = self.run_op("item", {"project": BOARD, "issue": 7})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'item'
+
+======================================================================
+ERROR: test_item_repeat_safe (tests.test_ghops.CheckFirstTest.test_item_repeat_safe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 386, in test_item_repeat_safe
+    first = self.run_op("item", {"project": BOARD, "issue": 7})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'item'
+
+======================================================================
+ERROR: test_board_op_without_token_is_auth_board (tests.test_ghops.ClientTest.test_board_op_without_token_is_auth_board)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 213, in test_board_op_without_token_is_auth_board
+    failed = self.failed("project", {"title": BOARD}, self.clients(board=False))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_call_failed_names_client (tests.test_ghops.ClientTest.test_call_failed_names_client)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 208, in test_call_failed_names_client
+    failed = self.failed("item", {"project": BOARD, "issue": 7})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'item'
+
+======================================================================
+ERROR: test_errors_raise_call_failed (tests.test_ghops.ClientTest.test_errors_raise_call_failed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 219, in test_errors_raise_call_failed
+    failed = self.failed("issue", {"title": "t", "body": "b", "slot": "s"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_viewer_and_repo_counts (tests.test_ghops.ClientTest.test_viewer_and_repo_counts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 234, in test_viewer_and_repo_counts
+    self.assertEqual(ghops.viewer(cl, "board"), ghops.Viewer("U_bacheca", "bacheca"))
+                     ~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 65, in viewer
+    raise NotImplementedError
+NotImplementedError
+
+======================================================================
+ERROR: test_comment_after_500_does_not_duplicate (tests.test_ghops.CreateAfter500Test.test_comment_after_500_does_not_duplicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 371, in test_comment_after_500_does_not_duplicate
+    made = self.twice("comment", {"issue": 7, "body": "Commento", "slot": "x"}, f"POST {REPO}/issues/7/comments")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 313, in twice
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'comment'
+
+======================================================================
+ERROR: test_draft_after_500_does_not_duplicate (tests.test_ghops.CreateAfter500Test.test_draft_after_500_does_not_duplicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 335, in test_draft_after_500_does_not_duplicate
+    made = self.twice("draft", {"project": BOARD, "title": "Bozza", "body": "corpo"}, "POST graphql AddDraft")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 313, in twice
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'draft'
+
+======================================================================
+ERROR: test_field_after_500_does_not_duplicate (tests.test_ghops.CreateAfter500Test.test_field_after_500_does_not_duplicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 326, in test_field_after_500_does_not_duplicate
+    made = self.twice("field", payload, "POST graphql CreateField")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 313, in twice
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field'
+
+======================================================================
+ERROR: test_issue_after_500_does_not_duplicate (tests.test_ghops.CreateAfter500Test.test_issue_after_500_does_not_duplicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 343, in test_issue_after_500_does_not_duplicate
+    made = self.twice("issue", {"title": "Titolo", "body": "Corpo", "slot": "x"}, f"POST {REPO}/issues")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 313, in twice
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_issue_after_500_with_list_lag_is_the_declared_limit (tests.test_ghops.CreateAfter500Test.test_issue_after_500_with_list_lag_is_the_declared_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 355, in test_issue_after_500_with_list_lag_is_the_declared_limit
+    self.failed("issue", payload)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_project_after_500_does_not_duplicate (tests.test_ghops.CreateAfter500Test.test_project_after_500_does_not_duplicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 319, in test_project_after_500_does_not_duplicate
+    made = self.twice("project", {"title": BOARD}, "POST graphql CreateProject")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 313, in twice
+    failed = self.failed(kind, payload)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_field_absent_forms (tests.test_ghops.FieldAbsentTest.test_field_absent_forms)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 557, in test_field_absent_forms
+    self.assertTrue(ghops._field_absent(self.reply({"node": {"field": None}}, typed, "rejected"), "Fetta"))
+                    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 73, in _field_absent
+    raise NotImplementedError
+NotImplementedError
+
+======================================================================
+ERROR: test_field_absent_without_type_creates_field (tests.test_ghops.FieldAbsentTest.test_field_absent_without_type_creates_field)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 577, in test_field_absent_without_type_creates_field
+    self.run_op("project", {"title": BOARD})
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_field_on_missing_project_node_is_an_error (tests.test_ghops.FieldAbsentTest.test_field_on_missing_project_node_is_an_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 585, in test_field_on_missing_project_node_is_an_error
+    self.run_op("project", {"title": BOARD}, cl)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_marker_from_other_author_is_ignored (tests.test_ghops.MarkerTest.test_marker_from_other_author_is_ignored)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 280, in test_marker_from_other_author_is_ignored
+    mark = ghops.marker("issue", self.target("issue").key)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 61, in marker
+    raise NotImplementedError
+NotImplementedError
+
+======================================================================
+ERROR: test_marker_has_no_names (tests.test_ghops.MarkerTest.test_marker_has_no_names)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 268, in test_marker_has_no_names
+    made = ghops.marker("issue", key)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghops.py", line 61, in marker
+    raise NotImplementedError
+NotImplementedError
+
+======================================================================
+ERROR: test_assign_ignored_is_rejected (tests.test_ghops.ReadFirstTest.test_assign_ignored_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 522, in test_assign_ignored_is_rejected
+    failed = self.failed("assignee", {"issue": 7, "on": "yes"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 95, in failed
+    self.run_op(kind, payload, cl, **target)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'assignee'
+
+======================================================================
+ERROR: test_assignee_on_and_off (tests.test_ghops.ReadFirstTest.test_assignee_on_and_off)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 527, in test_assignee_on_and_off
+    self.assertEqual(self.run_op("assignee", {"issue": 7, "on": "yes"}, cl), {"number": 7, "assigned": True})
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'assignee'
+
+======================================================================
+ERROR: test_blocked_by_read_first (tests.test_ghops.ReadFirstTest.test_blocked_by_read_first)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 511, in test_blocked_by_read_first
+    made = self.run_op("blocked_by", {"issue": 7, "blocking": 8})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'blocked_by'
+
+======================================================================
+ERROR: test_cache_avoids_second_lookup (tests.test_ghops.ReadFirstTest.test_cache_avoids_second_lookup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 534, in test_cache_avoids_second_lookup
+    self.run_op("field", {"project": BOARD, "name": "Nota", "data_type": "TEXT"})
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field'
+
+======================================================================
+ERROR: test_sub_issue_read_first (tests.test_ghops.ReadFirstTest.test_sub_issue_read_first)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 500, in test_sub_issue_read_first
+    made = self.run_op("sub_issue", {"parent": 7, "child": 8})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'sub_issue'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='project')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='field')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='item')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'item'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='draft')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'draft'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='field_value')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field_value'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='field_value')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field_value'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='assignee')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'assignee'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='issue')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='sub_issue')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'sub_issue'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='blocked_by')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'blocked_by'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='comment')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'comment'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='project')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='field')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='item')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'item'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='draft')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'draft'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='field_value')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field_value'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='field_value')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field_value'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='assignee')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'assignee'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='issue')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'issue'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='sub_issue')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'sub_issue'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='blocked_by')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'blocked_by'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='comment')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 156, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'comment'
+
+======================================================================
+ERROR: test_titles_only_in_input_file (tests.test_ghops.TableTest.test_titles_only_in_input_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 192, in test_titles_only_in_input_file
+    self.run_op("project", {"title": texts["board"]}, cl)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'project'
+
+======================================================================
+ERROR: test_write_gap_inside_op (tests.test_ghops.WriteGapTest.test_write_gap_inside_op)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 259, in test_write_gap_inside_op
+    self.run_op("field", {"project": BOARD, "name": "Fetta", "data_type": "TEXT"})
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 91, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'field'
+
+======================================================================
+FAIL: test_ops_cover_table (tests.test_ghops.TableTest.test_ops_cover_table)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 159, in test_ops_cover_table
+    self.assertEqual(set(ghops.OPS), set(TABLE))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'sub_issue'
+'assignee'
+'comment'
+'issue'
+'blocked_by'
+'field'
+'item'
+'draft'
+'project'
+'field_value'
+
+======================================================================
+FAIL: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghops.py", line 174, in test_ops_use_declared_client
+    self.assertEqual(seen, {"board", "agent"})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'agent'
+'board'
+
+----------------------------------------------------------------------
+Ran 34 tests in 0.043s
+
+FAILED (failures=2, errors=53)

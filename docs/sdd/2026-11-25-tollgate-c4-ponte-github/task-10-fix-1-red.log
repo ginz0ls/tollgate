@@ -1,0 +1,50 @@
+................F..................E..................................................................................
+======================================================================
+ERROR: test_unreadable_block_keeps_snapshot (tests.test_snapshot.QueueSnapshotTest.test_unreadable_block_keeps_snapshot)
+m13: un blocco illeggibile in `meta` non fa cadere la fotografia dei lavori: `queue` ha lo stato
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/db.py", line 44, in load_json
+    value = json.loads(raw if raw else ("{}" if kind is dict else "[]"))
+  File "/usr/lib/python3.13/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/usr/lib/python3.13/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 251, in test_unreadable_block_keeps_snapshot
+    snap = snapshot.build(self.conn, now=T1, host=HOST, token="present")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/snapshot.py", line 105, in build
+    "queue": ghqueue.summary(conn, now=now, token=token)}
+             ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghqueue.py", line 355, in summary
+    active = active_block(conn, now=now)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghqueue.py", line 322, in active_block
+    current = block(conn)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghqueue.py", line 286, in block
+    value = load_json(row["value"], what, dict)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/db.py", line 46, in load_json
+    raise DbError(f"il campo {what} del DB non è un JSON leggibile: {e}") from e
+tollgate_core.db.DbError: il campo meta.gh_block del DB non è un JSON leggibile: Expecting value: line 1 column 1 (char 0)
+
+======================================================================
+FAIL: test_unexpected_error_keeps_session_start (tests.test_check_session.QueueLineTest.test_unexpected_error_keeps_session_start)
+m12: un errore inatteso nel calcolo della riga accessoria non fa cadere il controllo `session`.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 272, in test_unexpected_error_keeps_session_start
+    self.assertIn("#7", ctx)
+    ~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: '#7' not found in '(tollgate: controllo «session» in errore: prova)'
+
+----------------------------------------------------------------------
+Ran 118 tests in 58.468s
+
+FAILED (failures=1, errors=1)

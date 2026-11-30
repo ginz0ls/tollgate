@@ -1,0 +1,645 @@
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF.FE.F...........E..............FFFFF....................FFFFF..........EEEEE...............
+======================================================================
+ERROR: test_field_by_name_absent_like_probe (tests.test_fakegh.ProbeFormsTest.test_field_by_name_absent_like_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 267, in test_field_by_name_absent_like_probe
+    self.assertEqual(reply.errors[0]["message"],
+                     ~~~~~~~~~~~~^^^
+IndexError: list index out of range
+
+======================================================================
+ERROR: test_call_accepts_a_tuple (tests.test_ghcli.CallTest.test_call_accepts_a_tuple)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 559, in test_call_accepts_a_tuple
+    got = ghcli.call(self.state, ("api", "user"))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/ghcli.py", line 372, in call
+    raise ValueError("call vuole gli argomenti di gh api, con api in testa")
+ValueError: call vuole gli argomenti di gh api, con api in testa
+
+======================================================================
+ERROR: test_other_errors_stop_the_step (tests.test_c4_probe.FieldAbsentTest.test_other_errors_stop_the_step) (errors=[{'type': 'NOT_FOUND', 'message': "Could not resolve to a node with the global id of 'x'"}])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 542, in test_other_errors_stop_the_step
+    probe._field_absent(reply, "Fetta")
+    ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_field_absent'
+
+======================================================================
+ERROR: test_other_errors_stop_the_step (tests.test_c4_probe.FieldAbsentTest.test_other_errors_stop_the_step) (errors=[{'message': 'Could not resolve to a Unions::ProjectV2FieldConfiguration with the name Altro'}])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 542, in test_other_errors_stop_the_step
+    probe._field_absent(reply, "Fetta")
+    ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_field_absent'
+
+======================================================================
+ERROR: test_other_errors_stop_the_step (tests.test_c4_probe.FieldAbsentTest.test_other_errors_stop_the_step) (errors=[])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 542, in test_other_errors_stop_the_step
+    probe._field_absent(reply, "Fetta")
+    ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_field_absent'
+
+======================================================================
+ERROR: test_other_errors_stop_the_step (tests.test_c4_probe.FieldAbsentTest.test_other_errors_stop_the_step) (errors=[{'message': 'x'}])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 542, in test_other_errors_stop_the_step
+    probe._field_absent(reply, "Fetta")
+    ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_field_absent'
+
+======================================================================
+ERROR: test_seen_error_and_null_field_are_absent (tests.test_c4_probe.FieldAbsentTest.test_seen_error_and_null_field_are_absent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_c4_probe.py", line 526, in test_seen_error_and_null_field_are_absent
+    self.assertTrue(probe._field_absent(self.reply({"node": {"field": None}}, seen, "rejected"), "Fetta"))
+                    ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'c4_probe' has no attribute '_field_absent'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='500 dopo la scrittura')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'transient'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='rete assente')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'transient'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='limite 403 con retry-after')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'transient' != 'rate_limit'
+- transient
++ rate_limit
+
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='limite 429')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rate_limit'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='limite secondario 403')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rate_limit'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='limite GraphQL a 200')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rate_limit'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='errore GraphQL NOT_FOUND')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rejected'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='errore GraphQL che nomina il limite secondario')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rate_limit'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='errore GraphQL senza type')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'transient'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='id inesistente (S7, S9)')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'transient' != 'rejected'
+- transient
++ rejected
+
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='campo assente (S1)')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rejected'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='variabile obbligatoria mancante')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'transient'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='titolo vuoto')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rejected'
+
+======================================================================
+FAIL: test_classify_matches_fakegh_forms (tests.test_fakegh.ClassifyFormsTest.test_classify_matches_fakegh_forms) (what='REST del token delle bacheche su un repo privato')
+Ogni guasto e ogni forma d'errore di `fakegh`, passati da `ghcli.call`, con la classe attesa.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 478, in test_classify_matches_fakegh_forms
+    self.assertEqual(call().error_class, want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rejected'
+
+======================================================================
+FAIL: test_500_after_a_rejected_write_is_the_rejection (tests.test_fakegh.FaultTest.test_500_after_a_rejected_write_is_the_rejection)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 146, in test_500_after_a_rejected_write_is_the_rejection
+    self.assertEqual((reply.status, reply.error_class), (422, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (201, None) != (422, 'rejected')
+
+First differing element 0:
+201
+422
+
+- (201, None)
++ (422, 'rejected')
+
+======================================================================
+FAIL: test_500_after_comes_after_api_flaky (tests.test_fakegh.FaultTest.test_500_after_comes_after_api_flaky)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 139, in test_500_after_comes_after_api_flaky
+    self.assertEqual(second.error_class, "transient")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'transient'
+
+======================================================================
+FAIL: test_fakegh_500_after_write_applies (tests.test_fakegh.FaultTest.test_fakegh_500_after_write_applies)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 113, in test_fakegh_500_after_write_applies
+    self.assertEqual((r.returncode, r.stdout), (1, ""))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'HTTP/2.0 201 Created\nContent-Type: a[152 chars][]}') != (1, '')
+
+First differing element 0:
+0
+1
+
++ (1, '')
+- (0,
+-  'HTTP/2.0 201 Created\n'
+-  'Content-Type: application/json; charset=utf-8\n'
+-  '\n'
+-  '{"id":9001,"node_id":"I_9001","number":101,"title":"t","body":"b","state":"open","user":{"login":"prova"},"assignees":[]}')
+
+======================================================================
+FAIL: test_fakegh_assign_ignored (tests.test_fakegh.FaultTest.test_fakegh_assign_ignored)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 230, in test_fakegh_assign_ignored
+    self.assertEqual(reply.data["assignees"], [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'login': 'prova'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'login': 'prova'}
+
+- [{'login': 'prova'}]
++ []
+
+======================================================================
+FAIL: test_fakegh_dash_x_method (tests.test_fakegh.FaultTest.test_fakegh_dash_x_method)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 197, in test_fakegh_dash_x_method
+    self.assertEqual((r.returncode, self.split(r.stdout)[0]), (0, 201))
+                                    ~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 104, in split
+    self.assertIsNotNone(split, stdout[:200])
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None : 
+
+======================================================================
+FAIL: test_fakegh_network_down (tests.test_fakegh.FaultTest.test_fakegh_network_down)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 179, in test_fakegh_network_down
+    self.assertEqual((r.returncode, r.stdout), (1, ""))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'HTTP/2.0 201 Created\nContent-Type: a[152 chars][]}') != (1, '')
+
+First differing element 0:
+0
+1
+
++ (1, '')
+- (0,
+-  'HTTP/2.0 201 Created\n'
+-  'Content-Type: application/json; charset=utf-8\n'
+-  '\n'
+-  '{"id":9001,"node_id":"I_9001","number":101,"title":"t","body":"b","state":"open","user":{"login":"prova"},"assignees":[]}')
+
+======================================================================
+FAIL: test_fakegh_rate_limit_headers (tests.test_fakegh.FaultTest.test_fakegh_rate_limit_headers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 154, in test_fakegh_rate_limit_headers
+    status, headers, body = self.split(r.stdout)
+                            ~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 104, in split
+    self.assertIsNotNone(split, stdout[:200])
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None : 
+
+======================================================================
+FAIL: test_fakegh_sleep (tests.test_fakegh.FaultTest.test_fakegh_sleep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 190, in test_fakegh_sleep
+    self.assertGreaterEqual(time.monotonic() - start, 0.6)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0.1822730079293251 not greater than or equal to 0.6
+
+======================================================================
+FAIL: test_board_rest_is_404_on_private_repo (tests.test_fakegh.GentlenessTest.test_board_rest_is_404_on_private_repo) (name='issue_get')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 339, in test_board_rest_is_404_on_private_repo
+    self.assertEqual((reply.status, reply.error_class), (404, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (200, None) != (404, 'rejected')
+
+First differing element 0:
+200
+404
+
+- (200, None)
++ (404, 'rejected')
+
+======================================================================
+FAIL: test_board_rest_is_404_on_private_repo (tests.test_fakegh.GentlenessTest.test_board_rest_is_404_on_private_repo) (name='issue_create')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 339, in test_board_rest_is_404_on_private_repo
+    self.assertEqual((reply.status, reply.error_class), (404, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (201, None) != (404, 'rejected')
+
+First differing element 0:
+201
+404
+
+- (201, None)
++ (404, 'rejected')
+
+======================================================================
+FAIL: test_board_rest_is_404_on_private_repo (tests.test_fakegh.GentlenessTest.test_board_rest_is_404_on_private_repo) (name='comment_create')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 339, in test_board_rest_is_404_on_private_repo
+    self.assertEqual((reply.status, reply.error_class), (404, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (201, None) != (404, 'rejected')
+
+First differing element 0:
+201
+404
+
+- (201, None)
++ (404, 'rejected')
+
+======================================================================
+FAIL: test_board_rest_is_404_on_private_repo (tests.test_fakegh.GentlenessTest.test_board_rest_is_404_on_private_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 340, in test_board_rest_is_404_on_private_repo
+    self.assertEqual(len(self.read()["open_issues"]), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_fakegh_pages (tests.test_fakegh.GentlenessTest.test_fakegh_pages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 404, in test_fakegh_pages
+    self.assertEqual([len(p) for p in pages], [100, 1, 0])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [101, 0, 0] != [100, 1, 0]
+
+First differing element 0:
+101
+100
+
+- [101, 0, 0]
++ [100, 1, 0]
+
+======================================================================
+FAIL: test_issue_create_rejects_empty_title (tests.test_fakegh.GentlenessTest.test_issue_create_rejects_empty_title) (title='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 374, in test_issue_create_rejects_empty_title
+    self.assertEqual((reply.status, reply.error_class), (422, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (201, None) != (422, 'rejected')
+
+First differing element 0:
+201
+422
+
+- (201, None)
++ (422, 'rejected')
+
+======================================================================
+FAIL: test_issue_create_rejects_empty_title (tests.test_fakegh.GentlenessTest.test_issue_create_rejects_empty_title) (title=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 374, in test_issue_create_rejects_empty_title
+    self.assertEqual((reply.status, reply.error_class), (422, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (201, None) != (422, 'rejected')
+
+First differing element 0:
+201
+422
+
+- (201, None)
++ (422, 'rejected')
+
+======================================================================
+FAIL: test_issue_create_rejects_empty_title (tests.test_fakegh.GentlenessTest.test_issue_create_rejects_empty_title)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 376, in test_issue_create_rejects_empty_title
+    self.assertEqual(reply.status, 422)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+AssertionError: 201 != 422
+
+======================================================================
+FAIL: test_issues_recent_newest_first_all_states_and_lag (tests.test_fakegh.GentlenessTest.test_issues_recent_newest_first_all_states_and_lag)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 383, in test_issues_recent_newest_first_all_states_and_lag
+    self.assertEqual([r["number"] for r in got], [3, 2, 1])                # per creazione, decrescente
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [2, 1, 3] != [3, 2, 1]
+
+First differing element 0:
+2
+3
+
+- [2, 1, 3]
++ [3, 2, 1]
+
+======================================================================
+FAIL: test_missing_required_variable_gives_errors_without_data (tests.test_fakegh.GentlenessTest.test_missing_required_variable_gives_errors_without_data)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 358, in test_missing_required_variable_gives_errors_without_data
+    self.assertEqual(r.returncode, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_fakegh_dependency_repeat_like_probe (tests.test_fakegh.ProbeFormsTest.test_fakegh_dependency_repeat_like_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 294, in test_fakegh_dependency_repeat_like_probe
+    self.assertEqual((again.status, again.data["message"], again.error_class), (422, S12_MESSAGE, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (422, 'Validation Failed', 'rejected') != (422, 'An error occurred while adding the blocki[86 chars]ted')
+
+First differing element 1:
+'Validation Failed'
+'An error occurred while adding the blocki[73 chars]aken'
+
+- (422, 'Validation Failed', 'rejected')
++ (422,
++  'An error occurred while adding the blocking issue to the issue. Validation '
++  'failed: Target issue has already been taken',
++  'rejected')
+
+======================================================================
+FAIL: test_fakegh_graphql_error_at_200 (tests.test_fakegh.ProbeFormsTest.test_fakegh_graphql_error_at_200)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 243, in test_fakegh_graphql_error_at_200
+    self.assertEqual((r.returncode, status), (1, 200))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 200) != (1, 200)
+
+First differing element 0:
+0
+1
+
+- (0, 200)
+?  ^
+
++ (1, 200)
+?  ^
+
+
+======================================================================
+FAIL: test_fakegh_sub_issue_repeat_like_probe (tests.test_fakegh.ProbeFormsTest.test_fakegh_sub_issue_repeat_like_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 281, in test_fakegh_sub_issue_repeat_like_probe
+    self.assertEqual((again.status, again.data["message"], again.error_class), (422, S11_MESSAGE, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (422, 'Validation Failed', 'rejected') != (422, 'An error occurred while adding the sub-is[115 chars]ted')
+
+First differing element 1:
+'Validation Failed'
+'An error occurred while adding the sub-is[102 chars]rent'
+
+- (422, 'Validation Failed', 'rejected')
++ (422,
++  'An error occurred while adding the sub-issue to the parent issue. Issue may '
++  'not contain duplicate sub-issues and Sub issue may only have one parent',
++  'rejected')
+
+======================================================================
+FAIL: test_update_draft_with_item_id_like_probe (tests.test_fakegh.ProbeFormsTest.test_update_draft_with_item_id_like_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_fakegh.py", line 256, in test_update_draft_with_item_id_like_probe
+    self.assertEqual((wrong.status, wrong.error_class), (200, "rejected"))           # S9
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (200, 'transient') != (200, 'rejected')
+
+First differing element 1:
+'transient'
+'rejected'
+
+- (200, 'transient')
++ (200, 'rejected')
+
+======================================================================
+FAIL: test_classify_table (tests.test_ghcli.ClassifyTest.test_classify_table) (args=(1, 422, {'x-ratelimit-remaining': '0'}, '', [{'message': 'x'}]))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 531, in test_classify_table
+    self.assertEqual(ghcli.classify(*args), want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'rate_limit' != 'rejected'
+- rate_limit
++ rejected
+
+
+======================================================================
+FAIL: test_classify_table (tests.test_ghcli.ClassifyTest.test_classify_table) (args=(1, 404, {'x-ratelimit-remaining': '0'}, '', [{'message': 'x'}]))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 531, in test_classify_table
+    self.assertEqual(ghcli.classify(*args), want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'rate_limit' != 'rejected'
+- rate_limit
++ rejected
+
+
+======================================================================
+FAIL: test_classify_table (tests.test_ghcli.ClassifyTest.test_classify_table) (args=(1, 200, {}, '', [{'type': 'NOT_FOUND', 'message': 'm'}]))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 531, in test_classify_table
+    self.assertEqual(ghcli.classify(*args), want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'transient' != 'rejected'
+- transient
++ rejected
+
+
+======================================================================
+FAIL: test_classify_table (tests.test_ghcli.ClassifyTest.test_classify_table) (args=(1, 200, {}, '', [{'type': 'NOT_FOUND'}, {'type': 'NOT_FOUND'}]))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 531, in test_classify_table
+    self.assertEqual(ghcli.classify(*args), want)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'transient' != 'rejected'
+- transient
++ rejected
+
+
+======================================================================
+FAIL: test_classify_table (tests.test_ghcli.ClassifyTest.test_classify_table)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 536, in test_classify_table
+    self.assertEqual(ghcli.REJECTED_GRAPHQL_TYPES, frozenset({"NOT_FOUND"}))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'NOT_FOUND'
+
+======================================================================
+FAIL: test_empty_secret_is_refused (tests.test_ghcli.SecretTest.test_empty_secret_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 398, in test_empty_secret_is_refused
+    with self.assertRaises(ValueError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_redact_has_no_left_boundary (tests.test_ghcli.SecretTest.test_redact_has_no_left_boundary) (before='%20')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 392, in test_redact_has_no_left_boundary
+    self.assertFalse(_shape_ghp() in got, "la forma non è redatta")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false : la forma non è redatta
+
+======================================================================
+FAIL: test_redact_has_no_left_boundary (tests.test_ghcli.SecretTest.test_redact_has_no_left_boundary) (before='x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 392, in test_redact_has_no_left_boundary
+    self.assertFalse(_shape_ghp() in got, "la forma non è redatta")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false : la forma non è redatta
+
+======================================================================
+FAIL: test_redact_has_no_left_boundary (tests.test_ghcli.SecretTest.test_redact_has_no_left_boundary) (before='_')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 392, in test_redact_has_no_left_boundary
+    self.assertFalse(_shape_ghp() in got, "la forma non è redatta")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false : la forma non è redatta
+
+======================================================================
+FAIL: test_redact_has_no_left_boundary (tests.test_ghcli.SecretTest.test_redact_has_no_left_boundary) (before='9')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_ghcli.py", line 392, in test_redact_has_no_left_boundary
+    self.assertFalse(_shape_ghp() in got, "la forma non è redatta")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false : la forma non è redatta
+
+----------------------------------------------------------------------
+Ran 97 tests in 232.605s
+
+FAILED (failures=46, errors=7)

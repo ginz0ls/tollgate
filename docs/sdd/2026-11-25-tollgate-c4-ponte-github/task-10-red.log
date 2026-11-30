@@ -1,0 +1,435 @@
+EEEEFEEEEEEEEEEE.E.E..EFE.EEEEEEEEEEEFF..........EF............F.......................
+======================================================================
+ERROR: test_cli_snapshot_with_db_reads_token_state (tests.test_snapshot.CliSnapshotTest.test_cli_snapshot_with_db_reads_token_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 295, in test_cli_snapshot_with_db_reads_token_state
+    self.assertEqual(self.run_cli()["queue"]["state"], "off")
+                     ~~~~~~~~~~~~~~^^^^^^^^^
+KeyError: 'queue'
+
+======================================================================
+ERROR: test_cli_snapshot_without_db (tests.test_snapshot.CliSnapshotTest.test_cli_snapshot_without_db)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 281, in test_cli_snapshot_without_db
+    self.assertEqual(snap["queue"], {"state": "off", "reason": "no_token", **EMPTY_COUNTS})
+                     ~~~~^^^^^^^^^
+KeyError: 'queue'
+
+======================================================================
+ERROR: test_snapshot_does_not_open_token (tests.test_snapshot.CliSnapshotTest.test_snapshot_does_not_open_token) (with_db=False)
+La fotografia guarda il file del token solo con `boardtoken.status` (`lstat`): mai un `open` del suo
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 321, in test_snapshot_does_not_open_token
+    self.assertEqual(snap["queue"]["state"], "on")
+                     ~~~~^^^^^^^^^
+KeyError: 'queue'
+
+======================================================================
+ERROR: test_snapshot_does_not_open_token (tests.test_snapshot.CliSnapshotTest.test_snapshot_does_not_open_token) (with_db=True)
+La fotografia guarda il file del token solo con `boardtoken.status` (`lstat`): mai un `open` del suo
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 321, in test_snapshot_does_not_open_token
+    self.assertEqual(snap["queue"]["state"], "on")
+                     ~~~~^^^^^^^^^
+KeyError: 'queue'
+
+======================================================================
+ERROR: test_queue_blocked_auth (tests.test_snapshot.QueueSnapshotTest.test_queue_blocked_auth) (reason='auth')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 259, in test_queue_blocked_auth
+    queue = snapshot.build(self.conn, now=T1, host=HOST, token="present")["queue"]
+            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_queue_blocked_auth (tests.test_snapshot.QueueSnapshotTest.test_queue_blocked_auth) (reason='auth_agent')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 259, in test_queue_blocked_auth
+    queue = snapshot.build(self.conn, now=T1, host=HOST, token="present")["queue"]
+            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_queue_off_no_token (tests.test_snapshot.QueueSnapshotTest.test_queue_off_no_token)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 250, in test_queue_off_no_token
+    queue = self.build()["queue"]
+            ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_snapshot_has_queue (tests.test_snapshot.QueueSnapshotTest.test_snapshot_has_queue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 238, in test_snapshot_has_queue
+    snap = snapshot.build(self.conn, now=T1, host=HOST, token="present")
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_cost_last_per_agent (tests.test_snapshot.SnapshotShapeTest.test_cost_last_per_agent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 108, in test_cost_last_per_agent
+    self.assertEqual(self.work_item()["cost"]["tokens"], 300)
+                     ~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 77, in work_item
+    (item,) = self.build()["works"]
+              ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_cost_without_task_counts_only_in_total (tests.test_snapshot.SnapshotShapeTest.test_cost_without_task_counts_only_in_total)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 112, in test_cost_without_task_counts_only_in_total
+    self.assertEqual(self.work_item()["cost"], {"tokens": 70, "by_task": {}})
+                     ~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 77, in work_item
+    (item,) = self.build()["works"]
+              ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_no_cost (tests.test_snapshot.SnapshotShapeTest.test_no_cost)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 115, in test_no_cost
+    self.assertEqual(self.work_item()["cost"], {"tokens": 0, "by_task": {}})
+                     ~~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 77, in work_item
+    (item,) = self.build()["works"]
+              ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_snapshot_has_no_free_text (tests.test_snapshot.SnapshotShapeTest.test_snapshot_has_no_free_text)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 135, in test_snapshot_has_no_free_text
+    snap = self.build()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_snapshot_pre_c1_work (tests.test_snapshot.SnapshotShapeTest.test_snapshot_pre_c1_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 127, in test_snapshot_pre_c1_work
+    item = self.work_item()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 77, in work_item
+    (item,) = self.build()["works"]
+              ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_snapshot_shape (tests.test_snapshot.SnapshotShapeTest.test_snapshot_shape)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 88, in test_snapshot_shape
+    snap = self.build()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_snapshot_skips_closed (tests.test_snapshot.SnapshotShapeTest.test_snapshot_skips_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 121, in test_snapshot_skips_closed
+    self.assertEqual([i["issue"] for i in self.build()["works"]], [8])
+                                          ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_answers_are_scanned_once_per_snapshot (tests.test_snapshot.WaitingItemsTest.test_answers_are_scanned_once_per_snapshot)
+Riga 27: le `stop_answered` si rileggono una volta sola, non una per lavoro.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 181, in test_answers_are_scanned_once_per_snapshot
+    items = self.build()["works"]
+            ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_pr_open_counts_user (tests.test_snapshot.WaitingItemsTest.test_pr_open_counts_user)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 219, in test_pr_open_counts_user
+    item = self.work_item()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 77, in work_item
+    (item,) = self.build()["works"]
+              ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_waiting_items (tests.test_snapshot.WaitingItemsTest.test_waiting_items)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 161, in test_waiting_items
+    item = self.work_item()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 77, in work_item
+    (item,) = self.build()["works"]
+              ~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 74, in build
+    return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: build() got an unexpected keyword argument 'token'
+
+======================================================================
+ERROR: test_no_line_for_rate_limit (tests.test_check_session.QueueLineTest.test_no_line_for_rate_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 191, in test_no_line_for_rate_limit
+    self.assertIsNone(session.queue_line(summary("blocked", "rate_limit", until="2026-11-29T10:00:00.000000Z"),
+                      ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_no_line_when_clean (tests.test_check_session.QueueLineTest.test_no_line_when_clean) (given={'state': 'on', 'reason': None, 'until': None, 'pending': 3, 'due': 1, 'abandoned': 0, 'last_done_at': None})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 185, in test_no_line_when_clean
+    self.assertIsNone(session.queue_line(given, PROG))
+                      ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_no_line_when_clean (tests.test_check_session.QueueLineTest.test_no_line_when_clean) (given={'state': 'off', 'reason': 'no_token', 'until': None, 'pending': 3, 'due': 1, 'abandoned': 0, 'last_done_at': None})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 185, in test_no_line_when_clean
+    self.assertIsNone(session.queue_line(given, PROG))
+                      ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_no_line_when_clean (tests.test_check_session.QueueLineTest.test_no_line_when_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 187, in test_no_line_when_clean
+    self.assertEqual(session.queue_line(summary("off", "no_token", abandoned=1), PROG),
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: 2 scritte abbandonate: python3 /plugin/bin/tollgate board status')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: 1 scritta abbandonata: python3 /plugin/bin/tollgate board status')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: coda ferma: token rifiutato: python3 /plugin/bin/tollgate board token set')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: coda ferma: gh non autenticato: gh auth login')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: coda ferma: token non sicuro: python3 /plugin/bin/tollgate board token status')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: 4 scritte abbandonate, coda ferma: token rifiutato: python3 /plugin/bin/tollgate board token set')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: 2 scritte abbandonate, coda ferma: gh non autenticato: gh auth login')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_session_line_forms (tests.test_check_session.QueueLineTest.test_session_line_forms) (line='tollgate: bacheche: 3 scritte abbandonate, coda ferma: token non sicuro: python3 /plugin/bin/tollgate board token status')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 180, in test_session_line_forms
+    self.assertEqual(session.queue_line(given, PROG), line)
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_checks.session' has no attribute 'queue_line'
+
+======================================================================
+ERROR: test_boards_page (tests.test_docs.DocsTest.test_boards_page)
+La pagina delle bacheche (C4a, decisione 22): token, coda, comandi, cosa esce, e in chiaro che cosa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_docs.py", line 136, in test_boards_page
+    text = (USO / "bacheche.md").read_text(encoding="utf-8")
+  File "/usr/lib/python3.13/pathlib/_local.py", line 548, in read_text
+    return PathBase.read_text(self, encoding, errors, newline)
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/pathlib/_abc.py", line 632, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/pathlib/_local.py", line 539, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/docs/uso/bacheche.md'
+
+======================================================================
+FAIL: test_snapshot_without_db_has_queue (tests.test_snapshot.CliSnapshotTest.test_snapshot_without_db_has_queue)
+Senza DB la coda viene dal solo token: contatori a 0, nessun DB creato (D10).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_snapshot.py", line 288, in test_snapshot_without_db_has_queue
+    self.assertEqual(set(snap), {"v", "at", "host", "works", "queue"})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'queue'
+
+======================================================================
+FAIL: test_line_within_budget (tests.test_check_session.QueueLineTest.test_line_within_budget)
+Stato e checkpoint pieni (D1): attraverso `run_hook`, che rifà il budget, restano la riga delle
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 268, in test_line_within_budget
+    self.assertEqual(board_lines(ctx), [f"tollgate: bacheche: 12 scritte abbandonate, coda ferma: token "
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                        f"rifiutato: {command} board token set"])
+                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["tollgate: bacheche: 12 scritte abbandona[135 chars]set"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"tollgate: bacheche: 12 scritte abbandonate, coda ferma: token rifiutato: python3 '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate' board token set"
+
+- []
++ ['tollgate: bacheche: 12 scritte abbandonate, coda ferma: token rifiutato: '
++  "python3 '/home/USER/MEGA/BIZ/VIBE/Plugin IT "
++  "workflow/.claude/worktrees/c4/bin/tollgate' board token set"]
+
+======================================================================
+FAIL: test_session_line_with_work (tests.test_check_session.QueueLineTest.test_session_line_with_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 213, in test_session_line_with_work
+    self.assertEqual(board_lines(ctx),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+                     [f"tollgate: bacheche: coda ferma: token rifiutato: {command} board token set"])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["tollgate: bacheche: coda ferma: token ri[111 chars]set"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"tollgate: bacheche: coda ferma: token rifiutato: python3 '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate' board token set"
+
+- []
++ ['tollgate: bacheche: coda ferma: token rifiutato: python3 '
++  "'/home/USER/MEGA/BIZ/VIBE/Plugin IT "
++  "workflow/.claude/worktrees/c4/bin/tollgate' board token set"]
+
+======================================================================
+FAIL: test_session_line_without_work (tests.test_check_session.QueueLineTest.test_session_line_without_work)
+Una sessione non legata dalla radice del repo: nessun lavoro, la riga c'è lo stesso (un'iniezione a sé).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_session.py", line 228, in test_session_line_without_work
+    self.assertEqual(board_lines(ctx), [f"tollgate: bacheche: 2 scritte abbandonate: {command} board status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["tollgate: bacheche: 2 scritte abbandonat[102 chars]tus"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"tollgate: bacheche: 2 scritte abbandonate: python3 '/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate' board status"
+
+- []
++ ['tollgate: bacheche: 2 scritte abbandonate: python3 '
++  "'/home/USER/MEGA/BIZ/VIBE/Plugin IT "
++  "workflow/.claude/worktrees/c4/bin/tollgate' board status"]
+
+======================================================================
+FAIL: test_docs_exist (tests.test_docs.DocsTest.test_docs_exist)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_docs.py", line 77, in test_docs_exist
+    self.assertEqual({p.stem for p in USO.glob("*.md")}, names)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'bacheche'
+
+======================================================================
+FAIL: test_submit_callers_are_covered (tests.test_outbound_canaries.CanaryTest.test_submit_callers_are_covered)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_outbound_canaries.py", line 327, in test_submit_callers_are_covered
+    self.assertEqual(importers, set(COVERED_PRODUCERS) | set(QUEUE_READERS),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     "un modulo importa ghqueue senza stare in COVERED_PRODUCERS o QUEUE_READERS")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'tollgate_checks/session.py'
+'tollgate_core/snapshot.py' : un modulo importa ghqueue senza stare in COVERED_PRODUCERS o QUEUE_READERS
+
+----------------------------------------------------------------------
+Ran 76 tests in 5.355s
+
+FAILED (failures=6, errors=31)

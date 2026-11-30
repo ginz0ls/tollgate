@@ -1,0 +1,20 @@
+2026-11-27T12:13:26Z
+ 13:13:26 up 14 days, 21:14,  1 user,  load average: 8,36, 5,91, 3,69
+N=60 per riga; tempo dell'intero processo del wrapper, visto da subprocess.run
+A  oggi: PostToolUse Read, sessione principale (uscita rapida esistente)   mediana   30.5 ms  p90   34.6 ms  min   22.8  uscite [0]  python=no
+B  oggi: PreToolUse Bash, repo attivo, Python finto minimo                 mediana  417.4 ms  p90  462.3 ms  min  348.5  uscite [0]  python=sì
+C  prototipo in testa: PreToolUse Read di un file qualunque                mediana   40.0 ms  p90   46.6 ms  min   33.7  uscite [0]  python=no
+C2 prototipo in testa: PreToolUse Grep senza path                          mediana   39.6 ms  p90   49.0 ms  min   29.5  uscite [0]  python=no
+C3 prototipo in testa: PreToolUse Read, cartella non attiva                mediana   42.5 ms  p90   57.8 ms  min   33.6  uscite [0]  python=no
+D  prototipo dopo il passo 3 (repo attivo): PreToolUse Read qualunque      mediana   74.7 ms  p90   88.1 ms  min   61.5  uscite [0]  python=no
+E  prototipo in testa: Read che nomina il file del token (va a Python)     mediana  409.6 ms  p90  463.7 ms  min  345.4  uscite [0]  python=sì
+E2 /./ nel percorso                                                        mediana  409.5 ms  p90  425.3 ms  min  380.4  uscite [0]  python=sì
+E3 // nel percorso                                                         mediana  427.0 ms  p90  450.1 ms  min  361.4  uscite [0]  python=sì
+E4 Grep con path relativo `tollgate` da ~/.config                          mediana   68.7 ms  p90   77.1 ms  min   65.7  uscite [0]  python=no  <-- INATTESO
+E5 Grep su $HOME (limite dichiarato)                                       mediana   45.0 ms  p90   60.2 ms  min   37.7  uscite [0]  python=no
+E6 Grep su ~/.config/git/../tollgate (limite dichiarato)                   mediana   44.9 ms  p90   57.6 ms  min   42.2  uscite [0]  python=no
+E7 Grep su un link alla cartella del token (Python negherebbe)             mediana   35.8 ms  p90   43.9 ms  min   33.6  uscite [0]  python=no
+E8 Grep: pattern che contiene "path": "…board-token"                       mediana   35.4 ms  p90   36.7 ms  min   31.0  uscite [0]  python=no
+rc=0
+rc=0 python=sì
+E4-bis: come E4 ma con il registro <stato>/active non vuoto (riga sopra)

@@ -1,0 +1,26 @@
+$ python3 -B -m unittest tests.test_outbound tests.test_outbound_canaries tests.test_ghqueue
+    ~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/unittest/main.py", line 153, in createTests
+    self.test = self.testLoader.loadTestsFromNames(self.testNames,
+                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+                                                   self.module)
+                                                   ^^^^^^^^^^^^
+  File "/usr/lib/python3.13/unittest/loader.py", line 207, in loadTestsFromNames
+    suites = [self.loadTestsFromName(name, module) for name in names]
+              ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_outbound.py", line 67, in <module>
+    F = outbound.Forbidden(home="/data/finta-casa", host="macchina-finta", user="utente-finto")
+        ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_analysis.outbound' has no attribute 'Forbidden'
+
+$ python3 -B -m unittest tests.test_outbound_canaries
+----------------------------------------------------------------------
+Ran 7 tests in 0.568s
+
+FAILED (failures=1, errors=109)
+$ python3 -B -m unittest tests.test_ghqueue
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'broken'
+Ran 37 tests in 0.436s
+FAILED (errors=1)

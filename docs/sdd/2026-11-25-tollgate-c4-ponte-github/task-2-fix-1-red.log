@@ -1,0 +1,253 @@
+....FFFFFF......FFFFF...................FFFF........FFFFE
+======================================================================
+ERROR: test_pretool_grep_parent_exits_before_python (unittest.loader._FailedTest.test_pretool_grep_parent_exits_before_python)
+----------------------------------------------------------------------
+AttributeError: type object 'WrapperTest' has no attribute 'test_pretool_grep_parent_exits_before_python'. Did you mean: 'test_pretool_read_exits_before_python'?
+
+======================================================================
+FAIL: test_read_refuses_bad_content (tests.test_boardtoken.ReadTest.test_read_refuses_bad_content) (size=3000)
+Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 166, in test_read_refuses_bad_content
+    self.assertIsNone(boardtoken.read(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Secret(***) is not None
+
+======================================================================
+FAIL: test_read_refuses_bad_content (tests.test_boardtoken.ReadTest.test_read_refuses_bad_content) (size=256)
+Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 166, in test_read_refuses_bad_content
+    self.assertIsNone(boardtoken.read(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Secret(***) is not None
+
+======================================================================
+FAIL: test_read_refuses_bad_content (tests.test_boardtoken.ReadTest.test_read_refuses_bad_content) (size=9)
+Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 166, in test_read_refuses_bad_content
+    self.assertIsNone(boardtoken.read(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Secret(***) is not None
+
+======================================================================
+FAIL: test_read_refuses_bad_content (tests.test_boardtoken.ReadTest.test_read_refuses_bad_content) (size=9)
+Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 166, in test_read_refuses_bad_content
+    self.assertIsNone(boardtoken.read(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Secret(***) is not None
+
+======================================================================
+FAIL: test_read_refuses_bad_content (tests.test_boardtoken.ReadTest.test_read_refuses_bad_content) (size=9)
+Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 166, in test_read_refuses_bad_content
+    self.assertIsNone(boardtoken.read(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Secret(***) is not None
+
+======================================================================
+FAIL: test_read_refuses_bad_content (tests.test_boardtoken.ReadTest.test_read_refuses_bad_content) (size=12)
+Fix round 1, m1: mai un `Secret` troncato, con spazi, a capo interni o NUL.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 166, in test_read_refuses_bad_content
+    self.assertIsNone(boardtoken.read(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Secret(***) is not None
+
+======================================================================
+FAIL: test_test_mode_file_is_always_board_token (tests.test_boardtoken.TestModeTest.test_test_mode_file_is_always_board_token)
+Fix round 1, m4: in modo di test il file si chiama sempre `board-token`.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 303, in test_test_mode_file_is_always_board_token
+    self.assertIsNone(boardtoken.token_path(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PosixPath('/tmp/tollgate-tok-ph3_3ena/conf/altro-nome') is not None
+
+======================================================================
+FAIL: test_test_mode_never_uses_real_path (tests.test_boardtoken.TestModeTest.test_test_mode_never_uses_real_path) (value='/tmp/tollgate-home-ix4djfba/.config/tollgate/board-token/board-token')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 353, in test_test_mode_never_uses_real_path
+    self.assertIsNone(boardtoken.token_path(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PosixPath('/tmp/tollgate-home-ix4djfba/.config/tollgate/board-token/board-token') is not None
+
+======================================================================
+FAIL: test_test_mode_never_uses_real_path (tests.test_boardtoken.TestModeTest.test_test_mode_never_uses_real_path) (value='/tmp/tollgate-home-ix4djfba/.config/tollgate/sub/board-token')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 353, in test_test_mode_never_uses_real_path
+    self.assertIsNone(boardtoken.token_path(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PosixPath('/tmp/tollgate-home-ix4djfba/.config/tollgate/sub/board-token') is not None
+
+======================================================================
+FAIL: test_test_mode_real_path_refused_without_resolving (tests.test_boardtoken.TestModeTest.test_test_mode_real_path_refused_without_resolving)
+Fix round 1, m2: la variabile che nomina il percorso vero esce prima di `resolve()`.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 312, in test_test_mode_real_path_refused_without_resolving
+    self.assertIsNone(boardtoken.token_path(self.state))
+                      ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/bin/tollgate_core/boardtoken.py", line 59, in token_path
+    resolved = Path(raw).resolve()
+  File "/usr/lib/python3.13/unittest/mock.py", line 1169, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/unittest/mock.py", line 1173, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/unittest/mock.py", line 1228, in _execute_mock_call
+    raise effect
+AssertionError: resolve chiamato
+
+======================================================================
+FAIL: test_test_mode_refuses_real_dir_reached_by_config_link (tests.test_boardtoken.TestModeTest.test_test_mode_refuses_real_dir_reached_by_config_link)
+Fix round 1, I2: con `~/.config` collegamento, il percorso reale della cartella è
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_boardtoken.py", line 321, in test_test_mode_refuses_real_dir_reached_by_config_link
+    self.assertIsNone(boardtoken.token_path(self.state))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PosixPath('/tmp/tollgate-tok-duq3jfn1/dotfile/tollgate/board-token') is not None
+
+======================================================================
+FAIL: test_real_path_denied_by_check (tests.test_check_token_file.ConfigLinkTest.test_real_path_denied_by_check) (tool='Read', ti={'file_path': '/tmp/tollgate-home-ob_cg89w/dotfile/tollgate/board-token'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_token_file.py", line 234, in test_real_path_denied_by_check
+    self.assertEqual([(d.kind, d.rule) for d in ds], [("deny", "token_file")])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [('deny', 'token_file')]
+
+Second list contains 1 additional elements.
+First extra element 0:
+('deny', 'token_file')
+
+- []
++ [('deny', 'token_file')]
+
+======================================================================
+FAIL: test_real_path_denied_by_check (tests.test_check_token_file.ConfigLinkTest.test_real_path_denied_by_check) (tool='Grep', ti={'pattern': 'x', 'path': '/tmp/tollgate-home-ob_cg89w/dotfile/tollgate'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_token_file.py", line 234, in test_real_path_denied_by_check
+    self.assertEqual([(d.kind, d.rule) for d in ds], [("deny", "token_file")])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [('deny', 'token_file')]
+
+Second list contains 1 additional elements.
+First extra element 0:
+('deny', 'token_file')
+
+- []
++ [('deny', 'token_file')]
+
+======================================================================
+FAIL: test_real_path_denied_by_check (tests.test_check_token_file.ConfigLinkTest.test_real_path_denied_by_check) (tool='Grep', ti={'pattern': 'x', 'path': 'tollgate'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_token_file.py", line 234, in test_real_path_denied_by_check
+    self.assertEqual([(d.kind, d.rule) for d in ds], [("deny", "token_file")])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [('deny', 'token_file')]
+
+Second list contains 1 additional elements.
+First extra element 0:
+('deny', 'token_file')
+
+- []
++ [('deny', 'token_file')]
+
+======================================================================
+FAIL: test_real_path_denied_through_hook (tests.test_check_token_file.ConfigLinkTest.test_real_path_denied_through_hook)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_check_token_file.py", line 241, in test_real_path_denied_through_hook
+    self.assertEqual(r.exit, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_pretool_compression_with_old_bash_semantics (tests.test_wrapper.WrapperTest.test_pretool_compression_with_old_bash_semantics) (grep='/tmp/tollgate wrapper i4751zvk/casa/.config/./tollgate')
+Fix round 1, I1: con la semantica di bash 3.2 (il bash di serie di macOS) la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 381, in test_pretool_compression_with_old_bash_semantics
+    self.assertEqual((r.returncode, ran), (2, True))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, False) != (2, True)
+
+First differing element 0:
+0
+2
+
+- (0, False)
++ (2, True)
+
+======================================================================
+FAIL: test_pretool_compression_with_old_bash_semantics (tests.test_wrapper.WrapperTest.test_pretool_compression_with_old_bash_semantics) (grep='/tmp/tollgate wrapper i4751zvk/casa/.config//tollgate')
+Fix round 1, I1: con la semantica di bash 3.2 (il bash di serie di macOS) la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 381, in test_pretool_compression_with_old_bash_semantics
+    self.assertEqual((r.returncode, ran), (2, True))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, False) != (2, True)
+
+First differing element 0:
+0
+2
+
+- (0, False)
++ (2, True)
+
+======================================================================
+FAIL: test_pretool_compression_with_old_bash_semantics (tests.test_wrapper.WrapperTest.test_pretool_compression_with_old_bash_semantics) (grep='./tollgate')
+Fix round 1, I1: con la semantica di bash 3.2 (il bash di serie di macOS) la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 381, in test_pretool_compression_with_old_bash_semantics
+    self.assertEqual((r.returncode, ran), (2, True))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, False) != (2, True)
+
+First differing element 0:
+0
+2
+
+- (0, False)
++ (2, True)
+
+======================================================================
+FAIL: test_pretool_compression_with_old_bash_semantics (tests.test_wrapper.WrapperTest.test_pretool_compression_with_old_bash_semantics) (grep='.//tollgate')
+Fix round 1, I1: con la semantica di bash 3.2 (il bash di serie di macOS) la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4/tests/test_wrapper.py", line 381, in test_pretool_compression_with_old_bash_semantics
+    self.assertEqual((r.returncode, ran), (2, True))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, False) != (2, True)
+
+First differing element 0:
+0
+2
+
+- (0, False)
++ (2, True)
+
+----------------------------------------------------------------------
+Ran 46 tests in 2.277s
+
+FAILED (failures=19, errors=1)

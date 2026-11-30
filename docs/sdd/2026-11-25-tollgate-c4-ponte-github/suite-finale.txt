@@ -1,0 +1,27 @@
+== corsa 1
+commit 684e93b6977ba2cd0661c0dab14dd747b73ed67b
+== Python 3.11.16
+Ran 4859 tests in 2870.170s
+OK (skipped=16)
+== Python 3.13.5
+Ran 4859 tests in 4199.312s
+OK (skipped=14)
+exit 0
+== corsa 2
+commit 684e93b6977ba2cd0661c0dab14dd747b73ed67b
+== Python 3.11.16
+Ran 4859 tests in 2701.052s
+OK (skipped=16)
+== Python 3.13.5
+Ran 4859 tests in 3113.677s
+OK (skipped=14)
+exit 0
+== corsa 3
+commit 684e93b6977ba2cd0661c0dab14dd747b73ed67b
+== Python 3.11.16
+Ran 4859 tests in 2823.631s
+OK (skipped=16)
+== Python 3.13.5
+Ran 4859 tests in 2715.408s
+OK (skipped=14)
+exit 0
