@@ -217,6 +217,7 @@ Un comando porta sulle bacheche i lavori già fatti, a partire da ciò che il re
 - Da dove viene la stima dei costi fuori dagli eval.
 - La divisione in fette di C stesso (come B1-B8 per B), con il piano principale di C.
   - **Scelta dell'utente del 25/11/2026:** la fetta del ponte con GitHub (C4) si costruisce in **due parti**: prima le fondamenta (C4a: token, coda che non blocca, sonda su GitHub vero, `fakegh` esteso, filtro di ciò che esce), poi le bacheche, gli avvisi e l'allineamento (C4b), con il piano di C4b scritto dopo la sonda. Costo accettato: una sessione di scrittura e una d'esecuzione in più, un merge in più, più quota dell'abbonamento; nessuna spesa in denaro.
+  - **Scelta dell'utente del 30/11/2026:** C4b si esegue a sua volta in **due parti**, con un solo piano (`docs/superpowers/plans/2026-11-30-tollgate-c4b-bacheche.md`): prima **C4b-1, le bacheche** (la principale e quella di progetto), poi **C4b-2, avvisi, Telegram e allineamento**, ognuna con il suo ramo, la sua sessione d'esecuzione e il suo merge. Costo accettato: una sessione e un merge in più, altre tre corse finali della suite (circa cinque ore), più quota dell'abbonamento; nessuna spesa in denaro.
 
 ## 13. Come si prova che funziona
 
