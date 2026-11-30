@@ -92,7 +92,8 @@ PARTS = {
         sections=("Commit e test", "Le bacheche", "Il token delle bacheche",
                   "La prima volta su GitHub vero") + COMMON_SECTIONS,
         words=(("Il token delle bacheche", "accesso pieno"),
-               ("La prima volta su GitHub vero", "enabled = false"))),
+               ("La prima volta su GitHub vero", "enabled = false"),
+               ("La prima volta su GitHub vero", "ramo predefinito"))),
     "2": Part(
         key="2", name="C4b-2", wt=".claude/worktrees/c4b2", branch="c4b-avvisi",
         sdd="docs/sdd/2026-11-30-tollgate-c4b-2-avvisi", tasks=tuple(range(9, 17)),

@@ -37,11 +37,11 @@ Scrivi nel ledger le righe esatte che le condizioni qui sotto cercano, con quest
 
 ## Fermate previste (non sono la fine del lavoro)
 
-A ogni fermata la sessione scrive nel ledger `Fermata aperta: <caso>`, manda il messaggio e fa una **domanda diretta** all'utente (`AskUserQuestion`); quando l'utente risponde con un sì, un no o una scelta, scrive `Fermata chiusa: <caso> — <risposta>`. Se l'utente risponde con una domanda, la sessione risponde, ripete la richiesta e la fermata resta aperta. Valgono uguali in tutte e due le parti.
+A ogni fermata la sessione scrive nel ledger `Fermata aperta: <caso>`, manda il messaggio e fa una **domanda diretta** all'utente (`AskUserQuestion`); quando l'utente risponde con un sì, un no o una scelta, scrive `Fermata chiusa: <caso> — <risposta>`. Se l'utente risponde con una domanda, la sessione risponde, ripete la richiesta e la fermata resta aperta. Sono le sei fermate del piano (sezione «Fermate previste»), uguali in tutte e due le parti; domande, strade e consigli si prendono da lì.
 - **`ambiente`**: `/tmp` sotto 1 GB libero prima della prima corsa della suite o prima delle tre corse finali.
 - **`scelta`**: un task, lo scan della parte 2 o la revisione finale tocca una scelta dell'utente o aggiunge una sessione o un merge.
-- **`perimetro`**: un'operazione fuori dal perimetro, o la CI di `main` rossa per un difetto vero dopo il merge.
-- **`piano rotto`**: ogni strada è un'ipotesi.
+- **`perimetro`**: un'operazione che uscirebbe dalle regole di cautela, o la CI di `main` rossa per un difetto vero dopo il merge.
+- **`piano rotto`**: un task non si può fare come è scritto senza cambiare una decisione o una scelta dell'utente, e una `Ruling:` non basta.
 - **Prima del merge** (`merge`): il rapporto salvato in `rapporto-merge.md` e mandato all'utente, la riga `Rapporto del merge: consegnato`, poi la domanda. Senza OK non si unisce niente.
 - **Dopo il merge** (`worktree`): nel ledger, in quest'ordine e **prima** della copia del registro, `Chiusura di C4b-<N>: consegnata` e `Fermata aperta: worktree`; poi la copia del registro, il push, la CI, i subagenti; per ultima, la domanda sul worktree, e dopo la risposta la copia finale del ledger su `main`.
 
@@ -73,7 +73,7 @@ Con `<N>` = 1 o 2, i task della parte (1-8 o 9-16), `R` la cartella del registro
 2. **Task.** Il ledger ha, per ciascuno dei task della parte, una riga che comincia con `Task N: complete`.
 3. **Revisione e suite.** Il ledger ha una riga che comincia con `Revisione finale (Fable):` e, dopo, una che comincia con `Revisione finale chiusa: 0 critical, 0 important aperti`; e le tre righe che cominciano con `Suite finale corsa 1: verde su python3.11 e python3`, `Suite finale corsa 2: verde su python3.11 e python3`, `Suite finale corsa 3: verde su python3.11 e python3`.
 4. **Rapporto del merge.** `rapporto-merge.md` del workspace (o, se il worktree non c'è più, la sua copia in `R`):
-   - **parte 1**: ha le sezioni `## Commit e test`, `## Le bacheche`, `## Il token delle bacheche`, `## La prima volta su GitHub vero`, `## Decisioni prese durante il lavoro`, `## Rilievi minori rinviati`, `## Cosa cambia nei progetti`; la sezione «Il token delle bacheche» dice `accesso pieno`; la sezione «La prima volta su GitHub vero» dice `enabled = false`;
+   - **parte 1**: ha le sezioni `## Commit e test`, `## Le bacheche`, `## Il token delle bacheche`, `## La prima volta su GitHub vero`, `## Decisioni prese durante il lavoro`, `## Rilievi minori rinviati`, `## Cosa cambia nei progetti`; la sezione «Il token delle bacheche» dice `accesso pieno`; la sezione «La prima volta su GitHub vero» dice `enabled = false` e `ramo predefinito` (decisione 19 del piano: la riga vale solo unita sul ramo predefinito e inviata);
    - **parte 2**: ha le sezioni `## Commit e test`, `## Gli avvisi`, `## Telegram: cosa prepari tu`, `## La macchina e l'allineamento`, `## Decisioni prese durante il lavoro`, `## Rilievi minori rinviati`, `## Cosa cambia nei progetti`; la sezione «Telegram: cosa prepari tu» dice `board telegram set` e `mai incollare` (maiuscole o no);
    - in «Decisioni prese durante il lavoro» ha **un elemento di elenco (`- `) per ogni** riga `Ruling:` del ledger scritta **prima** della riga `Rapporto del merge: consegnato` (le decisioni dopo il rapporto sono righe `Nota:` e non contano);
    - in «Rilievi minori rinviati» ha **un elemento di elenco per ogni** riga della tabella di triage di `final-review.md` la cui **ultima cella** comincia con `rinviato`, maiuscole o no (e «Nessuno.» se non ce ne sono);
