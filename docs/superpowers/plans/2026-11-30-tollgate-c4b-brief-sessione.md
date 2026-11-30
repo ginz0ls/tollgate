@@ -8,7 +8,7 @@ C4b si esegue **in due parti**, con due sessioni d'esecuzione e due merge (scelt
 - **Parte 1, «C4b-1: le bacheche»**: Task 1-8 del piano, ramo `c4b-bacheche`, worktree `.claude/worktrees/c4b`.
 - **Parte 2, «C4b-2: avvisi, Telegram e allineamento»**: Task 9-16, ramo `c4b-avvisi`, worktree `.claude/worktrees/c4b2`. **Solo dopo che la parte 1 è unita su `main`.**
 
-**Come si capisce:** `git log --first-parent --format=%s main | grep '^tollgate C4b-1:'`. Se non dà niente, la parte 1 non è unita e si esegue la parte 1. Se dà righe, la parte 1 è unita: si esegue la parte 2. Lo script di verifica lo conferma: `python3 -B docs/superpowers/plans/2026-11-30-tollgate-c4b-verifica-fine.py 2` dice «la parte 1 non è ancora unita su main» finché non lo è. Il prompt per `/goal` nomina già la parte: se il prompt e la storia di `main` non vanno d'accordo, chiedilo all'utente prima di cominciare.
+**Come si capisce:** lo dice lo script di verifica, dalla radice del repo. `python3 -B docs/superpowers/plans/2026-11-30-tollgate-c4b-verifica-fine.py 2` dice «lavoro non cominciato (la parte 1 non è ancora unita su main)» finché su `main` non c'è un commit di merge (due genitori) con l'oggetto che comincia con `tollgate C4b-1:`, e «… (la chiusura della parte 1 non è finita)» finché mancano lo stato nel piano principale, il registro o la riga della memoria: in tutti e due i casi si esegue (o si chiude) la parte 1. La parte 2 comincia solo quando lo script con `1` dice «A: lavoro completo, unita su main, …» con uscita 0 e quello con `2` dice «lavoro non cominciato» senza altro (passo 0 della parte 2 in «Ordine» delle istruzioni). Il prompt per `/goal` nomina già la parte: se il prompt e lo script non vanno d'accordo, chiedilo all'utente prima di cominciare.
 
 ## Cosa fare
 
