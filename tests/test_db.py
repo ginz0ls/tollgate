@@ -195,8 +195,8 @@ class MigrationV4Test(unittest.TestCase):
     def tearDown(self):
         self.ts.cleanup()
 
-    def test_latest_version_is_7(self):
-        self.assertEqual(db.latest_version(), 7)
+    def test_latest_version_is_8(self):
+        self.assertEqual(db.latest_version(), 8)
 
     def test_from_v3_adds_columns_keeps_rows_and_backup(self):
         saved = db.MIGRATIONS[:]
@@ -359,7 +359,6 @@ class MigrationV7Test(unittest.TestCase):
             cols = [r[1] for r in conn.execute("PRAGMA table_info(work_items)")]
             for name in ("size", "size_by", "slices"):
                 self.assertIn(name, cols)
-            self.assertEqual(db.latest_version(), 7)
         finally:
             conn.close()
 
@@ -372,7 +371,11 @@ class MigrationV7Test(unittest.TestCase):
             conn.close()
         finally:
             db.MIGRATIONS[:] = saved
-        conn = db.open_db(self.ts.state)
+        try:
+            db.MIGRATIONS[:] = saved[:7]
+            conn = db.open_db(self.ts.state)
+        finally:
+            db.MIGRATIONS[:] = saved
         try:
             w = conn.execute("SELECT * FROM work_items").fetchone()
             self.assertEqual((w["phase"], w["size"], w["size_by"], w["slices"]),
@@ -394,6 +397,88 @@ class MigrationV7Test(unittest.TestCase):
             conn.execute("UPDATE work_items SET size = 'large', size_by = 'user', slices = 3")
         finally:
             conn.close()
+
+
+GH_QUEUE_COLUMNS = {"id", "kind", "key", "repo_key", "issue", "work", "payload", "rev", "state",
+                    "attempts", "next_at", "error_class", "result", "created_at", "updated_at"}
+
+
+def insert_queue(conn, key="k1", **cols):
+    row = {"kind": "project", "key": key, "repo_key": "github.com/o/r", "payload": "{}",
+           "state": "pending", "next_at": "x", "created_at": "x", "updated_at": "x", **cols}
+    conn.execute(f"INSERT INTO gh_queue ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                 tuple(row.values()))
+
+
+class MigrationV8Test(unittest.TestCase):
+    """La coda delle scritture verso GitHub (C4a, decisione 11)."""
+
+    def setUp(self):
+        self.ts = TempState()
+
+    def tearDown(self):
+        self.ts.cleanup()
+
+    def test_migration_8_creates_gh_queue(self):
+        conn = db.open_db(self.ts.state)
+        try:
+            info = {r[1]: r for r in conn.execute("PRAGMA table_info(gh_queue)")}
+            self.assertEqual(set(info), GH_QUEUE_COLUMNS)
+            self.assertEqual(info["id"][5], 1)  # chiave primaria
+            for name in ("kind", "key", "repo_key", "payload", "rev", "state", "attempts",
+                         "next_at", "created_at", "updated_at"):
+                self.assertEqual(info[name][3], 1, name)  # NOT NULL
+            for name in ("issue", "work", "error_class", "result"):
+                self.assertEqual(info[name][3], 0, name)
+            self.assertEqual((info["rev"][4], info["attempts"][4]), ("1", "0"))
+            indexes = {r[0]: r[1] for r in conn.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='gh_queue'")}
+            self.assertIn("gh_queue_due", indexes)
+            self.assertIn("(state, next_at)", indexes["gh_queue_due"].replace(" ,", ","))
+            insert_queue(conn)
+            row = conn.execute("SELECT rev, attempts, error_class FROM gh_queue").fetchone()
+            self.assertEqual(tuple(row), (1, 0, None))
+            with self.assertRaises(sqlite3.IntegrityError):
+                insert_queue(conn)  # chiave unica
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("UPDATE gh_queue SET state = 'altro'")
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute("UPDATE gh_queue SET error_class = 'boh'")
+            for state in ("pending", "done", "abandoned"):
+                conn.execute("UPDATE gh_queue SET state = ?", (state,))
+            for cls in ("transient", "rate_limit", "auth", "rejected", None):
+                conn.execute("UPDATE gh_queue SET error_class = ?", (cls,))
+            # Nessun CHECK su `kind`: i tipi nuovi di C4b e C5 non chiedono una migrazione.
+            insert_queue(conn, key="k2", kind="tipo_di_domani")
+        finally:
+            conn.close()
+
+    def test_migration_8_from_7_keeps_rows_and_backs_up(self):
+        saved = db.MIGRATIONS[:]
+        try:
+            db.MIGRATIONS[:] = saved[:7]
+            conn = db.open_db(self.ts.state)
+            insert_work(conn, phase="execution")
+            conn.execute("INSERT INTO meta (key, value) VALUES ('altro', 'resta')")
+            conn.close()
+        finally:
+            db.MIGRATIONS[:] = saved
+        conn = db.open_db(self.ts.state)
+        try:
+            self.assertEqual(conn.execute("SELECT phase FROM work_items").fetchone()[0],
+                             "execution")
+            self.assertEqual(conn.execute(
+                "SELECT value FROM meta WHERE key='altro'").fetchone()[0], "resta")
+            self.assertEqual(conn.execute(
+                "SELECT value FROM meta WHERE key='schema_version'").fetchone()[0], "8")
+            self.assertEqual(conn.execute("SELECT count(*) FROM gh_queue").fetchone()[0], 0)
+        finally:
+            conn.close()
+        self.assertTrue(list(self.ts.state.backup_dir.glob("tollgate-*-migrazione-8.db")))
+
+    def test_fresh_db_makes_no_copy(self):
+        db.open_db(self.ts.state).close()
+        self.assertEqual(list(self.ts.state.backup_dir.glob("*migrazione-8*")), [])
 
 
 _FROZEN = datetime(2026, 10, 9, 12, 0, 0, 123456, tzinfo=timezone.utc)

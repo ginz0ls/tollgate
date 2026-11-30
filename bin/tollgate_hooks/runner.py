@@ -206,8 +206,18 @@ def _asks_user(stdin_text: str) -> bool:
     return m is not None and m.group(1) == "AskUserQuestion"
 
 
+def _kick(conn, state, now) -> None:
+    """Lo svuotamento staccato della coda verso GitHub (C4a, decisione 17): non aspetta e non
+    solleva. Importato qui, così un hook senza connessione non carica i moduli della coda."""
+    try:
+        from tollgate_core import ghdrain
+        ghdrain.kick(conn, state, now=now)
+    except Exception:
+        pass
+
+
 def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_root=None,
-             checks=None, alarm: bool = False) -> HookResult:
+             checks=None, alarm: bool = False, kick: bool = False) -> HookResult:
     env = os.environ if env is None else env
     state = resolve_state(env)
     control = hook_event in _CONTROL_HOOKS and not _asks_user(stdin_text)
@@ -364,4 +374,6 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
         if alarm:
             signal.alarm(0)
         if conn is not None:
+            if kick:
+                _kick(conn, state, now)
             conn.close()

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tollgate_analysis.testguard import GuardConfig
 
-from tollgate_core import acts, config, git, scope, sessions, violations
+from tollgate_core import acts, boardtoken, config, git, scope, sessions, violations
 from tollgate_core.config import Config
 from tollgate_core.paths import State
 
@@ -87,6 +87,9 @@ class Ctx:
                  home / ".claude" / "settings.json", home / ".claude" / "settings.local.json"]
         # Anche con la cartella personale raggiunta da un collegamento (forma risolta).
         roots += [home.resolve() / ".claude" / n for n in ("settings.json", "settings.local.json")]
+        # La cartella del token delle bacheche (C4a, decisione 10 (a)), senza `resolve()` sulla
+        # cartella stessa (D15): lessicale, con la cartella personale o di configurazione risolta.
+        roots += boardtoken.token_dir_forms()
         if repo is not None:
             try:
                 common = git.common_dir(repo)

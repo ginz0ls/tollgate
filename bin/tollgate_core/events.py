@@ -20,7 +20,7 @@ EVENT_TYPES = frozenset({
     "merge_detected", "sentinel_alert", "spec_audit_round", "act_expired", "task_change",
     "finding", "off", "on", "finish_check", "base_realigned", "plan_reset", "skills_absent",
     "research_note", "research_reminder", "research_switch_unreadable",
-    "size_decided", "ruling", "stop_asked", "stop_answered", "cost",
+    "size_decided", "ruling", "stop_asked", "stop_answered", "cost", "sync",
 })
 _COLUMNS = "seq, v, at, host, session, work, repo_key, issue, type, data"
 

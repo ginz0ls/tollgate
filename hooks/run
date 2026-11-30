@@ -72,6 +72,34 @@ if [ "$EVENT" = "PostToolUse" ]; then
   esac
 fi
 
+# PreToolUse di Read e Grep (C4a, decisione 10 (c)): Python parte solo se il percorso chiesto (per
+# un Grep senza path, la cartella corrente), unito alla cartella corrente se relativo e con `/./` e
+# `//` compressi, contiene come testo `.config/tollgate` o `board-token` (o `/tollgate`, quando
+# `~/.config` è un collegamento: vedi sotto). Tutto il resto esce qui,
+# prima di OFF e della ricerca del repo; un percorso che nomina il token segue i passi normali.
+if [ "$EVENT" = "PreToolUse" ]; then
+  TOOL="$(json_str tool_name)"
+  case "$TOOL" in
+    Read|Grep)
+      if [ "$TOOL" = Read ]; then P="$(json_str file_path)"; else P="$(json_str path)"; fi
+      C="$(json_str cwd)"
+      [ -n "$P" ] || P="$C"
+      case "$P" in /*) ;; *) P="$C/$P" ;; esac
+      # Sostituzione senza barra rovesciata: fino a bash 4.2 (il 3.2 di macOS) tra virgolette
+      # doppie la barra rovesciata della sostituzione resterebbe nel risultato.
+      while [[ "$P" == *'/./'* || "$P" == *'//'* ]]; do
+        P="${P//\/.\///}"; P="${P//\/\///}"
+      done
+      # Con `~/.config` collegamento il percorso reale della cartella del token non contiene
+      # `.config/tollgate`: allora basta `/tollgate` (test interno, nessun processo in più).
+      case "$P" in
+        *.config/tollgate*|*board-token*) ;;
+        */tollgate*) [ -L "${HOME:-}/.config" ] || exit 0 ;;
+        *) exit 0 ;;
+      esac ;;
+  esac
+fi
+
 # Messaggio per l'utente e per il modello dei rami off/on (D2 del Task 1: stderr con uscita 0
 # viene scartato da Claude Code). Un solo oggetto JSON su stdout, escape di virgolette e backslash.
 expansion_json() {

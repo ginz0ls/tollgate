@@ -8,7 +8,7 @@ from .model import Event
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _PRE = {"Bash": "pre_bash", "Agent": "pre_agent", "SendMessage": "pre_send_message",
-        "AskUserQuestion": "pre_question"}
+        "AskUserQuestion": "pre_question", "Read": "pre_read", "Grep": "pre_read"}
 # Letture di un subagente (B1): Read, Grep, WebFetch, WebSearch e ogni strumento MCP; Glob no.
 LOOKUP_TOOLS = frozenset({"Read", "Grep", "WebFetch", "WebSearch"})
 _POST = {"Bash": "post_bash", "Agent": "post_agent", "Skill": "post_skill",

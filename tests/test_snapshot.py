@@ -1,13 +1,17 @@
 """La fotografia per il gestionale (C1, Task 8, decisione 8)."""
+import builtins
 import io
 import json
+import os
 import socket
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
 
-from tests.helpers import TempState
-from tollgate_core import cli, db, effects, events, phases, snapshot, tasks
+from tests.helpers import TempState, board_token
+from tollgate_core import boardtoken, cli, db, effects, events, ghqueue, phases, snapshot, tasks
 
 T0 = datetime(2026, 11, 21, 10, 0, tzinfo=timezone.utc)
 T1 = datetime(2026, 11, 21, 11, 0, tzinfo=timezone.utc)
@@ -15,6 +19,8 @@ HOST = "macchina-prova"
 KEYS = {"repo_key", "issue", "level", "level_cap", "size", "size_by", "slices", "phase",
         "phase_before_block", "branch", "pr_number", "tasks", "turn", "waiting_user", "waiting",
         "cost", "created", "updated", "last_event_at"}
+QUEUE_KEYS = {"state", "reason", "until", "pending", "due", "abandoned", "last_done_at"}
+EMPTY_COUNTS = {"until": None, "pending": 0, "due": 0, "abandoned": 0, "last_done_at": None}
 
 
 def all_keys(value):
@@ -50,7 +56,7 @@ class SnapshotBase(unittest.TestCase):
                                                      "options": []}]}, session=session)
 
     def build(self):
-        return snapshot.build(self.conn, now=T1, host=HOST)
+        return snapshot.build(self.conn, now=T1, host=HOST, token="absent")
 
     def work_item(self):
         (item,) = self.build()["works"]
@@ -67,7 +73,7 @@ class SnapshotShapeTest(SnapshotBase):
         snap = self.build()
         self.assertEqual((snap["v"], snap["host"]), (snapshot.SNAPSHOT_VERSION, HOST))
         self.assertEqual(snapshot.SNAPSHOT_VERSION, 1)
-        self.assertEqual(set(snap), {"v", "at", "host", "works"})
+        self.assertEqual(set(snap), {"v", "at", "host", "works", "queue"})
         (item,) = snap["works"]
         self.assertEqual(set(item), KEYS)
         self.assertEqual(item["cost"]["tokens"], 290)
@@ -114,8 +120,13 @@ class SnapshotShapeTest(SnapshotBase):
         snap = self.build()
         text = json.dumps(snap, ensure_ascii=False)
         self.assertNotIn("segreto-di-prova", text)
-        found = set(all_keys(snap)) & {"reason", "what", "question", "worktree"}
+        found = set(all_keys(snap["works"])) & {"reason", "what", "question", "worktree"}
         self.assertTrue(not found, f"chiavi di testo libero nella fotografia: {sorted(found)}")
+        # `queue.reason` (decisione 21) è un valore di un elenco chiuso, non testo libero.
+        self.assertEqual(set(snap) - {"works"}, {"v", "at", "host", "queue"})
+        self.assertEqual(set(snap["queue"]), QUEUE_KEYS)
+        self.assertIn(snap["queue"]["reason"],
+                      (None, "no_token", "unsafe_token", "auth", "auth_agent", "rate_limit"))
 
 
 class WaitingItemsTest(SnapshotBase):
@@ -199,22 +210,119 @@ class WaitingItemsTest(SnapshotBase):
         self.assertEqual((item["turn"], item["waiting_user"], item["waiting"]), ("user", 1, []))
 
 
+class QueueSnapshotTest(SnapshotBase):
+    """Il campo `queue` (C4a, decisione 21): lo stato della coda da `ghqueue.summary`, senza cambiare `v`."""
+
+    def put(self, issue, *, abandon=False):
+        payload = {"title": "T", "body": "B", "slot": "s1"}
+        key = ghqueue.item_key("issue", "github.com/o/r", issue, payload)
+        ghqueue._enqueue(self.conn, "issue", "github.com/o/r", issue, payload, work=None, upsert="keep", key=key,
+                         now=T0)
+        if abandon:
+            ident = self.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (key,)).fetchone()[0]
+            ghqueue.abandon(self.conn, ident, now=T0)
+
+    def test_snapshot_has_queue(self):
+        self.put(12)
+        self.put(13, abandon=True)
+        snap = snapshot.build(self.conn, now=T1, host=HOST, token="present")
+        self.assertEqual(set(snap), {"v", "at", "host", "works", "queue"})
+        self.assertEqual(snapshot.SNAPSHOT_VERSION, 1)
+        self.assertEqual(snap["v"], 1)
+        self.assertEqual(set(snap["queue"]), QUEUE_KEYS)
+        self.assertEqual(snap["queue"], ghqueue.summary(self.conn, now=T1, token="present"))
+        self.assertEqual({k: snap["queue"][k] for k in ("state", "reason", "pending", "due", "abandoned")},
+                         {"state": "on", "reason": None, "pending": 1, "due": 1, "abandoned": 1})
+        json.dumps(snap, sort_keys=True)
+
+    def test_queue_off_no_token(self):
+        self.put(12)
+        queue = self.build()["queue"]
+        self.assertEqual((queue["state"], queue["reason"], queue["pending"]), ("off", "no_token", 1))
+        queue = snapshot.build(self.conn, now=T1, host=HOST, token="unsafe")["queue"]
+        self.assertEqual((queue["state"], queue["reason"]), ("off", "unsafe_token"))
+
+    def test_unreadable_block_keeps_snapshot(self):
+        """m13: un blocco illeggibile in `meta` non fa cadere la fotografia dei lavori: `queue` ha lo stato
+        dal solo token (contatori a 0)."""
+        with db.tx(self.conn):
+            self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                              (ghqueue.BLOCK_KEY, "non è JSON"))
+        snap = snapshot.build(self.conn, now=T1, host=HOST, token="present")
+        self.assertEqual(len(snap["works"]), 1)
+        self.assertEqual(snap["queue"], ghqueue.summary_without_db(token="present"))
+
+    def test_queue_blocked_auth(self):
+        for reason in ("auth", "auth_agent"):
+            with self.subTest(reason=reason):
+                ghqueue.set_block(self.conn, reason, until=None, strikes=0)
+                queue = snapshot.build(self.conn, now=T1, host=HOST, token="present")["queue"]
+                self.assertEqual((queue["state"], queue["reason"], queue["until"]), ("blocked", reason, None))
+
+
 class CliSnapshotTest(unittest.TestCase):
-    def test_cli_snapshot_without_db(self):
-        ts = TempState()
-        self.addCleanup(ts.cleanup)
-        import os
-        from unittest import mock
+    def setUp(self):
+        self.ts = TempState()
+        self.addCleanup(self.ts.cleanup)
+
+    def run_cli(self):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {"TOLLGATE_STATE": str(ts.dir)}), \
+        with mock.patch.dict(os.environ, {"TOLLGATE_STATE": str(self.ts.dir)}), \
                 mock.patch.object(socket, "gethostname", return_value=HOST), \
                 redirect_stdout(out):
             code = cli.main(["snapshot"])
         self.assertEqual(code, 0)
-        snap = json.loads(out.getvalue())
+        return json.loads(out.getvalue())
+
+    def test_cli_snapshot_without_db(self):
+        snap = self.run_cli()
         self.assertEqual((snap["v"], snap["host"], snap["works"]), (1, HOST, []))
         self.assertIn("at", snap)
-        self.assertFalse(ts.state.db_path.exists())
+        self.assertEqual(snap["queue"], {"state": "off", "reason": "no_token", **EMPTY_COUNTS})
+        self.assertFalse(self.ts.state.db_path.exists())
+
+    def test_snapshot_without_db_has_queue(self):
+        """Senza DB la coda viene dal solo token: contatori a 0, nessun DB creato (D10)."""
+        board_token(self)
+        snap = self.run_cli()
+        self.assertEqual(set(snap), {"v", "at", "host", "works", "queue"})
+        self.assertEqual(snap["queue"], {"state": "on", "reason": None, **EMPTY_COUNTS})
+        self.assertEqual(snap["queue"], ghqueue.summary_without_db(token="present"))
+        self.assertFalse(self.ts.state.db_path.exists())
+
+    def test_cli_snapshot_with_db_reads_token_state(self):
+        db.open_db(self.ts.state).close()
+        self.assertEqual(self.run_cli()["queue"]["state"], "off")
+        board_token(self)
+        self.assertEqual(self.run_cli()["queue"], {"state": "on", "reason": None, **EMPTY_COUNTS})
+
+    def test_snapshot_does_not_open_token(self):
+        """La fotografia guarda il file del token solo con `boardtoken.status` (`lstat`): mai un `open` del suo
+        percorso, con e senza DB. Lo stato `on` prova che il token è stato guardato."""
+        token = str(board_token(self))
+        opened = []
+
+        def spy(real):
+            def wrapper(file, *args, **kwargs):
+                if isinstance(file, (str, bytes, os.PathLike)):
+                    opened.append(os.fsdecode(file))
+                return real(file, *args, **kwargs)
+            return wrapper
+
+        for with_db in (False, True):
+            with self.subTest(with_db=with_db):
+                if with_db:
+                    db.open_db(self.ts.state).close()
+                opened.clear()
+                with mock.patch.object(builtins, "open", spy(builtins.open)), \
+                        mock.patch.object(io, "open", spy(io.open)), \
+                        mock.patch.object(os, "open", spy(os.open)):
+                    snap = self.run_cli()
+                self.assertEqual(snap["queue"]["state"], "on")
+                self.assertTrue(self.ts.state.db_path.exists() is with_db, "DB inatteso")
+                self.assertFalse(any(os.path.abspath(p) == token for p in opened), "file del token aperto")
+                self.assertFalse(any(Path(p).name == boardtoken.TOKEN_NAME for p in opened),
+                                 "file del token aperto")
 
 
 if __name__ == "__main__":

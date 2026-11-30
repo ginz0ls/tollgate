@@ -25,7 +25,17 @@ e il PUT di `actions/permissions` per `sha_pinning_required`. Per i comandi git 
 
   ghguard.py gitcheck [--dir <cartella>] -- <argomenti di git, senza -C>      exit 0 se ammesso (profilo p5)
   ghguard.py register-pr <numero>                                            registra una PR aperta dal controller
+
+Il profilo `c4` (P4_PROFILE=c4, decisione 24 di C4a: la sonda `spikes/c4/probe.py`) ammette solo `gh --version`,
+`gh auth status` senza opzioni e `gh api` con `--include`, al più `--hostname github.com`, `--method` e `--input`
+(un file sotto P4_TMP), in qualunque ordine: `graphql` con un documento identico a uno di `C4_DOCUMENTS`
+(`spikes/c4/queries.py`), `rate_limit`, e i percorsi di `C4_REST` sul solo repo di prova `C4_REPO` (proprietario e
+nome senza distinzione di maiuscole), con il metodo del modello. Una regola sola per gli id: ogni chiave `id` o
+`…Id` delle variabili, a qualunque profondità, ha un valore registrato nel file che `C4_CREATED` nomina, e
+`CreateProject` vuole l'`ownerId` del Viewer registrato e un titolo che comincia con `C4_PROJECT_PREFIX`. Le
+scritture REST vogliono un numero d'issue o di PR registrato e un corpo nelle forme di `_C4_BODY_RULES`.
 """
+import json
 import os
 import re
 import sys
@@ -37,6 +47,7 @@ REPOS = (PROT, DET)
 TOL = OWNER + "/tollgate"
 P5_REPOS = (TOL, DET)
 FLOW_CLONE = "/tmp/tollgate-p4/flow/protected"      # cartella del clone del flusso (run-p4-flow.sh: $FLOW/protected)
+C4_REPO = OWNER + "/tollgate-c4-probe"                 # il repo di prova della sonda di C4a (profilo c4)
 
 REPO_CREATE_OPTS = {"--public", "--private", "--add-readme"}
 API_FLAGS = {"--include", "--paginate", "--silent"}
@@ -48,7 +59,7 @@ FIELDS_RE = re.compile(r"[A-Za-z][A-Za-z,]*")
 NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 INT_RE = re.compile(r"[0-9]+")
 STATES = {"open", "closed", "merged", "all"}
-PROFILES = ("script", "flow", "p5")
+PROFILES = ("script", "flow", "p5", "c4")
 FLOW_FORBIDDEN = {("pr", "edit"), ("issue", "create"), ("issue", "close"), ("issue", "comment"), ("pr", "merge"), ("pr", "close"),
                   ("pr", "comment"), ("run", "download")}
 PROFILE = {"current": "script"}          # il profilo della chiamata in corso (letto da _infile)
@@ -372,6 +383,11 @@ def violation(args, lenient=False, profile="script"):
             return _violation_p5(args, lenient)
         except ValueError as exc:
             return str(exc)
+    if profile == "c4":
+        try:
+            return _violation_c4(args, lenient)
+        except ValueError as exc:
+            return str(exc)
     if profile == "flow" and (first == "repo" or (first, second) in FLOW_FORBIDDEN):
         return "gh %s %s non ammesso nel flusso" % (first, second)
     try:
@@ -578,6 +594,350 @@ def _violation_p5(args, lenient):
             return None
         return _check_api_read(args[1:], lenient)
     return "gh %s %s non ammesso nel profilo p5" % (first, second)
+
+
+# ---------------------------------------------------------------- profilo c4 (decisione 24 di C4a)
+
+C4_HOST = "github.com"
+C4_PROJECT_PREFIX = "tollgate-c4-probe"
+C4_BRANCH_PREFIX = "c4-probe-"
+C4_FILE_BRANCH = "c4-probe-1"
+C4_ISSUE_PREFIX = "prova C4"
+C4_API_VALUED = ("--hostname", "--method", "--input")
+C4_METHODS = ("POST", "PATCH", "PUT", "DELETE")
+# i segnaposto dei modelli REST di C4_REST, dopo `repos/{owner}/{name}/`
+_C4_HOLES = {"number": r"[0-9]+", "page": r"[0-9]+", "id": r"[0-9]+",
+             "branch": re.escape(C4_BRANCH_PREFIX) + r"[A-Za-z0-9-]+"}
+_C4 = {}
+
+
+def _c4_queries():
+    """`spikes/c4/queries.py`, caricato una volta, senza scrivere `__pycache__` (D4)."""
+    if "queries" not in _C4:
+        sys.dont_write_bytecode = True
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "c4", "queries.py")
+        spec = importlib.util.spec_from_file_location("c4_queries", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _C4["queries"] = module
+    return _C4["queries"]
+
+
+def _c4_rest_routes():
+    """(nome, metodo, espressione) per ogni modello di C4_REST sotto `repos/{owner}/{name}/`."""
+    if "routes" not in _C4:
+        routes = []
+        for name, (method, template) in _c4_queries().C4_REST.items():
+            if not template.startswith("repos/{owner}/{name}/"):
+                continue
+            pattern = ""
+            for literal, hole in re.findall(r"([^{]*)(?:\{(\w+)\})?", template[len("repos/{owner}/{name}/"):]):
+                pattern += re.escape(literal)
+                if hole:
+                    pattern += "(?P<%s>%s)" % (hole, _C4_HOLES[hole])
+            routes.append((name, method, re.compile(pattern)))
+        _C4["routes"] = routes
+    return _C4["routes"]
+
+
+class _C4Shape(ValueError):
+    pass
+
+
+def _c4_no_duplicates(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise _C4Shape("chiave ripetuta: %s" % ", ".join(sorted({k for k in keys if keys.count(k) > 1})))
+    return dict(pairs)
+
+
+def _c4_load(fh):
+    """JSON senza chiavi ripetute: due lettori (la guardia e GitHub) non devono poter vedere valori diversi."""
+    return json.load(fh, object_pairs_hook=_c4_no_duplicates)
+
+
+def _c4_list(created, key, check):
+    value = created.get(key, [])
+    if not isinstance(value, list) or not all(check(x) for x in value):
+        raise _C4Shape("%s non è una lista nella forma prevista" % key)
+    return value
+
+
+def _c4_str(x):
+    return isinstance(x, str)
+
+
+def _c4_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _c4_registered():
+    """Ciò che il file dei creati (C4_CREATED) registra: id (anche gli `id` REST, come testo), il Viewer del token,
+    i Project vivi, i numeri delle issue e delle PR, i login. File assente: niente. File presente ma di forma
+    sbagliata (non JSON, chiavi ripetute, campi del tipo sbagliato): ValueError «file dei creati …»."""
+    path = os.environ.get("C4_CREATED", "")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            created = _c4_load(fh)
+    except FileNotFoundError:
+        created = {}
+    except (OSError, ValueError) as exc:
+        raise ValueError("file dei creati illeggibile o di forma sbagliata (%s)" % exc)
+    try:
+        if not isinstance(created, dict):
+            raise _C4Shape("non è un oggetto JSON")
+        viewer = created.get("viewer")
+        if viewer is not None and not (isinstance(viewer, dict) and _c4_str(viewer.get("id"))
+                                       and _c4_str(viewer.get("login"))):
+            raise _C4Shape("viewer non è {id, login}")
+        viewer = viewer or {}
+        if created.get("repo") is not None and not _c4_str(created["repo"]):
+            raise _C4Shape("repo non è un id")
+        ids = set(_c4_list(created, "ids", _c4_str))
+        logins = set(_c4_list(created, "logins", _c4_str))
+        projects = _c4_list(created, "projects", lambda p: isinstance(p, dict) and _c4_str(p.get("id"))
+                            and _c4_int(p.get("number")) and isinstance(p.get("deleted"), bool))
+        rows = {}
+        for kind in ("issues", "pulls"):
+            rows[kind] = _c4_list(created, kind, lambda r: isinstance(r, dict) and _c4_int(r.get("number"))
+                                  and _c4_int(r.get("id")) and _c4_str(r.get("node_id")))
+        _c4_list(created, "branches", _c4_str)
+        _c4_list(created, "links", lambda x: isinstance(x, dict))
+    except _C4Shape as exc:
+        raise ValueError("file dei creati di forma sbagliata: %s" % exc)
+    ids |= {v for v in (viewer.get("id"), created.get("repo")) if v}
+    ids |= {p["id"] for p in projects}
+    for kind in ("issues", "pulls"):
+        ids |= {str(r[k]) for r in rows[kind] for k in ("id", "node_id")}
+    if viewer:
+        logins.add(viewer["login"])
+    return {"ids": ids, "viewer": viewer.get("id"), "live_projects": {p["id"] for p in projects if not p["deleted"]},
+            "numbers": {r["number"] for r in rows["issues"]}, "pull_numbers": {r["number"] for r in rows["pulls"]},
+            "logins": logins}
+
+
+def _c4_api_args(args, lenient):
+    """Gli argomenti dopo `api`: (opzioni, endpoint). Solo `--include` e le opzioni di C4_API_VALUED, una volta
+    ciascuna, e un solo endpoint; ValueError altrimenti."""
+    opts, endpoint, i = {}, None, 0
+    while i < len(args):
+        a = args[i]
+        if a == "--include":
+            if a in opts:
+                raise ValueError("gh api: --include ripetuto")
+            opts[a], i = True, i + 1
+        elif a in C4_API_VALUED:
+            if a in opts:
+                raise ValueError("gh api: %s ripetuto" % a)
+            if i + 1 >= len(args):
+                raise ValueError("gh api: %s senza valore" % a)
+            value, i = args[i + 1], i + 2
+            if lenient and a == "--input":      # nel registro gli spazi di un percorso sono andati persi
+                while i < len(args) and not args[i].startswith("-") and args[i] not in ("graphql", "rate_limit") \
+                        and not args[i].startswith("repos/"):
+                    value, i = value + " " + args[i], i + 1
+            opts[a] = value
+        elif a.startswith("-"):
+            raise ValueError("gh api: opzione non ammessa nel profilo c4 (%s)" % a)
+        else:
+            if endpoint is not None:
+                raise ValueError("gh api: più di un endpoint")
+            endpoint, i = a, i + 1
+    if endpoint is None:
+        raise ValueError("gh api senza endpoint")
+    return opts, endpoint
+
+
+def _c4_body(infile, lenient):
+    """Il corpo JSON del file --input (un oggetto), da un file sotto P4_TMP. Nel registro (lenient) il file non c'è
+    più: None, e i controlli del contenuto si saltano."""
+    if not _under("P4_TMP", infile):
+        raise ValueError("gh api --input: il file deve stare sotto P4_TMP (%s)" % infile)
+    try:
+        with open(infile, encoding="utf-8") as fh:
+            body = _c4_load(fh)
+    except FileNotFoundError:
+        if lenient:
+            return None
+        raise ValueError("gh api --input: file assente")
+    except (OSError, ValueError):
+        raise ValueError("gh api --input: file illeggibile o non JSON")
+    if not isinstance(body, dict):
+        raise ValueError("gh api --input: il corpo non è un oggetto JSON")
+    return body
+
+
+def _c4_ids(value):
+    """(chiave, valore) di ogni chiave `id` o `…Id` a qualunque profondità."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key == "id" or key.endswith("Id"):
+                yield key, inner
+            yield from _c4_ids(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _c4_ids(inner)
+
+
+def _c4_repo_vars(variables):
+    owner, name = variables.get("owner"), variables.get("name")
+    if not (isinstance(owner, str) and isinstance(name, str)) or "%s/%s" % (owner.lower(), name.lower()) != C4_REPO.lower():
+        raise ValueError("graphql: owner e name devono nominare il repo di prova %s" % C4_REPO)
+
+
+def _c4_graphql(infile, lenient):
+    body = _c4_body(infile, lenient)
+    if body is None:
+        return None
+    if set(body) != {"query", "variables"} or not isinstance(body["variables"], dict):
+        raise ValueError("graphql: il corpo deve avere solo query e variables (un oggetto)")
+    documents = _c4_queries().C4_DOCUMENTS
+    name = next((n for n, doc in documents.items() if doc == body["query"]), None)
+    if name is None:
+        raise ValueError("graphql: documento non ammesso (non identico a uno di C4_DOCUMENTS)")
+    variables, reg = body["variables"], _c4_registered()
+    for key, value in _c4_ids(variables):
+        for v in (value if isinstance(value, list) else [value]):
+            if not isinstance(v, str) or v not in reg["ids"]:
+                raise ValueError("graphql %s: %s non è un id registrato nel file dei creati" % (name, key))
+    if name == "CreateProject":
+        if reg["viewer"] is None or variables.get("ownerId") != reg["viewer"]:
+            raise ValueError("graphql CreateProject: ownerId deve essere il Viewer registrato del token")
+        title = variables.get("title")
+        if not isinstance(title, str) or not title.startswith(C4_PROJECT_PREFIX):
+            raise ValueError("graphql CreateProject: il titolo deve cominciare con %s" % C4_PROJECT_PREFIX)
+    if name == "C4DeleteProject" and variables.get("projectId") not in reg["live_projects"]:
+        raise ValueError("graphql C4DeleteProject: solo un Project registrato dalla sonda e non già cancellato")
+    if "owner" in variables or name in ("RepoCounts", "C4RepoChecks"):
+        _c4_repo_vars(variables)
+    return None
+
+
+def _c4_keys(body, allowed, required=()):
+    if not set(body) <= set(allowed) or not set(required) <= set(body):
+        raise ValueError("corpo con chiavi non ammesse: %s" % ", ".join(sorted(body)))
+
+
+def _c4_registered_id(value, reg, what):
+    if isinstance(value, bool) or not isinstance(value, int) or str(value) not in reg["ids"]:
+        raise ValueError("%s: id non registrato nel file dei creati" % what)
+
+
+def _c4_assignees(body, reg):
+    _c4_keys(body, ("assignees",), ("assignees",))
+    logins = body["assignees"]
+    if not isinstance(logins, list) or not logins or not all(isinstance(x, str) and x in reg["logins"] for x in logins):
+        raise ValueError("assignees: solo i login registrati (il Viewer)")
+
+
+def _c4_text(body, key, prefix):
+    value = body.get(key)
+    if not isinstance(value, str) or not value.startswith(prefix):
+        raise ValueError("%s: deve cominciare con %s" % (key, prefix))
+
+
+def _c4_closed(body):
+    _c4_keys(body, ("state",), ("state",))
+    if body["state"] != "closed":
+        raise ValueError("PATCH: solo state=closed")
+
+
+def _c4_branch(body):
+    if body.get("branch") != C4_FILE_BRANCH:
+        raise ValueError("contents: solo sul ramo %s" % C4_FILE_BRANCH)
+
+
+# le scritture REST ammesse, con la forma del corpo (body è None nel registro, dove il file non c'è più)
+_C4_BODY_RULES = {
+    "issue_create": lambda b, v, reg: (_c4_keys(b, ("title", "body"), ("title",)), _c4_text(b, "title", C4_ISSUE_PREFIX)),
+    "issue_close": lambda b, v, reg: _c4_closed(b),
+    "pull_close": lambda b, v, reg: _c4_closed(b),
+    "sub_issue_add": lambda b, v, reg: (_c4_keys(b, ("sub_issue_id",), ("sub_issue_id",)),
+                                        _c4_registered_id(b["sub_issue_id"], reg, "sub_issue_id")),
+    "sub_issue_remove": lambda b, v, reg: (_c4_keys(b, ("sub_issue_id",), ("sub_issue_id",)),
+                                           _c4_registered_id(b["sub_issue_id"], reg, "sub_issue_id")),
+    "blocked_by_add": lambda b, v, reg: (_c4_keys(b, ("issue_id",), ("issue_id",)),
+                                         _c4_registered_id(b["issue_id"], reg, "issue_id")),
+    "assignees_add": lambda b, v, reg: _c4_assignees(b, reg),
+    "assignees_remove": lambda b, v, reg: _c4_assignees(b, reg),
+    "comment_create": lambda b, v, reg: _c4_keys(b, ("body",), ("body",)),
+    "ref_create": lambda b, v, reg: (_c4_keys(b, ("ref", "sha"), ("ref", "sha")),
+                                     _c4_text(b, "ref", "refs/heads/" + C4_BRANCH_PREFIX)),
+    "file_put": lambda b, v, reg: (_c4_keys(b, ("message", "content", "branch", "sha"), ("message", "content", "branch")),
+                                   _c4_branch(b)),
+    "pull_create": lambda b, v, reg: (_c4_keys(b, ("title", "head", "base", "body"), ("title", "head", "base")),
+                                      _c4_text(b, "head", C4_BRANCH_PREFIX)),
+}
+# le scritture senza corpo: DELETE di un ramo della sonda e di una dipendenza registrata
+_C4_NO_BODY = {
+    "ref_delete": lambda v, reg: None,
+    "blocked_by_remove": lambda v, reg: _c4_registered_id(int(v["id"]), reg, "blocked_by/<id>"),
+}
+
+
+def _c4_rest(method, endpoint, infile, lenient):
+    if re.search(r"/secrets(/|\?|$)", endpoint):
+        raise ValueError("endpoint dei segreti: vietato: %s" % endpoint)
+    m = re.fullmatch(r"repos/([^/?]+)/([^/?]+)/(.+)", endpoint)
+    if not m or "%s/%s" % (m[1].lower(), m[2].lower()) != C4_REPO.lower():
+        raise ValueError("endpoint fuori dal repo di prova %s: %s" % (C4_REPO, endpoint))
+    found = next(((name, hit.groupdict()) for name, want, rx in _c4_rest_routes()
+                  if want == method and (hit := rx.fullmatch(m[3]))), None)
+    if found is None:
+        raise ValueError("gh api %s %s: percorso o metodo fuori dai modelli di C4_REST" % (method, endpoint))
+    name, values = found
+    if method == "GET":
+        if infile is not None:
+            raise ValueError("gh api GET con --input: non ammesso")
+        return None
+    reg = _c4_registered()
+    numbers = reg["pull_numbers"] if name.startswith("pull_") else reg["numbers"]
+    if "number" in values and int(values["number"]) not in numbers:
+        raise ValueError("gh api %s %s: il numero %s non è registrato nel file dei creati tra le %s"
+                         % (method, name, values["number"], "PR" if name.startswith("pull_") else "issue"))
+    if name in _C4_NO_BODY:
+        if infile is not None:
+            raise ValueError("gh api %s %s: senza corpo" % (method, name))
+        _C4_NO_BODY[name](values, reg)
+        return None
+    if name not in _C4_BODY_RULES:
+        raise ValueError("gh api %s: scrittura non ammessa nel profilo c4 (%s)" % (method, name))
+    if infile is None:
+        raise ValueError("gh api %s %s: serve il corpo in --input" % (method, name))
+    body = _c4_body(infile, lenient)
+    if body is not None:
+        _C4_BODY_RULES[name](body, values, reg)
+    return None
+
+
+def _violation_c4(args, lenient=False):
+    """Il profilo c4: None se ammesso, ValueError (o il motivo) altrimenti."""
+    if "GH_DEBUG" in os.environ:
+        return "GH_DEBUG impostata: vietata nel profilo c4 (registra il traffico HTTP con le intestazioni)"
+    first = args[0]
+    if first == "--version":
+        return None if len(args) == 1 else "--version con altro"
+    if first == "auth":
+        return None if args == ["auth", "status"] else "solo `gh auth status`, senza opzioni (mai --show-token né -t)"
+    if first != "api":
+        return "gh %s non ammesso nel profilo c4" % first
+    opts, endpoint = _c4_api_args(args[1:], lenient)
+    if opts.get("--hostname", C4_HOST) != C4_HOST:
+        return "gh api: --hostname diverso da %s" % C4_HOST
+    if "--include" not in opts:
+        return "gh api senza --include: non ammesso nel profilo c4"
+    method = opts.get("--method", "GET")
+    if "--method" in opts and method not in C4_METHODS:
+        return "gh api: metodo non ammesso (%s)" % method
+    infile = opts.get("--input")
+    if endpoint == "graphql":
+        if method != "POST" or infile is None:
+            return "gh api graphql: solo --method POST con il documento in --input"
+        return _c4_graphql(infile, lenient)
+    if endpoint == "rate_limit":
+        return None if method == "GET" and infile is None else "rate_limit: solo in lettura"
+    return _c4_rest(method, endpoint, infile, lenient)
 
 
 # ---------------------------------------------------------------- comandi git con la rete (profilo p5)

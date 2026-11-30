@@ -1,5 +1,7 @@
 """La fotografia dei lavori aperti per il gestionale (C1, decisione 8): sola lettura, JSON con
-versione, nessun testo libero (motivi dei blocchi, ruling, domande)."""
+versione, nessun testo libero (motivi dei blocchi, ruling, domande). Il campo `queue` (C4a,
+decisione 21) è lo stato della coda verso GitHub, da `ghqueue.summary`: `token` è lo stato di
+`boardtoken.status`, che guarda il file del token solo con `lstat`."""
 from __future__ import annotations
 
 import json
@@ -8,8 +10,8 @@ from datetime import datetime
 
 from tollgate_analysis.turn import TurnFacts, waiting_on
 
-from . import clock
-from .db import load_json
+from . import clock, ghqueue
+from .db import DbError, load_json
 
 SNAPSHOT_VERSION = 1
 
@@ -95,11 +97,27 @@ def _work(conn, row, answered: set) -> dict:
     }
 
 
-def build(conn: sqlite3.Connection, *, now: datetime, host: str) -> dict:
+def build(conn: sqlite3.Connection, *, now: datetime, host: str, token: str) -> dict:
     rows = conn.execute("SELECT * FROM work_items WHERE phase <> 'closed' ORDER BY id")
     answered = _answered(conn)
     return {"v": SNAPSHOT_VERSION, "at": clock.fmt(now), "host": host,
-            "works": [_work(conn, r, answered) for r in rows.fetchall()]}
+            "works": [_work(conn, r, answered) for r in rows.fetchall()],
+            "queue": _queue(conn, now, token)}
+
+
+def _queue(conn, now: datetime, token: str) -> dict:
+    """Un blocco illeggibile in `meta` non fa cadere la fotografia dei lavori: lo stato viene dal
+    solo token, con i contatori a 0 (`board status` dice l'errore)."""
+    try:
+        return ghqueue.summary(conn, now=now, token=token)
+    except DbError:
+        return ghqueue.summary_without_db(token=token)
+
+
+def empty(*, now: datetime, host: str, token: str) -> dict:
+    """La fotografia senza DB: nessun lavoro, la coda dal solo token. Non crea niente."""
+    return {"v": SNAPSHOT_VERSION, "at": clock.fmt(now), "host": host, "works": [],
+            "queue": ghqueue.summary_without_db(token=token)}
 
 
 def dumps(snap: dict) -> str:

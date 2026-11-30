@@ -1,0 +1,533 @@
+"""I canarini di ciò che esce verso GitHub (C4a, decisione 19; progetto di C, sezione 7: niente di delicato su GitHub).
+
+`canary_state()` costruisce, con le funzioni vere di C1 e del nucleo, uno stato con un canarino diverso
+(`CANARINO-<n>`) in ogni posto delicato: nota di ricerca, motivo e comando negato di un veto, testo di un rilievo e di
+una ruling, pagina di terzi (nota e lettura `fetch`), worktree di un lavoro, `host` degli eventi, nome utente e home
+(`socket.gethostname`, `getpass.getuser` e `Path.home` sostituiti, così `ghqueue.forbidden_now()` è quello di
+produzione). Nomi, home e percorsi sono finti: mai quelli della macchina vera.
+
+Il filtro è strutturale: rifiuta percorsi, home, host, utente, token e link di terzi. Il testo delle note, dei veti,
+dei rilievi e delle ruling è una stringa qualunque e resta fuori **perché nessun codice lo mette in un payload**:
+`test_submit_callers_are_covered` lo verifica sull'AST di `bin/`: ogni modulo che importa `ghqueue` sta in
+`COVERED_PRODUCERS` o in `QUEUE_READERS` (che non scrivono mai). Un produttore nuovo (C4b, C5) aggiunge il suo modulo
+a `COVERED_PRODUCERS` e qui il suo caso, che parte da `canary_state()` e passa dal codice vero che costruisce il
+payload."""
+import ast
+import getpass
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import tempfile
+import unittest
+from dataclasses import dataclass, field
+from pathlib import Path
+from unittest import mock
+
+from tests.helpers import BIN, ROOT, TempState
+from tests.test_ghops import _row
+from tollgate_analysis import outbound
+from tollgate_core import (board_cli, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups, phases,
+                           reviews, tasks)
+from tollgate_flow import ruling_cmd
+
+# I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che importano `ghqueue`, in qualunque forma: ognuno
+# sta in uno dei due elenchi. `COVERED_PRODUCERS` chiamano `submit`, ognuno con il suo caso dei canarini in questo
+# file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). In C4a nessun produttore; i
+# lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10).
+COVERED_PRODUCERS: tuple[str, ...] = ()
+QUEUE_READERS: tuple[str, ...] = ("tollgate_checks/session.py", "tollgate_core/board_cli.py",
+                                  "tollgate_core/ghdrain.py", "tollgate_core/snapshot.py")
+WRITERS = ("submit", "_enqueue")
+# Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
+GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
+                "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment")
+# Una scrittura SQL della tabella della coda: solo in `ghqueue.py`.
+QUEUE_SQL_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b[^;]*\bgh_queue\b")
+T0 = clock.parse("2026-11-29T10:00:00.000000Z")
+REPO = "github.com/prova/flow"
+TOKEN = "PROVA-123"
+TOKEN_SHAPE = "gh" + "p_" + "A" * 36
+CONFIG_TOML = 'schema_version = 1\n[gate]\nmode = "detect"\n'
+# Un payload pulito per ogni tipo, e il valore ostile messo al posto di un campo stringa per ogni forma del tipo.
+CLEAN = {
+    "project": {"title": "Bacheca"},
+    "field": {"project": "Bacheca", "name": "Fase", "data_type": "SINGLE_SELECT", "options": ["a", "b"]},
+    "item": {"project": "Bacheca", "issue": 3},
+    "draft": {"project": "Bacheca", "title": "Bozza", "body": "Testo"},
+    "field_value": {"project": "Bacheca", "target": "issue", "issue": 3, "field": "Fase", "value": {"option": "a"}},
+    "assignee": {"issue": 3, "on": "yes"},
+    "issue": {"title": "T", "body": "B", "slot": "s1"},
+    "sub_issue": {"parent": 1, "child": 2},
+    "blocked_by": {"issue": 1, "blocking": 2},
+    "comment": {"issue": 3, "body": "x", "slot": "c1"},
+}
+STRING_TYPES = {"title": [lambda v: v], "text": [lambda v: v], "titles": [lambda v: ["a", v]],
+                "value": [lambda v: {"text": v}, lambda v: {"option": v}]}
+
+
+@dataclass
+class CanaryState:
+    state: object
+    conn: object
+    cfg: object
+    work: int
+    repo_key: str
+    now: object
+    home: str
+    host: str
+    user: str
+    worktree: str
+    canaries: dict = field(default_factory=dict)
+
+
+def canary_state(test: unittest.TestCase) -> CanaryState:
+    """Lo stato dei canarini, con il token delle bacheche presente (`PROVA-123`, in `TOLLGATE_BOARD_TOKEN_FILE`) e
+    `[board] enabled`: `submit` non è spento. Tutto si chiude con `addCleanup` del test."""
+    tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-"))
+    test.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    home, worktree = tmp / "CANARINO-9", tmp / "CANARINO-7" / "wt"
+    home.mkdir()
+    worktree.mkdir(parents=True)
+    conf = tmp / "conf"
+    conf.mkdir(mode=0o700)
+    token = conf / boardtoken.TOKEN_NAME
+    token.write_text(TOKEN + "\n")
+    os.chmod(token, 0o600)
+    host, user = "CANARINO-8", "CANARINO-10"
+    for patch in (mock.patch.dict(os.environ, {boardtoken.TOKEN_ENV: str(token)}),
+                  mock.patch.object(Path, "home", lambda: home),
+                  mock.patch.object(socket, "gethostname", lambda: host),
+                  mock.patch.object(getpass, "getuser", lambda: user)):
+        patch.start()
+        test.addCleanup(patch.stop)
+    ts = TempState()
+    test.addCleanup(ts.cleanup)
+    conn = db.open_db(ts.state)
+    test.addCleanup(conn.close)
+    page = "https://example.com/pagina-CANARINO-6"
+    canaries = {
+        "research_note": "CANARINO-1", "veto_reason": "CANARINO-2", "finding": "CANARINO-3",
+        "ruling": "CANARINO-4", "veto_command": "CANARINO-5", "third_party_page": "CANARINO-6",
+        "worktree": str(worktree), "host": host, "home": str(home), "user": user,
+    }
+    work = phases.create_work(conn, repo_key=REPO, issue=12, level="L1", now=T0, worktree=str(worktree),
+                              research=True)
+    tasks.add_task(conn, work, 1, source="plan", now=T0)
+    tasks.add_task(conn, work, 2, source="plan", now=T0)
+    lookups.set_note(conn, work, 1, text="CANARINO-1: la libreria scelta regge il carico", ok=True)
+    lookups.set_note(conn, work, 2, text=f"letto {page}: «CANARINO-6 testo copiato dalla pagina»", ok=True)
+    lookups.record(conn, work=work, task=2, agent_id=None, session=None, kind="fetch", target=page, now=T0)
+    events.record_event(conn, "veto", {"event": "pre_tool_use", "rule": "bash",
+                                       "reason": "CANARINO-2: comando negato «CANARINO-5 --forza»"},
+                        now=T0, work=work, host=host)
+    cycle = reviews.open_cycle(conn, work, sha="0" * 40, patch_id=None, code="c", reviewers=["revisore"], now=T0)
+    reviews.add_report(conn, work, cycle, source="revisore", outcome="needs_fix",
+                       findings=[{"severity": "major", "text": "CANARINO-3: il rilievo del revisore"}],
+                       rejected=[], blocking_rules=set(), known_rules=set(), now=T0)
+    ruled = ruling_cmd.add(ts.state, worktree, "cosa: CANARINO-4 la scelta\nperché: per prova\ncosto: nessuno",
+                           task=None, by="agent", now=T0)
+    test.assertEqual(ruled.code, ruling_cmd.OK, "la ruling della fixture non è registrata")
+    return CanaryState(ts.state, conn, config.load_config_text(CONFIG_TOML), work, REPO, T0, str(home), host, user,
+                       str(worktree), canaries)
+
+
+def db_text(conn) -> str:
+    """Tutte le righe di tutte le tabelle, come testo (per il controllo positivo della fixture)."""
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    return "\n".join(repr(tuple(row)) for n in names for row in conn.execute(f'SELECT * FROM "{n}"'))
+
+
+def _is_queue_module(name: str | None, module: str = "ghqueue") -> bool:
+    return bool(name) and name.split(".")[-1] == module
+
+
+def imports_queue(source: str) -> bool:
+    """Vero se il sorgente importa `ghqueue` in qualunque forma (`import …ghqueue [as x]`, `from … import ghqueue
+    [as x]`, `from …ghqueue import <nome>`, anche relativa) o lo nomina in una stringa (`import_module`)."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import) and any(_is_queue_module(a.name) for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom):
+            if _is_queue_module(node.module) or any(a.name == "ghqueue" for a in node.names):
+                return True
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and _is_queue_module(node.value) \
+                and "." in node.value:
+            return True
+    return False
+
+
+def queue_writes(source: str) -> set[str]:
+    """I nomi di `WRITERS` che il sorgente usa sul modulo `ghqueue`: attraverso ogni nome legato al modulo (import
+    con o senza `as`, `x = ghqueue` e catene di assegnazioni semplici), una catena `….ghqueue.<nome>`, un import per
+    nome (`from …ghqueue import submit`, `*`) o `getattr(…, "submit")`."""
+    return module_uses(source, "ghqueue", WRITERS)
+
+
+def module_uses(source: str, module: str, names: tuple[str, ...]) -> set[str]:
+    """I nomi di `names` che il sorgente usa sul modulo `module`, nelle forme di `queue_writes`."""
+    tree = ast.parse(source)
+    bound: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            bound |= {a.asname for a in node.names if a.asname and _is_queue_module(a.name, module)}
+        elif isinstance(node, ast.ImportFrom):
+            bound |= {a.asname or a.name for a in node.names if a.name == module}
+    found: set[str] = set()
+
+    def is_module(expr) -> bool:
+        return (isinstance(expr, ast.Name) and expr.id in bound) or \
+            (isinstance(expr, ast.Attribute) and expr.attr == module)
+
+    changed = True
+    while changed:
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and is_module(node.value):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for t in targets:
+                    if isinstance(t, ast.Name) and t.id not in bound:
+                        bound.add(t.id)
+                        changed = True
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in names and is_module(node.value):
+            found.add(node.attr)
+        elif isinstance(node, ast.ImportFrom) and _is_queue_module(node.module, module):
+            for a in node.names:
+                if a.name == "*":
+                    found |= set(names)
+                elif a.name in names:
+                    found.add(a.name)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+            found |= {a.value for a in node.args if isinstance(a, ast.Constant) and a.value in names}
+    return found
+
+
+def queue_sql_writes(source: str) -> list[str]:
+    """Le stringhe del sorgente che scrivono la tabella `gh_queue` in SQL (anche dentro una f-string)."""
+    return [node.value for node in ast.walk(ast.parse(source))
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and QUEUE_SQL_WRITE.search(node.value)]
+
+
+def queue_internal_calls(source: str) -> dict[str, set[str]]:
+    """Per `ghqueue.py`: dove si nominano `submit` e `_enqueue` (fuori dalla loro definizione), per funzione di primo
+    livello; `<module>` per il resto del file."""
+    where: dict[str, set[str]] = {}
+    for node in ast.parse(source).body:
+        owner = node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else "<module>"
+        for inner in ast.walk(node):
+            name = inner.id if isinstance(inner, ast.Name) else inner.attr if isinstance(inner, ast.Attribute) \
+                else None
+            if name in WRITERS and name != owner:
+                where.setdefault(name, set()).add(owner)
+    return where
+
+
+class CanaryTest(unittest.TestCase):
+    def setUp(self):
+        self.cs = canary_state(self)
+
+    def submit(self, kind, payload, repo_key=REPO, **kw):
+        cs = self.cs
+        kw = {"issue": 12, "work": cs.work, **kw}
+        issue = kw.pop("issue")
+        return ghqueue.submit(cs.conn, cs.state, cs.cfg, kind, repo_key, issue, payload, now=cs.now, **kw)
+
+    def rows(self, sql, *args):
+        return self.cs.conn.execute(sql, args).fetchall()
+
+    def test_fixture_holds_every_canary(self):
+        # Controllo positivo: ogni canarino scritto nello stato c'è davvero, scritto dalle funzioni vere; nome
+        # utente e home vengono dalla macchina (sostituita), e li vede `forbidden_now`.
+        text = db_text(self.cs.conn)
+        for name, value in self.cs.canaries.items():
+            if name in ("home", "user"):
+                continue
+            with self.subTest(canary=name):
+                self.assertTrue(value in text, "un canarino della fixture non è nello stato")
+        f = ghqueue.forbidden_now()
+        self.assertEqual((f.home, f.host, f.user), (self.cs.home, self.cs.host, self.cs.user))
+
+    def test_structural_canaries_refused(self):
+        cs = self.cs
+        hostile = {"worktree": (cs.worktree, {"abs_path", "home"}), "home": (cs.home + "/x", {"home"}),
+                   "host": (f"pronto su {cs.host}", {"host"}), "user": (f"da {cs.user}", {"user"}),
+                   "token": (TOKEN_SHAPE, {"token"})}
+        submitted = 0
+        for kind, clean in CLEAN.items():
+            for name, typ in outbound.KINDS[kind].fields.items():
+                if typ not in STRING_TYPES:
+                    continue
+                for (what, (value, expected)), wrap in ((h, w) for h in hostile.items() for w in STRING_TYPES[typ]):
+                    with self.subTest(kind=kind, field=name, canary=what):
+                        result = self.submit(kind, {**clean, name: wrap(value)}, session="sessione-prova")
+                        submitted += 1
+                        self.assertEqual((result.outcome, result.key), ("skipped", None))
+                        got = {p.code for p in result.problems if p.field == name}
+                        self.assertTrue(got & expected, "il canarino non è rifiutato con il suo codice")
+        self.assertGreaterEqual(submitted, 17 * 5)
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
+        syncs = self.rows("SELECT work, session, data FROM events WHERE type = 'sync' ORDER BY seq")
+        self.assertEqual(len(syncs), submitted)
+        for row in syncs:
+            data = json.loads(row["data"])
+            self.assertEqual((row["work"], row["session"], data["outcome"], data["reason"], data["item"]),
+                             (cs.work, "sessione-prova", "skipped", "forbidden", None))
+            self.assertEqual(set(data), {"item", "kind", "outcome", "attempts", "error_class", "reason", "problems"})
+            self.assertTrue(data["problems"])
+            self.assertTrue(all(set(p) == {"field", "code"} for p in data["problems"]))
+            shown = row["data"] + str(row["session"])
+            self.assertFalse([v for v in [*cs.canaries.values(), TOKEN_SHAPE, TOKEN] if v in shown],
+                             "un canarino è in un evento sync")
+
+    def test_submit_callers_are_covered(self):
+        # Il rivelatore vede ogni forma d'import e d'uso (tabella della revisione del Task 8).
+        writes = {
+            "from tollgate_core import ghqueue\nghqueue.submit(1)": {"submit"},
+            "from tollgate_core import ghqueue as queue\nqueue.submit(1)": {"submit"},
+            "from . import ghqueue as gq\ngq.submit(1)": {"submit"},
+            "import tollgate_core.ghqueue as gq\ngq.submit(1)": {"submit"},
+            "import tollgate_core.ghqueue\ntollgate_core.ghqueue.submit(1)": {"submit"},
+            "from . import ghqueue\nq = ghqueue\nr = q\nr.submit(1)": {"submit"},
+            "from . import ghqueue\nq: object = ghqueue\nq._enqueue(1)": {"_enqueue"},
+            "from .ghqueue import _enqueue\n_enqueue(1)": {"_enqueue"},
+            "from tollgate_core import ghqueue\nghqueue._enqueue(1)": {"_enqueue"},
+            "from .ghqueue import submit as s\ns(1)": {"submit"},
+            "from tollgate_core.ghqueue import *": {"submit", "_enqueue"},
+            "f = getattr(ghqueue, 'submit')": {"submit"},
+            "from . import ghqueue\nghqueue.due(1)\nform.submit()": set(),
+        }
+        for source, expected in writes.items():
+            with self.subTest(source=source):
+                self.assertEqual(queue_writes(source), expected)
+        for source in [*writes][:-2] + ["from tollgate_core.ghqueue import due", "from ..tollgate_core import ghqueue",
+                                         "importlib.import_module('tollgate_core.ghqueue')",
+                                         "def f():\n    from . import ghqueue"]:
+            with self.subTest(imports=source):
+                self.assertTrue(imports_queue(source))
+        self.assertFalse(imports_queue("from . import ghops, events\nimport json\nx = 'ghqueue'"))
+        # Ogni modulo di `bin/` che importa la coda sta in uno dei due elenchi, e un lettore non scrive.
+        self.assertFalse(set(COVERED_PRODUCERS) & set(QUEUE_READERS))
+        importers, readers_writing, producers_enqueue = set(), [], []
+        for path in sorted(BIN.rglob("*.py")):
+            rel = path.relative_to(BIN).as_posix()
+            if rel == "tollgate_core/ghqueue.py":
+                continue
+            source = path.read_text(encoding="utf-8")
+            if not imports_queue(source):
+                continue
+            importers.add(rel)
+            used = queue_writes(source)
+            if rel in QUEUE_READERS and used:
+                readers_writing.append(rel)
+            if "_enqueue" in used:
+                producers_enqueue.append(rel)
+        self.assertEqual(importers, set(COVERED_PRODUCERS) | set(QUEUE_READERS),
+                         "un modulo importa ghqueue senza stare in COVERED_PRODUCERS o QUEUE_READERS")
+        self.assertEqual(readers_writing, [], "un lettore della coda chiama submit o _enqueue")
+        self.assertEqual(producers_enqueue, [], "un modulo chiama _enqueue, che salta il filtro")
+        # Dentro `ghqueue.py`: `_enqueue` solo da `submit`, `submit` da nessuno (nessun involucro).
+        self.assertEqual(queue_internal_calls("def submit():\n    _enqueue()\ndef board():\n    submit()\n"),
+                         {"_enqueue": {"submit"}, "submit": {"board"}})
+        own = queue_internal_calls((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8"))
+        self.assertEqual(own, {"_enqueue": {"submit"}})
+
+    def test_only_submit_and_drain_write(self):
+        # N1: un modulo che arriva alla coda senza importarla (`tollgate_core.ghqueue.submit`) sfugge a
+        # `imports_queue`: `queue_writes` gira su ogni modulo di `bin/`, non solo su chi importa la coda.
+        sneaky = "import tollgate_core\ntollgate_core.ghqueue.submit(1)"
+        self.assertFalse(imports_queue(sneaky))
+        self.assertEqual(queue_writes(sneaky), {"submit"})
+        ops = {
+            "from . import ghops\nghops.OPS['issue'].run(1, 2, 3)": {"OPS"},
+            "from tollgate_core import ghops as g\ng.create_issue(1)": {"create_issue"},
+            "from .ghops import set_field, viewer": {"set_field"},
+            "import tollgate_core\ntollgate_core.ghops.comment(1)": {"comment"},
+            "from .ghops import *": set(GHOPS_WRITES),
+            "from . import ghops\nghops.viewer(1)\nghops.repo_counts(1)": set(),
+        }
+        for source, expected in ops.items():
+            with self.subTest(ops=source):
+                self.assertEqual(module_uses(source, "ghops", GHOPS_WRITES), expected)
+        self.assertEqual(queue_sql_writes('conn.execute("UPDATE gh_queue SET state = 1")\n'
+                                          'conn.execute(f"DELETE FROM gh_queue WHERE id = {x}")'),
+                         ["UPDATE gh_queue SET state = 1", "DELETE FROM gh_queue WHERE id = "])
+        self.assertEqual(queue_sql_writes('conn.execute("SELECT updated_at FROM gh_queue")'), [])
+        queue_writing, ops_users, sql_writers = [], [], []
+        for path in sorted(BIN.rglob("*.py")):
+            rel = path.relative_to(BIN).as_posix()
+            source = path.read_text(encoding="utf-8")
+            if rel != "tollgate_core/ghqueue.py" and rel not in COVERED_PRODUCERS and queue_writes(source):
+                queue_writing.append(rel)
+            if rel not in ("tollgate_core/ghops.py", "tollgate_core/ghdrain.py") \
+                    and module_uses(source, "ghops", GHOPS_WRITES):
+                ops_users.append(rel)
+            if rel != "tollgate_core/ghqueue.py" and queue_sql_writes(source):
+                sql_writers.append(rel)
+        self.assertEqual(queue_writing, [], "un modulo scrive nella coda senza passare da submit")
+        self.assertEqual(ops_users, [], "un modulo usa le scritture di ghops senza passare dallo svuotatore")
+        self.assertEqual(sql_writers, [], "un modulo scrive la tabella gh_queue con SQL suo")
+        # Controllo positivo: lo svuotatore usa le operazioni, la coda le sue scritture SQL.
+        drainer = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
+        self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
+        self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
+
+    def test_canaries_never_reach_github(self):
+        cs = self.cs
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-gh-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        data, log = tmp / "data.json", tmp / "log.jsonl"
+        data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_row(1), _row(2), _row(3)], "projects": []}))
+        env = mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
+                                           "TOLLGATE_FAKEGH_DATA": str(data), "TOLLGATE_FAKEGH_LOG": str(log)})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda seconds: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        # Le voci pulite, una per tipo, dal solo ingresso della coda.
+        for kind, clean in CLEAN.items():
+            self.assertEqual(self.submit(kind, clean).outcome, "queued", kind)
+        # Le voci ostili, scritte a mano nella tabella (come le lascerebbe un filtro più vecchio): un canarino
+        # strutturale in ogni campo di testo di ogni tipo.
+        hostile = {"worktree": cs.worktree, "home": cs.home + "/x", "host": f"pronto su {cs.host}",
+                   "user": f"da {cs.user}", "token": TOKEN_SHAPE}
+        at = clock.fmt(cs.now)
+        planted = []
+        for kind, clean in CLEAN.items():
+            for name, typ in outbound.KINDS[kind].fields.items():
+                for what, value in hostile.items():
+                    for n, wrap in enumerate(STRING_TYPES.get(typ, ())):
+                        payload = json.dumps({**outbound.normalize(kind, clean), name: wrap(value)})
+                        cur = cs.conn.execute(
+                            "INSERT INTO gh_queue (kind, key, repo_key, issue, work, payload, state, next_at, "
+                            "created_at, updated_at) VALUES (?, ?, ?, 99, ?, ?, 'pending', ?, ?, ?)",
+                            (kind, f"{kind}|{REPO}|99|{name}|{what}|{n}", REPO, cs.work, payload, at, at, at))
+                        planted.append(cur.lastrowid)
+        self.assertGreaterEqual(len(planted), 17 * 5)
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(board_cli.sync(cs.state, out=out, err=err), 0, err.getvalue())
+        # Controllo positivo: il test passa davvero dallo svuotamento, e ogni voce pulita è arrivata a GitHub.
+        clean_rows = self.rows("SELECT kind, state FROM gh_queue WHERE issue = 12 ORDER BY id")
+        self.assertEqual([(r["kind"], r["state"]) for r in clean_rows], [(k, "done") for k in CLEAN])
+        sent = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertGreaterEqual(len(sent), len(CLEAN))
+        shown = json.dumps([[e["argv"], e.get("inputs", [])] for e in sent], ensure_ascii=False)
+        self.assertIn("Bacheca", shown)
+        leaked = [name for name, v in [*cs.canaries.items(), ("token", TOKEN), ("shape", TOKEN_SHAPE)] if v in shown]
+        self.assertEqual(leaked, [], "un canarino è arrivato a GitHub")
+        marks = ",".join("?" * len(planted))
+        states = {r["state"] for r in self.rows(f"SELECT state FROM gh_queue WHERE id IN ({marks})", *planted)}
+        self.assertEqual(states, {"abandoned"})
+        syncs = [json.loads(r["data"]) for r in self.rows("SELECT data FROM events WHERE type = 'sync'")]
+        refused = {d["item"]: d for d in syncs if d["outcome"] == "skipped"}
+        self.assertEqual(set(refused), set(planted))
+        for d in refused.values():
+            self.assertEqual((d["reason"], d["attempts"], d["error_class"]), ("forbidden", 0, None))
+            self.assertTrue(d["problems"])
+        self.assertIn(f"{len(CLEAN)} scritte, 0 da riprovare, {len(planted)} abbandonate", out.getvalue())
+
+    def test_local_remote_skipped(self):
+        for key in ("/tmp/x/remote", "gitlab.com/o/r", "github.com/o", str(Path(self.cs.worktree) / "origin.git")):
+            with self.subTest(key=key):
+                result = self.submit("issue", CLEAN["issue"], repo_key=key)
+                self.assertEqual(result, ghqueue.SubmitResult("skipped", None, ()))
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+
+    def test_submit_off(self):
+        cs = self.cs
+        token = Path(os.environ[boardtoken.TOKEN_ENV])
+        off_cfg = config.load_config_text(CONFIG_TOML + "[board]\nenabled = false\n")
+        before = self.rows("SELECT count(*) FROM events")[0][0]
+
+        def all_off(cfg, label):
+            for kind, clean in CLEAN.items():
+                with self.subTest(case=label, kind=kind):
+                    result = ghqueue.submit(cs.conn, cs.state, cfg, kind, REPO, 12, clean, work=cs.work, now=cs.now)
+                    self.assertEqual(result, ghqueue.SubmitResult("off", None, ()))
+            # Spento vince anche sul remoto locale e sul filtro (D23): niente evento.
+            for key, payload in (("/tmp/x/remote", CLEAN["issue"]), (REPO, {"title": "/tmp/x", "body": "B"})):
+                result = ghqueue.submit(cs.conn, cs.state, cfg, "issue", key, 12, payload, work=cs.work, now=cs.now)
+                self.assertEqual(result.outcome, "off", label)
+
+        all_off(off_cfg, "enabled = false")
+        os.chmod(token, 0o644)
+        self.assertEqual(boardtoken.status(cs.state)[0], "unsafe")
+        all_off(cs.cfg, "token non sicuro")
+        token.unlink()
+        self.assertEqual(boardtoken.status(cs.state)[0], "absent")
+        all_off(cs.cfg, "senza token")
+        with mock.patch.dict(os.environ):
+            os.environ.pop(boardtoken.TOKEN_ENV)
+            all_off(cs.cfg, "senza la variabile")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
+        self.assertEqual(self.rows("SELECT count(*) FROM events")[0][0], before)
+
+    def test_submit_queues_clean_payload(self):
+        cs = self.cs
+        for kind, clean in CLEAN.items():
+            with self.subTest(kind=kind):
+                result = self.submit(kind, clean)
+                self.assertEqual((result.outcome, result.problems), ("queued", ()))
+                self.assertEqual(result.key, ghqueue.item_key(kind, REPO, 12, outbound.normalize(kind, clean)))
+                row = cs.conn.execute("SELECT * FROM gh_queue WHERE key = ?", (result.key,)).fetchone()
+                self.assertEqual((row["kind"], row["repo_key"], row["issue"], row["work"], row["state"]),
+                                 (kind, REPO, 12, cs.work, "pending"))
+                self.assertEqual(json.loads(row["payload"]), outbound.normalize(kind, clean))
+                self.assertEqual(self.submit(kind, clean).outcome, "kept")
+        # Un tipo `replace` con un valore diverso sostituisce.
+        changed = self.submit("assignee", {**CLEAN["assignee"], "on": "no"})
+        self.assertEqual(changed.outcome, "replaced")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], len(CLEAN))
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+        with self.assertRaises(ValueError):
+            self.submit("boh", {})
+
+    def test_submit_checks_arguments(self):
+        for kw in ({"issue": True}, {"issue": -1}, {"issue": 1.5}, {"issue": "12"}, {"work": 0}, {"work": True},
+                   {"work": "1"}, {"work": -2}):
+            with self.subTest(kw=kw):
+                with self.assertRaises(ValueError):
+                    self.submit("issue", CLEAN["issue"], **kw)
+        self.assertEqual(self.submit("issue", CLEAN["issue"], issue=None, work=None).outcome, "queued")
+        self.assertEqual(self.submit("comment", CLEAN["comment"], issue=0).outcome, "queued")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 2)
+
+    def test_submit_joins_open_transaction(self):
+        cs = self.cs
+        hostile = {"title": "/tmp/x", "body": "B", "slot": "s9"}
+        with self.assertRaises(RuntimeError):
+            with db.tx(cs.conn):
+                self.assertEqual(self.submit("issue", CLEAN["issue"]).outcome, "queued")
+                self.assertEqual(self.submit("issue", hostile).outcome, "skipped")
+                raise RuntimeError("annulla")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+        with db.tx(cs.conn):
+            self.assertEqual(self.submit("issue", CLEAN["issue"]).outcome, "queued")
+            self.assertEqual(self.submit("issue", hostile).outcome, "skipped")
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 1)
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 1)
+
+    def test_forbidden_now_without_user(self):
+        # D17: senza nome utente la regola `user` non scatta e `submit` non fallisce.
+        for exc in (KeyError("utente"), OSError("utente")):
+            with self.subTest(exc=type(exc).__name__):
+                def boom():
+                    raise exc
+                with mock.patch.object(getpass, "getuser", boom):
+                    f = ghqueue.forbidden_now()
+                    self.assertEqual((f.user, f.host, f.home), ("", self.cs.host, self.cs.home))
+                    self.assertEqual(self.submit("project", {"title": f"Bacheca {type(exc).__name__}"}).outcome,
+                                     "queued")
+
+
+if __name__ == "__main__":
+    unittest.main()

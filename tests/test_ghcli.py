@@ -1,6 +1,12 @@
+import json
 import os
+import shutil
+import stat
 import subprocess
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.helpers import TempState
@@ -297,6 +303,348 @@ class FakeGhFlakyTest(FakeGhCase):
         self.assertEqual(len(self.calls()), 2)
         sleep.assert_called_once_with(2)
         self.assertEqual(self.read()["api_flaky"], {f"repos/o/r/commits/{sha}/pulls": []})
+
+
+ENVGH = Path(__file__).resolve().parent / "envgh.py"
+TOKEN = "PROVA-123"
+
+
+def _shape_ghp():
+    return "gh" + "p_" + "A" * 36           # forma di un token classico, costruita a pezzi
+
+
+def _shape_pat():
+    return "github" + "_pat_" + "B" * 40     # forma di un token a grana fine
+
+
+def _http(status, headers=None, body=None, reason="X"):
+    """L'uscita di `gh api --include` come la stampa gh (V2): riga di stato, intestazioni
+    terminate da `\\r\\n`, riga vuota, corpo JSON. gh vero stampa sempre qualche intestazione."""
+    headers = {"Content-Type": "application/json; charset=utf-8"} if headers is None else headers
+    lines = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+    text = "" if body is None else json.dumps(body)
+    return f"HTTP/2.0 {status} {reason}\n{lines}\r\n{text}"
+
+
+class EnvGhCase(unittest.TestCase):
+    """`tests/envgh.py` al posto di `gh`: registra argomenti, nomi delle variabili e, per
+    `GH_TOKEN`, solo l'esito del confronto con il token dei test."""
+
+    def setUp(self):
+        self.ts = TempState()
+        self.addCleanup(self.ts.cleanup)
+        self.state = self.ts.state
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-envgh-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.spec = self.tmp / "spec.json"
+        self.log = self.tmp / "log"
+        env = mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ENVGH),
+                                           "TOLLGATE_ENVGH_SPEC": str(self.spec)})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        self.answer()
+
+    def answer(self, rc=0, stdout=None, stderr="", sleep=0):
+        stdout = _http(200, body={}) if stdout is None else stdout
+        self.spec.write_text(json.dumps({"log": str(self.log), "rc": rc, "stdout": stdout,
+                                         "stderr": stderr, "sleep": sleep}))
+
+    def calls(self):
+        if not self.log.exists():
+            return []
+        return [json.loads(x) for x in self.log.read_text().splitlines()]
+
+    @property
+    def tmpdir(self):
+        return self.ts.dir / "tmp"
+
+    def assertNoTokenInArgv(self, call):
+        self.assertFalse(any(TOKEN in a for a in call["argv"]), "un argomento contiene il token")
+
+
+class SecretTest(unittest.TestCase):
+    def test_secret_repr_hides_value(self):
+        s = ghcli.Secret(TOKEN)
+        for text in (repr(s), str(s), f"{s}", repr([s]), "%s" % (s,)):
+            self.assertEqual(text.replace("[", "").replace("]", ""), "Secret(***)")
+            self.assertFalse(TOKEN in text, "il valore del segreto è nel testo")
+        self.assertTrue(s.reveal() == TOKEN, "reveal non dà il valore")
+        self.assertFalse(hasattr(s, "__dict__"), "Secret ha un __dict__")
+
+    def test_redact_secret_and_token_shapes(self):
+        text = "x " + TOKEN + " y " + _shape_ghp() + " " + _shape_pat()
+        got = ghcli.redact(text, (ghcli.Secret(TOKEN),))
+        for value in (TOKEN, _shape_ghp(), _shape_pat()):
+            self.assertFalse(value in got, "un valore non è redatto")
+        self.assertEqual(got.count("[token]"), 3)
+        self.assertEqual(ghcli.redact("gh: Not Found (HTTP 404)"), "gh: Not Found (HTTP 404)")
+        for prefix in ("gh" + "o_", "gh" + "u_", "gh" + "s_", "gh" + "r_"):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(ghcli.redact("a " + prefix + "C" * 36 + "."), "a [token].")
+
+    def test_redact_has_no_left_boundary(self):
+        # una forma di token attaccata a ciò che la precede (`%20` di un URL, una lettera) si redige lo stesso
+        for before in ("%20", "x", "_", "9"):
+            with self.subTest(before=before):
+                got = ghcli.redact("a " + before + _shape_ghp() + " b")
+                self.assertFalse(_shape_ghp() in got, "la forma non è redatta")
+                self.assertEqual(got, "a " + before + "[token] b")
+        self.assertEqual(ghcli.redact("x" + "gh" + "p_" + "C" * 15), "x" + "gh" + "p_" + "C" * 15)   # il minimo di 16
+
+    def test_empty_secret_is_refused(self):
+        # un token vuoto farebbe usare a `gh` le credenziali dell'agente
+        with self.assertRaises(ValueError):
+            ghcli.Secret("")
+
+
+class ChildEnvTest(EnvGhCase):
+    def test_token_only_in_child_env(self):
+        os.environ["GH_TOKEN"] = "altro"
+        os.environ["GITHUB_TOKEN"] = "altro"
+        ghcli.run(self.state, self.tmp, ["api", "user"], token=ghcli.Secret(TOKEN))
+        call = self.calls()[0]
+        self.assertEqual(call["gh_token"], "match")
+        self.assertNotIn("GITHUB_TOKEN", call["env"])
+        self.assertNoTokenInArgv(call)
+
+    def test_token_drops_gh_host_and_debug(self):
+        names = ("GH_HOST", "GH_DEBUG", "DEBUG", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+        for name in names:
+            os.environ[name] = "1"
+        self.assertEqual(ghcli.TOKEN_ENV_DROP, ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+                                                "GITHUB_ENTERPRISE_TOKEN", "GH_HOST", "GH_DEBUG",
+                                                "DEBUG"))
+        ghcli.run(self.state, self.tmp, ["api", "user"], token=ghcli.Secret(TOKEN))
+        call = self.calls()[0]
+        self.assertEqual([n for n in names if n in call["env"]], [])
+        self.assertIn("GH_PROMPT_DISABLED", call["env"])
+
+    def test_no_token_keeps_environment(self):
+        os.environ["GH_TOKEN"] = TOKEN       # quello dell'utente, qui con il valore dei test
+        os.environ["GH_HOST"] = "github.com"
+        ghcli.run(self.state, self.tmp, ["api", "user"])
+        call = self.calls()[0]
+        self.assertEqual(call["gh_token"], "match")
+        self.assertIn("GH_HOST", call["env"])
+        os.environ.pop("GH_TOKEN")
+        ghcli.run(self.state, self.tmp, ["api", "user"])
+        self.assertEqual(self.calls()[1]["gh_token"], "absent")
+
+    def test_token_call_pins_hostname(self):
+        secret = ghcli.Secret(TOKEN)
+        ghcli.call(self.state, ["api", "user"], token=secret)
+        ghcli.graphql(self.state, "query { viewer { login } }", {}, token=secret,
+                      tmpdir=self.tmpdir, timeout=5)
+        ghcli.rest(self.state, "GET", "repos/o/r", token=secret, tmpdir=self.tmpdir, timeout=5)
+        ghcli.call(self.state, ["api", "user"])
+        ghcli.graphql(self.state, "query { viewer { login } }", {}, tmpdir=self.tmpdir, timeout=5)
+        ghcli.rest(self.state, "GET", "repos/o/r", tmpdir=self.tmpdir, timeout=5)
+        calls = self.calls()
+        for call in calls[:3]:
+            self.assertEqual(call["argv"][:3], ["api", "--hostname", "github.com"])
+            self.assertEqual(call["gh_token"], "match")
+            self.assertNoTokenInArgv(call)
+        for call in calls[3:]:
+            self.assertNotIn("--hostname", call["argv"])
+        self.assertEqual(calls[0]["argv"], ["api", "--hostname", "github.com", "--include", "user"])
+        self.assertEqual(calls[3]["argv"], ["api", "--include", "user"])
+        with self.assertRaises(ValueError):
+            ghcli.call(self.state, ["pr", "list"])
+
+    def test_pin_host_without_token(self):
+        # F2: le chiamate del client `agent` fatte da `ghops` fissano github.com anche senza token; l'ambiente
+        # ereditato resta com'è (niente `GH_TOKEN` messo da `ghcli`).
+        ghcli.graphql(self.state, "query { viewer { login } }", {}, pin_host=True, tmpdir=self.tmpdir, timeout=5)
+        ghcli.rest(self.state, "GET", "repos/o/r", pin_host=True, tmpdir=self.tmpdir, timeout=5)
+        ghcli.rest(self.state, "POST", "repos/o/r/issues", body={"title": "T"}, pin_host=True,
+                   tmpdir=self.tmpdir, timeout=5)
+        calls = self.calls()
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertEqual(call["argv"][:3], ["api", "--hostname", "github.com"])
+            self.assertIn("--include", call["argv"])
+            self.assertNotEqual(call["gh_token"], "match")
+        self.assertEqual(calls[1]["argv"], ["api", "--hostname", "github.com", "--include", "repos/o/r"])
+
+    def test_call_cwd_is_state_root_and_headers_lowercase(self):
+        self.answer(stdout=_http(200, {"X-OAuth-Scopes": "repo, project",
+                                       "X-Ratelimit-Remaining": "4999"}, {"login": "u"}))
+        got = ghcli.call(self.state, ["api", "user"])
+        self.assertEqual(Path(self.calls()[0]["cwd"]).resolve(), self.ts.dir.resolve())
+        self.assertEqual(got.headers, {"x-oauth-scopes": "repo, project",
+                                       "x-ratelimit-remaining": "4999"})
+        self.assertEqual((got.status, got.data, got.errors, got.error_class, got.retry_after_s),
+                         (200, {"login": "u"}, [], None, None))
+
+
+class RedactedMessagesTest(EnvGhCase):
+    def test_failed_message_is_redacted(self):
+        self.answer(rc=1, stdout="", stderr="gh: Bad credentials " + _shape_ghp() + " (HTTP 401)\n")
+        attempts = (lambda: ghcli.run_json(self.state, self.tmp, ["api", "user"]),
+                    lambda: ghcli.run_json_lines(self.state, self.tmp, ["api", "--paginate",
+                                                                        "--jq", ".[]", "user"]),
+                    lambda: ghcli.api(self.state, self.tmp, "user"),
+                    lambda: ghcli.api(self.state, self.tmp, "user", include=True))
+        for i, attempt in enumerate(attempts):
+            with self.subTest(i=i):
+                with self.assertRaises(ghcli.GhError) as e:
+                    attempt()
+                self.assertFalse(_shape_ghp() in str(e.exception), "il messaggio non è redatto")
+                self.assertIn("[token]", str(e.exception))
+
+    def test_api_stderr_is_redacted(self):
+        self.answer(rc=1, stdout=_http(403, body={"message": "m"}),
+                    stderr="gh: m " + _shape_pat() + " (HTTP 403)\n")
+        got = ghcli.api(self.state, self.tmp, "user", include=True)
+        self.assertEqual(got.status, 403)
+        self.assertFalse(_shape_pat() in got.stderr, "ApiResult.stderr non è redatto")
+        self.assertEqual(got.stderr, "gh: m [token] (HTTP 403)\n")
+
+
+class ClassifyTest(unittest.TestCase):
+    def test_classify_table(self):
+        sec = "You have exceeded a secondary rate limit"
+        table = [
+            ((0, 200, {}, "", []), None),
+            ((1, 401, {}, "", []), "auth"),
+            ((4, None, {}, "", []), "auth"),
+            ((1, 403, {"retry-after": "30"}, "", []), "rate_limit"),
+            ((1, 429, {"x-ratelimit-remaining": "0"}, "", []), "rate_limit"),
+            ((1, 429, {}, "", []), "rate_limit"),
+            ((0, 200, {"x-ratelimit-remaining": "0"}, "", [{"message": "x"}]), "rate_limit"),
+            ((1, 422, {"x-ratelimit-remaining": "0"}, "", [{"message": "x"}]), "rejected"),
+            ((1, 404, {"x-ratelimit-remaining": "0"}, "", [{"message": "x"}]), "rejected"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND", "message": "m"}]), "rejected"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND"}, {"type": "NOT_FOUND"}]), "rejected"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND"}, {"message": "senza type"}]), "transient"),
+            ((1, 200, {}, "", [{"type": "NOT_FOUND"}, {"type": "INSUFFICIENT_SCOPES"}]), "auth"),
+            ((1, 403, {}, "", [{"message": sec}]), "rate_limit"),
+            ((1, 403, {}, "gh: " + sec + " (HTTP 403)", []), "rate_limit"),
+            ((1, 403, {"x-accepted-oauth-scopes": "project", "x-oauth-scopes": "repo"}, "", []),
+             "auth"),
+            ((1, 403, {"x-accepted-oauth-scopes": "repo"}, "", []), "transient"),
+            ((1, 403, {"x-accepted-oauth-scopes": "", "x-oauth-scopes": "repo"}, "", []),
+             "transient"),
+            ((1, 200, {}, "", [{"type": "INSUFFICIENT_SCOPES", "message": "m"}]), "auth"),
+            ((1, 502, {}, "", []), "transient"),
+            ((1, None, {}, "unexpected end of JSON input", []), "transient"),
+            ((1, None, {}, "error connecting to api.github.com", []), "transient"),
+            ((1, None, {}, "qualunque altra cosa", []), "transient"),
+            ((1, 403, {}, "", []), "transient"),
+            ((1, 418, {}, "", []), "transient"),
+            ((1, 422, {}, "", []), "rejected"),
+            ((1, 404, {}, "", []), "rejected"),
+            ((1, 410, {}, "", []), "rejected"),
+            ((1, 400, {}, "", []), "rejected"),
+            ((0, None, {}, "", []), "transient"),
+            ((1, 200, {}, "", [{"type": {"x": 1}}, "testo"]), "transient"),
+        ]
+        for args, want in table:
+            with self.subTest(args=args):
+                self.assertEqual(ghcli.classify(*args), want)
+        self.assertNotEqual(ghcli.classify(1, 403, {"x-accepted-oauth-scopes": "repo, project",
+                                                    "x-oauth-scopes": "project"}, "", []), "auth")
+        self.assertEqual(ghcli.ERROR_CLASSES, ("transient", "rate_limit", "auth", "rejected"))
+        self.assertEqual(ghcli.REJECTED_STATUS, (400, 404, 410, 422))
+        self.assertEqual(ghcli.REJECTED_GRAPHQL_TYPES, frozenset({"NOT_FOUND"}))
+        self.assertEqual(ghcli.AUTH_GRAPHQL_TYPES, frozenset({"INSUFFICIENT_SCOPES"}))
+        self.assertEqual(ghcli.RATE_LIMIT_MIN_S, 60)
+
+
+class CallTest(EnvGhCase):
+    def test_retry_after_min_60(self):
+        self.answer(rc=1, stdout=_http(403, {"Retry-After": "5"}, {"message": "m"}))
+        self.assertEqual(ghcli.call(self.state, ["api", "user"]).retry_after_s, 60)
+        self.answer(rc=1, stdout=_http(403, {"Retry-After": "120"}, {"message": "m"}))
+        self.assertEqual(ghcli.call(self.state, ["api", "user"]).retry_after_s, 120)
+        reset = str(int(time.time()) + 300)
+        self.answer(rc=1, stdout=_http(403, {"X-RateLimit-Remaining": "0",
+                                             "X-RateLimit-Reset": reset}, {"message": "m"}))
+        got = ghcli.call(self.state, ["api", "user"])
+        self.assertEqual(got.error_class, "rate_limit")
+        self.assertTrue(295 <= got.retry_after_s <= 300, got.retry_after_s)
+        self.answer(rc=1, stdout=_http(429, {"X-RateLimit-Remaining": "5",
+                                             "X-RateLimit-Reset": reset}, {"message": "m"}))
+        got = ghcli.call(self.state, ["api", "user"])
+        self.assertEqual((got.error_class, got.retry_after_s), ("rate_limit", 60))
+
+    def test_call_accepts_a_tuple(self):
+        got = ghcli.call(self.state, ("api", "user"))
+        self.assertEqual((got.status, got.error_class), (200, None))
+        self.assertEqual(self.calls()[0]["argv"], ["api", "--include", "user"])
+
+    def test_call_single_attempt(self):
+        os.environ[ghcli.RETRY_DELAYS_ENV] = "0,0"
+        self.answer(rc=1, stdout=_http(500, reason="Internal Server Error"),
+                    stderr="unexpected end of JSON input\n")
+        got = ghcli.call(self.state, ["api", "user"])
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual((got.status, got.data, got.error_class), (500, None, "transient"))
+
+    def test_call_timeout_is_transient(self):
+        self.answer(sleep=5)
+        got = ghcli.call(self.state, ["api", "user"], timeout=0.5)
+        self.assertEqual((got.status, got.error_class), (None, "transient"))
+        with self.assertRaises(ghcli.GhError) as e:
+            ghcli.run(self.state, self.tmp, ["api", "user"], timeout=0.5)
+        self.assertIn("0.5 s", str(e.exception))
+        self.assertNotIn(f"{ghcli.GH_TIMEOUT_S} s", str(e.exception))
+
+    def test_call_without_gh_is_transient(self):
+        os.environ["TOLLGATE_GH"] = str(self.tmp / "nessun-gh")
+        got = ghcli.call(self.state, ["api", "user"])
+        self.assertEqual((got.status, got.error_class), (None, "transient"))
+        (self.tmp / "nessun-gh").write_text("#!/bin/sh\n")     # c'è ma non è eseguibile
+        got = ghcli.call(self.state, ["api", "user"])
+        self.assertEqual((got.status, got.error_class), (None, "transient"))
+
+    def test_graphql_uses_input_file(self):
+        query = "query Q($t: String!) { x }"
+        ghcli.graphql(self.state, query, {"t": "titolo; rm -rf /"}, token=None,
+                      tmpdir=self.tmpdir, timeout=5)
+        call = self.calls()[0]
+        argv = call["argv"]
+        self.assertEqual(len(argv), 7)
+        self.assertEqual(argv[:5] + argv[6:], ["api", "--method", "POST", "--include", "--input",
+                                               "graphql"])
+        self.assertEqual(Path(argv[5]).parent, self.tmpdir)
+        self.assertFalse(any("titolo" in a for a in argv))
+        self.assertEqual(json.loads(call["input"]),
+                         {"query": query, "variables": {"t": "titolo; rm -rf /"}})
+        self.assertEqual(call["input_mode"], 0o600)
+        self.assertFalse(Path(argv[5]).exists())
+        self.assertEqual(stat.S_IMODE(self.tmpdir.stat().st_mode), 0o700)
+
+    def test_input_file_removed_on_failure(self):
+        self.answer(sleep=5)
+        ghcli.graphql(self.state, "query { x }", {}, tmpdir=self.tmpdir, timeout=0.5)
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
+    def test_graphql_errors_parsed(self):
+        self.answer(rc=1, stdout=_http(200, body={"data": None,
+                                                  "errors": [{"type": "X", "message": "m"}]}),
+                    stderr="gh: m\n")
+        got = ghcli.graphql(self.state, "query { x }", {}, tmpdir=self.tmpdir, timeout=5)
+        self.assertEqual(got.errors, [{"type": "X", "message": "m"}])
+        self.assertEqual((got.status, got.error_class), (200, "transient"))
+
+    def test_rest_body_in_input(self):
+        ghcli.rest(self.state, "POST", "repos/o/r/issues", body={"title": "t"},
+                   tmpdir=self.tmpdir, timeout=5)
+        call = self.calls()[0]
+        argv = call["argv"]
+        self.assertEqual(argv[:5] + argv[6:], ["api", "--method", "POST", "--include", "--input",
+                                               "repos/o/r/issues"])
+        self.assertEqual(json.loads(call["input"]), {"title": "t"})
+        self.assertFalse(Path(argv[5]).exists())
+
+    def test_rest_get_has_no_method(self):
+        ghcli.rest(self.state, "GET", "repos/o/r", tmpdir=self.tmpdir, timeout=5)
+        self.assertEqual(self.calls()[0]["argv"], ["api", "--include", "repos/o/r"])
+        with self.assertRaises(ValueError):    # con `--input` gh passerebbe a POST
+            ghcli.rest(self.state, "GET", "repos/o/r", body={}, tmpdir=self.tmpdir, timeout=5)
 
 
 class ReexportTest(unittest.TestCase):

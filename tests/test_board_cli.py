@@ -1,0 +1,486 @@
+"""`board token set|status|check|remove` (C4a, decisione 4). Cartella personale temporanea,
+stato di test e `TOLLGATE_BOARD_TOKEN_FILE` in ogni test: nessuno arriva al file vero."""
+import fcntl
+import io
+import json
+import os
+import shutil
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest import mock
+
+from tests.helpers import BIN, ROOT, TempState
+from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue, paths
+from tollgate_core.paths import State
+
+TOKEN = "PROVA-123"
+FAKEGH = ROOT / "tests" / "fakegh.py"
+ENVGH = ROOT / "tests" / "envgh.py"
+
+
+class Tty(io.StringIO):
+    def __init__(self, tty: bool):
+        super().__init__("")
+        self._tty = tty
+
+    def isatty(self):
+        return self._tty
+
+
+def asker(*answers):
+    seq = list(answers)
+
+    def ask(prompt=""):
+        value = seq.pop(0)
+        if isinstance(value, BaseException):
+            raise value
+        return value
+    return ask
+
+
+class BoardCase(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="tollgate-home-"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.ts = TempState()
+        self.addCleanup(self.ts.cleanup)
+        self.state = self.ts.state
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-board-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.path = self.tmp / "conf" / "board-token"
+        self.data = self.tmp / "data.json"
+        self.log = self.tmp / "log"
+        self.data.write_text("{}")
+        env = mock.patch.dict(os.environ, {
+            "HOME": str(self.home), boardtoken.TOKEN_ENV: str(self.path),
+            "TOLLGATE_STATE": str(self.ts.dir), "TOLLGATE_GH": str(FAKEGH),
+            "TOLLGATE_FAKEGH_DATA": str(self.data), "TOLLGATE_FAKEGH_LOG": str(self.log)})
+        env.start()
+        self.addCleanup(env.stop)
+        home = mock.patch.object(Path, "home", lambda: self.home)
+        home.start()
+        self.addCleanup(home.stop)
+        self.out, self.err = io.StringIO(), io.StringIO()
+
+    def text(self):
+        return self.out.getvalue() + self.err.getvalue()
+
+    def reset(self):
+        self.out, self.err = io.StringIO(), io.StringIO()
+
+    def set_token(self, value=TOKEN, *, tty=True):
+        return board_cli.token_set(self.state, stdin=Tty(tty), ask=asker(value), out=self.out,
+                                   err=self.err)
+
+    def calls(self):
+        return [json.loads(x)["argv"] for x in self.log.read_text().splitlines()] \
+            if self.log.exists() else []
+
+
+class SetTest(BoardCase):
+    def test_set_refuses_without_tty(self):
+        code = board_cli.token_set(self.state, stdin=Tty(False),
+                                   ask=asker(AssertionError("ask chiamato")),
+                                   out=self.out, err=self.err)
+        self.assertEqual(code, 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board token set", self.err.getvalue())
+        self.assertFalse(self.path.exists())
+
+    def test_set_writes_file(self):
+        code = self.set_token()
+        self.assertEqual(code, 0, self.text())
+        self.assertTrue(self.path.read_text() == TOKEN, "contenuto diverso")
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        self.assertIn("token delle bacheche salvato", self.out.getvalue())
+        self.assertIn("avviso:", self.out.getvalue())
+        self.assertIn("Tokens (classic)", self.out.getvalue())
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_set_classic_shape_no_warning(self):
+        self.assertEqual(self.set_token("gh" + "p_" + "A" * 36), 0)
+        self.assertNotIn("avviso:", self.out.getvalue())
+
+    def test_set_refusals(self):
+        for value, needle in (("", "vuoto"), ("a b", "spazi"), ("a" * 256, "255"),
+                              ("github" + "_pat_x", "grana fine")):
+            with self.subTest(needle=needle):
+                self.reset()
+                self.assertEqual(self.set_token(value), 1)
+                self.assertIn(needle, self.err.getvalue())
+                self.assertNotIn(value or "\0", self.text())
+                self.assertFalse(self.path.exists())
+
+    def test_set_interrupted(self):
+        for exc in (EOFError(), KeyboardInterrupt()):
+            with self.subTest(exc=type(exc).__name__):
+                self.reset()
+                code = board_cli.token_set(self.state, stdin=Tty(True), ask=asker(exc),
+                                           out=self.out, err=self.err)
+                self.assertEqual(code, 1)
+                self.assertFalse(self.path.exists())
+
+    def test_set_refused_in_test_mode_without_variable(self):
+        os.environ.pop(boardtoken.TOKEN_ENV)
+        self.assertEqual(self.set_token(), 1)
+        self.assertIn("rifiuto", self.err.getvalue())
+
+
+class StatusTest(BoardCase):
+    def test_status_lines(self):
+        code = board_cli.token_status(self.state, out=self.out)
+        self.assertEqual((code, self.out.getvalue()), (1, "token delle bacheche: assente\n"))
+        self.set_token()
+        self.reset()
+        code = board_cli.token_status(self.state, out=self.out)
+        self.assertEqual((code, self.out.getvalue()), (0, "token delle bacheche: presente\n"))
+        os.chmod(self.path, 0o644)
+        self.reset()
+        code = board_cli.token_status(self.state, out=self.out)
+        self.assertEqual((code, self.out.getvalue()),
+                         (1, "token delle bacheche: non sicuro (mode)\n"))
+
+
+class CheckTest(BoardCase):
+    def setUp(self):
+        super().setUp()
+        self.set_token()
+        self.reset()
+        self.state = State(self.tmp / "stato nuovo", True)
+
+    def check(self, **data):
+        self.data.write_text(json.dumps(data))
+        return board_cli.token_check(self.state, out=self.out, err=self.err)
+
+    def test_check_prints_scopes(self):
+        self.assertFalse(self.state.root.exists())
+        self.assertEqual(self.check(scopes="project"), 0, self.text())
+        self.assertEqual(self.out.getvalue(), "scope del token: project\n")
+        self.assertTrue(self.state.root.is_dir())
+        self.assertEqual(stat.S_IMODE((self.state.root / "tmp").stat().st_mode), 0o700)
+        self.assertEqual(self.calls(), [["api", "--hostname", "github.com", "--include",
+                                         "rate_limit"]])
+        self.reset()
+        self.assertEqual(self.check(scopes="project, repo"), 0, self.text())
+        self.assertEqual(self.out.getvalue(), "scope del token: project, repo\n"
+                                              "il token ha scope in più (repo): basta project\n")
+        self.reset()
+        self.assertEqual(self.check(scopes="repo"), 1)
+        self.assertIn("scope del token: repo", self.out.getvalue())
+        self.assertIn("manca lo scope project", self.err.getvalue())
+        self.reset()
+        self.assertEqual(self.check(), 1)
+        self.assertIn("manca lo scope project", self.err.getvalue())
+
+    def test_check_rejected_token(self):
+        code = self.check(api_status={"rate_limit": {
+            "status": 401, "message": "Bad credentials", "body": {"message": "Bad credentials"}}})
+        self.assertEqual(code, 1)
+        self.assertIn("auth", self.err.getvalue())
+        self.assertIn("board token set", self.err.getvalue())
+
+    def test_check_without_token(self):
+        self.path.unlink()
+        self.assertEqual(self.check(scopes="project"), 1)
+        self.assertIn("assente", self.err.getvalue())
+        self.assertEqual(self.calls(), [])
+
+    def test_check_passes_token_only_in_child_env(self):
+        spec = self.tmp / "spec.json"
+        envlog = self.tmp / "envlog"
+        spec.write_text(json.dumps({"log": str(envlog), "stdout": (
+            "HTTP/2.0 200 OK\nX-Oauth-Scopes: project\r\n\r\n{}")}))
+        with mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ENVGH),
+                                          "TOLLGATE_ENVGH_SPEC": str(spec)}):
+            code = board_cli.token_check(self.state, out=self.out, err=self.err)
+        self.assertEqual(code, 0, self.text())
+        entry = json.loads(envlog.read_text().splitlines()[0])
+        self.assertEqual(entry["gh_token"], "match")
+        self.assertEqual(entry["argv"][:3], ["api", "--hostname", "github.com"])
+        self.assertFalse(TOKEN in json.dumps(entry["argv"]), "token in un argomento")
+
+
+class RemoveTest(BoardCase):
+    def remove(self, *answers, tty=True):
+        return board_cli.token_remove(self.state, stdin=Tty(tty), ask=asker(*answers),
+                                      out=self.out, err=self.err)
+
+    def test_remove_needs_tty_and_confirm(self):
+        self.set_token()
+        self.reset()
+        self.assertEqual(self.remove(AssertionError("ask chiamato"), tty=False), 1)
+        # Il rifiuto va sullo stderr, come quelli di `set`.
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertEqual(self.out.getvalue(), "")
+        self.assertTrue(self.path.exists())
+        # Decisione 4: la conferma è solo `sì`.
+        for answer in ("no", "", EOFError(), "si", "SI"):
+            with self.subTest(answer=answer):
+                self.reset()
+                self.assertEqual(self.remove(answer), 1)
+                self.assertTrue(self.path.exists())
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0)
+        self.assertFalse(self.path.exists())
+        self.assertIn("cancellato", self.out.getvalue())
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0)
+        self.assertIn("assente", self.out.getvalue())
+
+
+class OutputsTest(BoardCase):
+    def test_outputs_never_contain_token(self):
+        self.set_token()
+        board_cli.token_status(self.state, out=self.out)
+        self.data.write_text(json.dumps({"scopes": "project, repo"}))
+        board_cli.token_check(self.state, out=self.out, err=self.err)
+        self.data.write_text(json.dumps({"api_status": {"rate_limit": {
+            "status": 401, "message": f"Bad credentials {TOKEN}", "body": {}}}}))
+        board_cli.token_check(self.state, out=self.out, err=self.err)
+        self.set_token(TOKEN + " x")
+        self.set_token(TOKEN, tty=False)
+        os.chmod(self.path, 0o644)
+        board_cli.token_status(self.state, out=self.out)
+        board_cli.token_check(self.state, out=self.out, err=self.err)
+        os.chmod(self.path, 0o600)
+        board_cli.token_remove(self.state, stdin=Tty(True), ask=asker("sì"), out=self.out)
+        self.assertFalse(TOKEN in self.text(), "il token è comparso in un'uscita")
+
+
+class CliWiringTest(BoardCase):
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
+                mock.patch.object(sys, "stdin", Tty(False)):
+            code = cli.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_board_commands_dispatch_without_db(self):
+        self.assertEqual(self.run_main("board", "token", "status"),
+                         (1, "token delle bacheche: assente\n", ""))
+        code, _, err = self.run_main("board", "token", "set")
+        self.assertEqual(code, 1)
+        self.assertIn("serve un terminale", err)
+        code, out, err = self.run_main("board", "token", "remove")
+        self.assertEqual(code, 1)
+        self.assertIn("serve un terminale", err)
+        self.assertEqual(out, "")
+        self.assertEqual(self.run_main("board", "token", "check")[0], 1)
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_board_needs_subcommand(self):
+        for argv in (["board"], ["board", "token"]):
+            with self.subTest(argv=argv), mock.patch.object(sys, "stderr", io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    cli.main(argv)
+
+    def test_program_status_from_a_process(self):
+        r = subprocess.run([sys.executable, "-B", str(BIN / "tollgate"), "board", "token",
+                            "status"], capture_output=True, text=True, env=dict(os.environ),
+                           stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual((r.returncode, r.stdout), (1, "token delle bacheche: assente\n"),
+                         r.stderr)
+        self.assertFalse(self.state.db_path.exists())
+
+
+REPO_KEY = "github.com/prova/flow"
+CFG = config.load_config_text('schema_version = 1\n[gate]\nmode = "detect"\n')
+
+
+def _issue(number):
+    return {"number": number, "id": 9000 + number, "node_id": f"I_{9000 + number}", "title": f"issue {number}",
+            "body": "", "state": "open", "user": {"login": "prova"}, "assignees": [], "sub_issues": [],
+            "blocked_by": [], "comments": []}
+
+
+class QueueCommandsTest(BoardCase):
+    """`board sync|retry|status` (Task 9) e il blocco `auth` tolto dai comandi del token (D16)."""
+
+    run_main = CliWiringTest.run_main
+
+    def setUp(self):
+        super().setUp()
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV, ghdrain.KICK_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda s: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        self.data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8)], "projects": [],
+            "api_rate_limit": {"POST repos/prova/flow/issues/99/assignees": {"status": 422}}}))
+        self.now = clock.parse(clock.fmt(clock.now() - timedelta(hours=1)))
+
+    def open(self):
+        conn = db.open_db(self.state)
+        self.addCleanup(conn.close)
+        return conn
+
+    def queue(self, conn, issue, *, group=12):
+        result = ghqueue.submit(conn, self.state, CFG, "assignee", REPO_KEY, group, {"issue": issue, "on": "yes"},
+                                work=None, now=self.now)
+        self.assertEqual(result.outcome, "queued")
+        return conn.execute("SELECT id FROM gh_queue WHERE key = ?", (result.key,)).fetchone()["id"]
+
+    def test_sync_prints_summary(self):
+        self.set_token()
+        conn = self.open()
+        self.queue(conn, 7, group=12)
+        self.queue(conn, 99, group=13)
+        self.assertEqual(self.run_main("board", "sync"),
+                         (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n", ""))
+        # Con il lucchetto preso da un altro svuotatore: niente, uscita 0.
+        fd = os.open(self.state.root / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.log.unlink()
+        self.assertEqual(self.run_main("board", "sync"), (0, "bacheche: svuotamento già in corso\n", ""))
+        self.assertFalse(self.log.exists())
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        # Un blocco che resta (`force` riprova la voce rifiutata, niente riesce): la riga in più dice il rimedio,
+        # uscita 1.
+        ghqueue.set_block(conn, "auth_agent", until=None, strikes=1)
+        code, out, err = self.run_main("board", "sync")
+        self.assertEqual((code, out), (1, "bacheche: 0 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n"))
+        self.assertEqual(err, "bacheche: coda ferma: gh non autenticato: gh auth login\n")
+        # Senza token: la riga del token, uscita 1, nessuna chiamata.
+        self.path.unlink()
+        self.log.unlink()
+        self.assertEqual(self.run_main("board", "sync"), (1, "", "token delle bacheche: assente\n"))
+        self.assertFalse(self.log.exists())
+
+    def test_retry_and_status_json(self):
+        self.set_token()
+        conn = self.open()
+        ident = self.queue(conn, 7)
+        other = self.queue(conn, 8, group=13)
+        self.assertTrue(ghqueue.abandon(conn, ident, now=self.now))
+        self.assertTrue(ghqueue.abandon(conn, other, now=self.now))
+        code, out, _ = self.run_main("board", "status", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), ghqueue.summary(conn, now=clock.now(), token="present"))
+        self.assertEqual(json.loads(out)["abandoned"], 2)
+        program = paths.program_command(db.BIN_PATH)
+        self.assertEqual(self.run_main("board", "status"), (0, (
+            "bacheche: coda attiva\n"
+            "voci in attesa: 0 (da mandare adesso: 0)\n"
+            f"voci abbandonate: 2: per rimetterle in attesa {program} board retry\n"
+            "ultima scritta: nessuna\n"), ""))
+        self.assertEqual(self.run_main("board", "retry", "--id", str(ident)),
+                         (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
+                         ("pending", 0))
+        code, out, _ = self.run_main("board", "retry", "--id", str(ident))
+        self.assertEqual((code, out), (1, f"bacheche: la voce {ident} non è abbandonata o non esiste\n"))
+        self.assertEqual(self.run_main("board", "retry"), (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        status = json.loads(self.run_main("board", "status", "--json")[1])
+        self.assertEqual((status["state"], status["pending"], status["abandoned"]), ("on", 2, 0))
+        self.path.unlink()
+        self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1])["reason"], "no_token")
+
+    def test_status_plain_words(self):
+        # m7: parole semplici, il blocco come nelle righe di `board sync`; niente `on`, `blocked`, `rate_limit`.
+        program = paths.program_command(db.BIN_PATH)
+        self.set_token()
+        conn = self.open()
+        self.queue(conn, 7)
+        until = clock.now() + timedelta(hours=1)
+        cases = [
+            ("auth", f"bacheche: coda ferma: token rifiutato: {program} board token set"),
+            ("auth_agent", "bacheche: coda ferma: gh non autenticato: gh auth login"),
+            ("rate_limit", f"bacheche: limite di frequenza di GitHub, coda ferma fino a {clock.fmt(until)}"),
+            (None, "bacheche: coda spenta: token delle bacheche assente"),
+        ]
+        for reason, head in cases:
+            with self.subTest(reason=reason):
+                if reason is None:
+                    ghqueue.clear_block(conn)
+                    self.path.unlink()
+                else:
+                    ghqueue.set_block(conn, reason, until=until if reason == "rate_limit" else None, strikes=1)
+                code, out, _ = self.run_main("board", "status")
+                self.assertEqual(code, 0)
+                self.assertEqual(out.splitlines()[:2], [head, "voci in attesa: 1"])
+                for word in ("coda on", "blocked", "rate_limit", "no_token", "auth_agent"):
+                    self.assertNotIn(word, out)
+        self.set_token()
+        os.chmod(self.path, 0o644)
+        self.assertEqual(self.run_main("board", "status")[1].splitlines()[0],
+                         f"bacheche: coda spenta: token delle bacheche non sicuro: {program} board token status")
+
+    def test_clear_block_warning_on_stderr(self):
+        # m9: l'avviso va sullo stderr, la riga del token sullo stdout.
+        conn = self.open()
+        conn.close()
+        self.state.db_path.write_bytes(b"non sono un database" * 10)
+        self.assertEqual(self.set_token(), 0)
+        self.assertIn("token delle bacheche salvato", self.out.getvalue())
+        self.assertNotIn("blocco della coda", self.out.getvalue())
+        self.assertIn("avviso: blocco della coda non tolto", self.err.getvalue())
+        self.reset()
+        err = io.StringIO()
+        self.assertEqual(board_cli.token_remove(self.state, stdin=Tty(True), ask=asker("sì"), out=self.out,
+                                                err=err), 0)
+        self.assertIn("avviso: blocco della coda non tolto", err.getvalue())
+        self.assertNotIn("blocco della coda", self.out.getvalue())
+
+    def test_token_set_and_remove_clear_block(self):
+        # Senza DB: nessun `tollgate.db` nasce.
+        self.assertEqual(self.set_token(), 0, self.text())
+        self.assertFalse(self.state.db_path.exists())
+        conn = self.open()
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                ghqueue.set_block(conn, "auth", until=None, strikes=1)
+                self.reset()
+                if remove:
+                    code = board_cli.token_remove(self.state, stdin=Tty(True), ask=asker("sì"), out=self.out)
+                else:
+                    code = self.set_token()
+                self.assertEqual(code, 0, self.text())
+                self.assertIsNone(ghqueue.block(conn))
+        # `auth_agent` e `rate_limit` restano: non dipendono dal token.
+        for reason, until in (("auth_agent", None), ("rate_limit", self.now + timedelta(hours=2))):
+            with self.subTest(reason=reason):
+                ghqueue.set_block(conn, reason, until=until, strikes=1)
+                self.assertEqual(self.set_token(), 0)
+                self.assertEqual(ghqueue.block(conn)["reason"], reason)
+        conn.close()
+        # Un DB allo schema 7 con il blocco in `meta` resta allo schema 7: la connessione non migra.
+        old = State(self.tmp / "stato vecchio", True)
+        old.root.mkdir()
+        with mock.patch.object(db, "MIGRATIONS", [m for m in db.MIGRATIONS if m[0] <= 7]):
+            seven = db.open_db(old)
+        try:
+            ghqueue.set_block(seven, "auth", until=None, strikes=1)
+        finally:
+            seven.close()
+        self.state = old
+        self.assertEqual(self.set_token(), 0, self.text())
+        raw = sqlite3.connect(old.db_path)
+        try:
+            self.assertEqual(raw.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "7")
+            self.assertIsNone(raw.execute("SELECT value FROM meta WHERE key = ?", (ghqueue.BLOCK_KEY,)).fetchone())
+            self.assertIsNone(raw.execute("SELECT 1 FROM sqlite_master WHERE name = 'gh_queue'").fetchone())
+        finally:
+            raw.close()
+        # Un file vuoto (nessuna tabella `meta`) non è un errore.
+        empty = State(self.tmp / "stato vuoto", True)
+        empty.root.mkdir()
+        empty.db_path.write_bytes(b"")
+        self.state = empty
+        self.reset()
+        self.assertEqual(self.set_token(), 0, self.text())
+        self.assertNotIn("blocco della coda", self.text())
+        self.assertEqual(empty.db_path.read_bytes(), b"")
+
+
+
+if __name__ == "__main__":
+    unittest.main()

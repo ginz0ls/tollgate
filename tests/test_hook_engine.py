@@ -112,7 +112,8 @@ class AdapterTest(unittest.TestCase):
                  ("PostToolUse-SubagentHandback", "subagent_handback"),
                  ("UserPromptExpansion-none", "prompt_expansion"),
                  ("UserPromptSubmit-none", "prompt_submit"),
-                 ("PreToolUse-Read", None), ("PreToolUse-ToolSearch", None),
+                 ("PreToolUse-Read", "pre_read"), ("PreToolUse-Grep", "pre_read"),
+                 ("PreToolUse-Glob", None), ("PreToolUse-ToolSearch", None),
                  ("PostToolUse-Read", "post_lookup"), ("PostToolUse-Grep", "post_lookup"),
                  ("PostToolUse-WebFetch", "post_lookup"), ("PostToolUse-WebSearch", "post_lookup"),
                  ("PostToolUse-Glob", None)]
@@ -121,6 +122,9 @@ class AdapterTest(unittest.TestCase):
             ev = adapter.to_event(s["hook_event_name"], s)
             with self.subTest(name=name):
                 self.assertEqual(ev.kind if ev else None, kind)
+        # C4a, decisione 10: Read e Grep prima dell'uso sono un evento di controllo
+        self.assertIn("pre_read", INPUT_EVENTS)
+        self.assertIn("pre_read", CONTROL_EVENTS)
         mcp = sample("PreToolUse-Bash", tool_name="mcp__srv__scrivi", tool_input={"a": 1})
         self.assertEqual(adapter.to_event("PreToolUse", mcp).kind, "pre_mcp")
         w = sample("PreToolUse-Write", tool_name="Write", tool_input={"file_path": "/x/a.py"})

@@ -17,7 +17,7 @@ from ._common import governing_work
 CHECK = {"api": 1, "events": ["pre_bash"], "component": None, "order": 5}
 _SIGNALLED = ("start", "act", "finish", "sync", "adopt", "cleanup", "abandon")
 _COORDINATOR_ONLY = ("start", "task", "act", "finish", "review", "sync", "adopt", "cleanup",
-                     "abandon", "audit")
+                     "abandon", "audit", "board")
 
 
 def _undecidable(token: str) -> bool:

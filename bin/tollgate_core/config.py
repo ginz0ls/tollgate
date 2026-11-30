@@ -15,6 +15,8 @@ MODELS_MAX_FILES = 20
 _MODELS_PATH_CHARS = frozenset(" ._/-@+[]")
 _WARNING_ENTRY_CHARS = 80
 _AREA_READONLY = re.compile(r"^[^:]+:(reviewer|final)-")
+# I valori che il parametro `model` dello strumento Agent accetta (C4a, decisione 27).
+MODEL_ALIASES = ("fable", "opus", "sonnet", "haiku")
 
 
 class ConfigError(Exception):
@@ -94,6 +96,7 @@ DEFAULTS: dict = {
     "retention": {"retention_days": 30, "events_days": 0, "lookups_days": 180},
     "profiles": {"active": []},
     "models": {"files": []},
+    "board": {"enabled": True},
     "components": {k: True for k in (
         "scope_check", "plan_check", "test_guard", "context_guard", "subagent_receipt_gate",
         "single_writer", "readonly_check", "final_review", "spec_adversary", "spec_audit",
@@ -238,6 +241,16 @@ def _filter_models_files(files: list[str], warnings: list[str]) -> list[str]:
     return kept
 
 
+def _warn_model_aliases(models: dict[str, str], warnings: list[str]) -> None:
+    """Un avviso, mai un errore (il gate legge la stessa configurazione), per ogni valore di
+    `[review] models` che non è un alias."""
+    for agent, value in models.items():
+        if value not in MODEL_ALIASES:
+            warnings.append(f"review.models: valore {value[:_WARNING_ENTRY_CHARS]!r} per "
+                            f"{agent[:_WARNING_ENTRY_CHARS]!r} non è un alias "
+                            f"({', '.join(MODEL_ALIASES)}): lo strumento Agent non lo accetta")
+
+
 def load_config_text(text: str, source: str = "tollgate.toml") -> Config:
     try:
         raw = tomllib.loads(text)
@@ -275,6 +288,7 @@ def load_config_text(text: str, source: str = "tollgate.toml") -> Config:
             else:
                 warnings.append(f"chiave sconosciuta: {path}")
     data["models"]["files"] = _filter_models_files(data["models"]["files"], warnings)
+    _warn_model_aliases(data["review"]["models"], warnings)
     declared = {k for k in data["profiles"] if k != "active"}
     for name in data["profiles"]["active"]:
         if name not in declared:

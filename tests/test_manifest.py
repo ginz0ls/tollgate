@@ -47,7 +47,11 @@ class ManifestTest(unittest.TestCase):
         for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "Agent", "SendMessage"):
             self.assertRegex(tool, f"^(?:{pre})$")
         self.assertRegex("mcp__srv__x", f"^(?:{pre})$")
-        self.assertNotRegex("Read", f"^(?:{pre})$")
+        # C4a, decisione 10 (c): Read e Grep passano dal wrapper, che esce subito se il percorso
+        # non nomina il file del token; Glob resta fuori.
+        for tool in ("Read", "Grep"):
+            self.assertRegex(tool, f"^(?:{pre})$")
+        self.assertNotRegex("Glob", f"^(?:{pre})$")
         post = hooks["PostToolUse"][0]["matcher"]
         for tool in ("Edit", "Write", "Bash", "Agent", "Skill", "SubagentHandback"):
             self.assertRegex(tool, f"^(?:{post})$")
@@ -593,6 +597,23 @@ class ManifestTest(unittest.TestCase):
         self.assertIn("statusLine.command", text)
         self.assertIn("statusline/ctx", text)
         self.assertIn("non modificare", text)
+
+    def test_setup_skill_runs_only_token_status(self):
+        """C4a, decisione 5: il passo del token esegue solo `board token status` e spiega il
+        resto; il token non passa mai dalla chat."""
+        text = (ROOT / "skills" / "setup" / "SKILL.md").read_text()
+        flat = " ".join(text.split())
+        self.assertIn("<programma> board token status", flat)
+        self.assertIn("board token set", flat)
+        for needle in ("mai incollare il token nella chat", "Tokens (classic)", "`project`",
+                       "coda ferma: token rifiutato", "Non eseguire altri comandi oltre a "
+                       "`board token status`"):
+            self.assertIn(needle, flat)
+        self.assertRegex(text, r"(?m)^5\. ")
+        # nessun altro comando del programma nella skill
+        calls = re.findall(r"<programma> ([a-z][a-z-]*(?: [a-z][a-z-]*)*)", text)
+        self.assertEqual({c for c in calls if not c.startswith("board token status")
+                          and not c.startswith("board token set")}, set())
 
     def test_plugin_and_marketplace_json(self):
         p = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())

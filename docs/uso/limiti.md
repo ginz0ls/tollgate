@@ -114,6 +114,12 @@ Salta `tollgate-sentinel` per quel push. Dalla 0.2.0 ogni push controllato lasci
 
 Il [controllo dei modelli](comandi.md#il-controllo-dei-modelli) prende la chiave del fornitore da una variabile d'ambiente, e quella variabile la legge qualunque comando della sessione: tollgate non la protegge da lì. Protegge solo i propri percorsi: la chiave non entra mai in un URL, in una riga d'avviso, in un messaggio d'errore, nella cache né nei log, e le variabili `TOLLGATE_…` non arrivano ai comandi del progetto. La variabile dedicata (`TOLLGATE_MODELS_<FORNITORE>_KEY`) evita che `ANTHROPIC_API_KEY` faccia pagare Claude Code a consumo, ma non nasconde la chiave: chi la mette nell'ambiente la espone a ogni comando e a ogni agente di quella sessione.
 
+## Le bacheche
+
+### La protezione del file del token delle bacheche ferma solo le letture che lo nominano
+
+Dove tollgate è attivo, il modello non può leggere il file del token delle bacheche chiamandolo per nome: un `Read`, un `Grep` o un comando Bash che nominano il file o la sua cartella sono negati. Ma chi cerca un'altra strada passa: una ricerca in tutta la cartella personale, un glob, un collegamento, un comando offuscato, un programma che il modello scrive e lancia. La protezione non è una cassaforte. Le difese vere sono i permessi del file, che tengono fuori gli altri utenti della macchina ma non i programmi che girano con il tuo utente, e il solo scope `project` del token, che vale solo con un token fatto apposta e non con il login di `gh`. L'elenco completo di ciò che ferma e di ciò che non ferma è nella pagina delle [bacheche](bacheche.md#il-file-del-token-che-cosa-ferma-la-protezione-e-che-cosa-no).
+
 ## I guardrail locali
 
 ### I subagenti con `isolation: worktree` non vengono bloccati

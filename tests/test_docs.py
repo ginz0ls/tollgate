@@ -73,7 +73,7 @@ def heading_slugs(path):
 class DocsTest(unittest.TestCase):
     def test_docs_exist(self):
         names = {"installazione", "comandi", "modalita", "limiti", "emergenze-e-aggiornamenti", "eval-e-ci",
-                 "gestionale"}
+                 "gestionale", "bacheche"}
         self.assertEqual({p.stem for p in USO.glob("*.md")}, names)
         self.assertTrue((ROOT / "README.md").is_file())
 
@@ -129,6 +129,46 @@ class DocsTest(unittest.TestCase):
                     if anchor and linked.suffix == ".md":
                         self.assertIn(anchor, heading_slugs(linked))
         self.assertGreater(checked, 5)
+
+    def test_boards_page(self):
+        """La pagina delle bacheche (C4a, decisione 22): token, coda, comandi, cosa esce, e in chiaro che cosa
+        ferma la protezione del file del token e che cosa no (decisione 10), con le difese vere."""
+        text = (USO / "bacheche.md").read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        for needle in ("board token set", "board token status", "board token check", "board token remove",
+                       "board status", "board sync", "board retry", "board drain", "[board] enabled",
+                       "non va mai", "0600", "`project`", "token rifiutato", "gh non autenticato", "token non sicuro",
+                       "da riprovare", "non leggibile", "board-errors.log", "60 secondi",
+                       "un tentativo", "nessun tentativo", "dove tollgate è attivo", "repo attivo",
+                       "sessione legata", "non è una cassaforte", "gh auth login", "scope in più",
+                       # S22 e un limite del filtro (m15); m6 e m7
+                       "issue doppia", "/data/lavoro/x", "Tokens (classic)", "Generate new token (classic)",
+                       "Non chiedere mai a Claude"):
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in flat, needle)
+        # Le stesse vie dei limiti provati in `tests/test_check_token_file.py` (`test_declared_limits_pass`).
+        for way in ("../..", "toll*", "git/../tollgate", "BOARD-TOKEN", "collegamento", "/proc/", "PATH",
+                    "python3 -c", "MCP", "cartella reale", "cartella vera", "OFF", "offuscato",
+                    # I1: con la cartella di configurazione collegata, Bash passa sempre e il resto dipende
+                    # dal testo del percorso
+                    "da Bash passa sempre", "se il percorso del collegamento non contiene `/tollgate`"):
+            with self.subTest(way=way):
+                self.assertTrue(way in flat, way)
+        # Le radici rifiutate dal filtro per nome, senza scrivere un percorso della macchina.
+        for root in ("`home`", "`Users`", "`tmp`", "`var`", "`etc`", "`Volumes`"):
+            with self.subTest(root=root):
+                self.assertTrue(root in flat, root)
+        gestionale = (USO / "gestionale.md").read_text(encoding="utf-8")
+        for needle in ("`queue`", "`sync`", "bacheche.md"):
+            with self.subTest(gestionale=needle):
+                self.assertIn(needle, gestionale)
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        self.assertIn("bacheche.md", comandi)
+        self.assertIn("nessuno crea né migra il DB", comandi)
+        self.assertNotIn("Ogni scrittura sul file", text)
+        for code in ("`symlink`", "`not_file`", "`owner`", "`mode`", "`dir`", "`dir_mode`"):
+            with self.subTest(code=code):
+                self.assertTrue(code in flat, code)
 
     def test_update_pins_documented(self):
         text = (USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8")

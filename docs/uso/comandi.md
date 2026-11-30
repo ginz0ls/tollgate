@@ -130,6 +130,17 @@ Prima installazione con `--propose`, aggiornamento con `--update` (propone solo 
 
 Propone la modifica di `statusLine.command` per avvolgere la statusline con `statusline/ctx`, che alimenta la guardia del contesto. Solo l'utente. Nessun argomento. Non scrive mai `settings.json`: la riga la incolli tu ([installazione](installazione.md)).
 
+Propone anche le regole `permissions.allow` per `WebFetch` (per dominio) e `WebSearch`, e controlla il token delle bacheche con `board token status`, l'unico comando che lancia. Se il token manca o non è sicuro ti mostra i passi: un token classico (**Tokens (classic)**) con il solo scope `project` e una scadenza, salvato con `board token set` in un terminale a parte. Il token non va mai incollato nella chat: se succede, revocalo e rifallo. Quando scade, l'avvio di sessione dice `coda ferma: token rifiutato` e si rifà allo stesso modo. Senza token tollgate funziona come prima, senza bacheche.
+
+I comandi del token li lanci tu dal terminale, con il programma del plugin; nessuno crea né migra il DB di tollgate:
+
+- `board token set`: legge il token senza mostrarlo, solo da un terminale (niente pipe né argomenti). Rifiuta un valore vuoto, con spazi, oltre 255 caratteri o a grana fine (`github_pat_…`); avvisa se non comincia con `ghp_`. Lo scrive in `~/.config/tollgate/board-token`, cartella 0700 e file 0600.
+- `board token status`: una riga, `token delle bacheche: presente`, `assente` o `non sicuro (<motivo>)` (un collegamento, un file non regolare o di un altro utente, permessi oltre 0600, una cartella collegamento o scrivibile da altri). Esce con 0 solo se è presente. Non legge il contenuto.
+- `board token check`: chiede a GitHub gli scope del token (una richiesta a `rate_limit`) e stampa `scope del token: …`; avvisa degli scope in più ed esce con 1 se manca `project`.
+- `board token remove`: chiede conferma (`sì`) da un terminale e cancella il file.
+
+Sono comandi del coordinatore: un subagente non li lancia. Il modello non legge il file del token né la sua cartella nominandoli (con `Read`, `Grep` o un comando che ne scrive il percorso): dove tollgate è attivo la lettura è negata. Non è una cassaforte: una lettura che non li nomina passa, e le difese vere sono i permessi 0600 e il solo scope `project` (solo con un token fatto apposta, non con il login di `gh`). Il token, la coda delle scritte, i comandi `board status`, `board sync` e `board retry`, cosa esce dalla macchina e l'elenco intero di ciò che la protezione del file ferma e non ferma: [bacheche](bacheche.md).
+
 ## Controllo
 
 ### `/tollgate:status`
@@ -193,7 +204,7 @@ Per un progetto puoi dare a un tipo di agente un altro modello con `[review] mod
 models = {"tollgate:implementer" = "fable"}
 ```
 
-Il valore va scritto come alias (per esempio `fable` o `opus`): il coordinatore lo passa al parametro `model` dello strumento `Agent`, che non accetta un ID completo né `inherit`, e tollgate non lo controlla. Vale per l'implementatore (il riepilogo di `task start` dice `model: <valore>`), per la revisione finale e per l'audit (le righe di lancio dicono `model: <valore>`). Dal giro 4 il riepilogo di `task start --fix` dice sempre un modello: il valore di `[review] models` per quell'implementatore, o `opus` se il progetto non lo fissa. Il revisore del task usa il modello della sua definizione.
+Il valore va scritto come alias (per esempio `fable` o `opus`): il coordinatore lo passa al parametro `model` dello strumento `Agent`, che non accetta un ID completo né `inherit`, e tollgate non lo blocca: per un valore che non è un alias (`fable`, `opus`, `sonnet`, `haiku`) dà solo un avviso. Vale per l'implementatore (il riepilogo di `task start` dice `model: <valore>`), per la revisione finale e per l'audit (le righe di lancio dicono `model: <valore>`). Dal giro 4 il riepilogo di `task start --fix` dice sempre un modello: il valore di `[review] models` per quell'implementatore, o `opus` se il progetto non lo fissa. Il revisore del task usa il modello della sua definizione.
 
 Se `availableModels` esclude il modello chiesto, Claude Code fa girare l'agente sulla versione più recente permessa della stessa famiglia, dove il fornitore lo consente, poi sul modello di `CLAUDE_CODE_SUBAGENT_MODEL`, poi su quello della sessione, con un avviso nelle sessioni interattive; con una catena di modelli di riserva configurata passa al primo della catena. Con `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` Claude Code ignora sia la riga `model:` degli agenti sia il `model` della chiamata, e la scelta qui sopra non vale.
 
@@ -204,7 +215,8 @@ La CLI è `bin/tollgate` e si lancia con `python3` davanti al percorso, tra virg
 - `status [--json]`: lo stesso di `/tollgate:status`. `--checkpoint [--note TESTO]` scrive il checkpoint nel worktree del lavoro.
 - `stats [--since AAAA-MM-GG] [--work N]`: statistiche dagli eventi, in JSON (tempo per fase, veti per regola, blocchi, deroghe, token). Serve a vedere se tollgate rallenta più di quanto protegge.
 - `events --after-seq N`: esporta gli eventi in JSONL.
-- `snapshot`: una fotografia JSON dei lavori aperti (taglia, fase, task, a chi tocca, cosa aspetta l'utente, costo), in sola lettura, senza testo libero. Come usarla: [leggere lo stato da un gestionale](gestionale.md).
+- `snapshot`: una fotografia JSON dei lavori aperti (taglia, fase, task, a chi tocca, cosa aspetta l'utente, costo) e dello stato della coda verso GitHub, in sola lettura, senza testo libero. Come usarla: [leggere lo stato da un gestionale](gestionale.md).
+- `board status [--json]`, `board sync`, `board retry [--id N]` e i comandi `board token …`: la coda delle scritte verso GitHub e il suo token. Vedi [bacheche](bacheche.md).
 - `init --propose` e `init --update`: come sopra.
 - `models check [--refresh]`: il controllo dei modelli sul repo corrente, senza aprire un lavoro. Vedi [il controllo dei modelli](#il-controllo-dei-modelli).
 - `ruling add [--task K] [--by agent|user]`: registra nello stato locale una decisione presa al posto dell'utente. Il testo va da stdin, in un heredoc, con tre righe: `cosa:`, `perché:`, `costo:` (al più 1000 caratteri per campo; le etichette valgono anche in maiuscolo). Lo usano gli agenti, e il coordinatore con `--by user` per una scelta data dall'utente in chat: un subagente non può usare `--by user`. Niente va su GitHub.
