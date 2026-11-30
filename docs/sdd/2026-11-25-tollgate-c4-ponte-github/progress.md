@@ -268,3 +268,8 @@ CI di main: verde su 1f3b0755335e39617895ff126d5217f26018ba0e
 Chiusura di C4a: consegnata
 Fermata aperta: worktree
 Nota: per contare le righe col login nel registro il controller ha lanciato una volta `gh api user` (sola lettura del proprio login, fuori dalle due eccezioni): errore del controller, nessun effetto; il valore non è stato stampato né scritto.
+Nota: registro copiato in docs/sdd/2026-11-25-tollgate-c4-ponte-github/ (senza .diff, log della suite, sonda-c4/, uscite della sonda, elenchi di /tmp; anonimizzato; login e nome del repo di prova mascherati; ricerche a 0 righe), commit 59a412bdc38b221ef57f85e229118a3b78d5a99a; un solo push dei due commit di documenti dopo `gitcheck` a 0 (`1f3b075..59a412b`), `git ls-remote` uguale a `git rev-parse main`. Un `.git/index.lock` di un altro processo è sparito da solo in pochi secondi, non toccato.
+CI di main: verde su 59a412bdc38b221ef57f85e229118a3b78d5a99a
+Nota: fermati preflight-c4a, impl-task-1, rev-task-1, rev-task-2, rerev-task-2-1, impl-task-2, rerev-task-2-2, impl-task-3, rev-task-3, rerev-task-3-1, impl-task-4-rapporto, rev-task-4, rerev-task-4-1, impl-task-5, rev-task-5, rerev-task-5-1, impl-task-6, rev-task-6, rerev-task-6-1, impl-task-7, rev-task-7, rerev-task-7-1, impl-task-8, rev-task-8, rerev-task-8-1, impl-task-9, rev-task-9, rerev-task-9-1, impl-task-10, rev-task-10, rerev-task-10-1, impl-task-11, rev-task-11, rerev-task-11-1, final-review-c4a, final-fix-c4a, final-rereview-c4a (37 subagenti di questa sessione, tutti inattivi; `TaskStop` riuscito per ognuno).
+Subagenti: nessuno in corso
+Fermata chiusa: worktree — rimuovi worktree e ramo
