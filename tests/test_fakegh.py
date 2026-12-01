@@ -511,6 +511,192 @@ class OperationKeyTest(FakeGhC4Case):
         self.assertEqual(self.issue()["user"]["login"], "prova")                  # la REST dell'agente
 
 
+class C4bFormsTest(FakeGhC4Case):
+    """I documenti nuovi delle bacheche (Task 4 di C4b) e le forme della sonda di C4b
+    (`docs/verifiche/2026-11-30-c4b-sonda.md`): `Status` di S1, opzioni di S2, collegamento di S10, `AddItem` e
+    `LinkRepo` di S6 e S10 con il solo `project`. Il token è quello scelto dall'utente: `project` e `repo`."""
+
+    # C4b S1: le opzioni di `Status` di un Project nuovo, con colori e descrizioni
+    S1_STATUS = [("Todo", "GREEN", "This item hasn't been started"),
+                 ("In Progress", "YELLOW", "This is actively being worked on"),
+                 ("Done", "PURPLE", "This has been completed")]
+
+    def set(self, **extra):
+        super().set(**{"board_scopes": "project, repo", **extra})
+
+    def status(self, project):
+        reply = self.gql("FieldOptions", {"projectId": project["id"], "name": "Status"})
+        self.assertIsNone(reply.error_class, reply.errors)
+        return reply.data["data"]["node"]["field"]
+
+    def item_with_status(self, project, option_name):
+        issue = self.issue()
+        item = self.gql("AddItem", {"projectId": project["id"], "contentId": issue["node_id"]})
+        item = item.data["data"]["addProjectV2ItemById"]["item"]["id"]
+        field = self.status(project)
+        option = next(o for o in field["options"] if o["name"] == option_name)
+        done = self.gql("SetField", {"projectId": project["id"], "itemId": item, "fieldId": field["id"],
+                                     "value": {"singleSelectOptionId": option["id"]}})
+        self.assertIsNone(done.error_class, done.errors)
+        return item, field
+
+    def value_of(self, project, item):
+        nodes = self.gql("BoardItems", {"projectId": project["id"], "after": None}).data["data"]["node"]["items"]
+        node = next(n for n in nodes["nodes"] if n["id"] == item)
+        return next((v.get("name") for v in node["fieldValues"]["nodes"]
+                     if (v.get("field") or {}).get("name") == "Status"), None)
+
+    def test_fakegh_default_status_like_probe(self):
+        field = self.status(self.project())
+        self.assertTrue(field["id"])
+        self.assertEqual([(o["name"], o["color"], o["description"]) for o in field["options"]], self.S1_STATUS)
+        self.assertTrue(all(o["id"] for o in field["options"]))
+        # un campo che non c'è: l'errore a HTTP 200 di S1, come `FieldByName`
+        missing = self.gql("FieldOptions", {"projectId": self.project("Altra")["id"], "name": "Fetta"})
+        self.assertEqual((missing.status, missing.error_class), (200, "rejected"))
+        self.assertEqual(missing.data["data"], {"node": {"field": None}})
+
+    def test_fakegh_set_options_keeps_values_with_ids(self):
+        project = self.project()
+        item, field = self.item_with_status(project, "In Progress")
+        options = [{"id": o["id"], "name": {"Todo": "Da fare", "In Progress": "In corso", "Done": "Fatto"}[o["name"]],
+                    "color": o["color"], "description": o["description"]} for o in field["options"]]
+        options.append({"name": "Aspetta te", "color": "RED", "description": ""})
+        reply = self.gql("SetOptions", {"fieldId": field["id"], "options": options})
+        self.assertIsNone(reply.error_class, reply.errors)
+        out = reply.data["data"]["updateProjectV2Field"]["projectV2Field"]
+        self.assertEqual(out["id"], field["id"])
+        self.assertEqual([o["name"] for o in out["options"]], ["Da fare", "In corso", "Fatto", "Aspetta te"])
+        self.assertEqual([o["id"] for o in out["options"][:3]], [o["id"] for o in field["options"]])
+        self.assertEqual(self.value_of(project, item), "In corso")            # C4b S2: con gli `id` il valore resta
+
+    def test_fakegh_set_options_without_ids_loses_values(self):
+        project = self.project()
+        item, field = self.item_with_status(project, "Todo")
+        options = [{k: o[k] for k in ("name", "color", "description")} for o in field["options"]]
+        reply = self.gql("SetOptions", {"fieldId": field["id"], "options": options})
+        self.assertIsNone(reply.error_class, reply.errors)                    # C4b S2: nessun errore...
+        self.assertIsNone(self.value_of(project, item))                       # ...e il valore è perso
+        new = self.status(project)
+        self.assertEqual([o["name"] for o in new["options"]], ["Todo", "In Progress", "Done"])
+        self.assertFalse({o["id"] for o in new["options"]} & {o["id"] for o in field["options"]})
+        # un `id` che non è del campo si rifiuta, niente cambiato
+        wrong = self.gql("SetOptions", {"fieldId": field["id"], "options": [{"id": "OPT_altro", "name": "x",
+                                                                              "color": "GRAY", "description": ""}]})
+        self.assertIsNotNone(wrong.error_class)
+        self.assertEqual(self.status(project)["options"], new["options"])
+
+    def test_fakegh_link_repeat_ok(self):
+        project = self.project()
+        for _ in range(2):                                                    # C4b S10: ripetuto, nessun errore
+            reply = self.gql("LinkRepo", {"projectId": project["id"], "repositoryId": "R_prova"})
+            self.assertIsNone(reply.error_class, reply.errors)
+            self.assertEqual(reply.data["data"]["linkProjectV2ToRepository"]["repository"]["id"], "R_prova")
+        self.assertEqual(self.read()["projects"][0]["links"], ["R_prova"])
+        other = self.gql("LinkRepo", {"projectId": project["id"], "repositoryId": "R_altro"})
+        self.assertEqual((other.error_class, other.errors[0]["type"]), ("rejected", "NOT_FOUND"))
+
+    def test_fakegh_add_item_private_without_repo(self):
+        """C4b S6, S10: con il solo `project` un repo privato (`private` scritto vero nei dati) non si vede, con
+        `NOT_FOUND` a HTTP 200 e il messaggio visto; con `project` e `repo` sì. Senza `private` nei dati la regola
+        non scatta (la lettura dei test di C4a, decisione D2)."""
+        project = self.project()
+        issue = self.issue()
+        self.update(board_scopes="project", repository={"private": True})
+        added = self.gql("AddItem", {"projectId": project["id"], "contentId": issue["node_id"]})
+        self.assertEqual((added.status, added.error_class), (200, "rejected"))
+        self.assertEqual(added.errors[0]["type"], "NOT_FOUND")
+        self.assertEqual(added.errors[0]["message"],
+                         f"Could not resolve to a node with the global id of '{issue['node_id']}'.")
+        linked = self.gql("LinkRepo", {"projectId": project["id"], "repositoryId": "R_prova"})
+        self.assertEqual((linked.status, linked.error_class, linked.errors[0]["type"]), (200, "rejected", "NOT_FOUND"))
+        data = self.read()
+        self.assertEqual((data["projects"][0]["items"], data["projects"][0]["links"]), ([], []))
+        self.update(repository={})                                            # `private` non scritto: come in C4a
+        self.assertIsNone(self.gql("AddItem", {"projectId": project["id"], "contentId": issue["node_id"]}).error_class)
+        self.update(board_scopes="project, repo", repository={"private": True})
+        self.assertIsNone(self.gql("LinkRepo", {"projectId": project["id"], "repositoryId": "R_prova"}).error_class)
+        self.assertEqual(len(self.read()["projects"][0]["items"]), 1)
+
+    def test_fakegh_repo_card(self):
+        rows = [{"number": n, "id": n, "node_id": f"I_{n}", "state": "open", "assignees": []} for n in range(1, 13)]
+        rows += [{"number": n, "id": n, "node_id": f"I_{n}", "state": "closed", "assignees": []}
+                 for n in range(13, 31)]
+        rows[0]["assignees"], rows[1]["assignees"] = ["Prova"], ["prova", "altro"]
+        rows[2]["assignees"] = ["altro"]
+        rows[12]["assignees"] = ["prova"]                                     # chiusa: non conta
+        rows.append({"number": 31, "id": 31, "state": "open", "assignees": ["prova"], "pull_request": {"url": "u"}})
+        self.update(open_issues=rows, repository={"default_branch_rollup": "SUCCESS", "owner": "prova"})
+        reply = self.gql("RepoCard", {"owner": OWNER, "name": NAME, "login": "prova"}, board=False)
+        self.assertIsNone(reply.error_class, reply.errors)
+        out = reply.data["data"]
+        repo = out["repository"]
+        self.assertEqual((repo["id"], repo["open"]["totalCount"], repo["closed"]["totalCount"],
+                          repo["assigned"]["totalCount"]), ("R_prova", 12, 18, 2))
+        self.assertEqual(repo["defaultBranchRef"]["name"], "main")
+        self.assertEqual(repo["defaultBranchRef"]["target"]["statusCheckRollup"], {"state": "SUCCESS"})
+        self.assertEqual(repo["pullRequests"]["totalCount"], 1)
+        self.assertEqual(out["rateLimit"], {"cost": 1})                      # C4b S16
+        # S17: senza CI `statusCheckRollup` è nullo; S19: il proprietario senza maiuscole
+        self.update(repository={"owner": "prova"})
+        repo = self.gql("RepoCard", {"owner": "PROVA", "name": NAME, "login": "prova"}, board=False)
+        self.assertIsNone(repo.data["data"]["repository"]["defaultBranchRef"]["target"]["statusCheckRollup"])
+        # un altro proprietario, o un client senza `repo`: il repo non si risolve
+        other = self.gql("RepoCard", {"owner": "altro", "name": NAME, "login": "prova"}, board=False)
+        self.assertEqual((other.error_class, other.errors[0]["type"]), ("rejected", "NOT_FOUND"))
+        self.update(agent_scopes="read:org")
+        hidden = self.gql("RepoCard", {"owner": OWNER, "name": NAME, "login": "prova"}, board=False)
+        self.assertEqual((hidden.error_class, hidden.data["data"]["repository"]), ("rejected", None))
+
+    def test_fakegh_board_items_pages(self):
+        project = self.project()
+        parent, done, open_ = self.issue("padre"), self.issue("fatta"), self.issue("aperta")
+        for child in (done, open_):
+            self.rest("sub_issue_add", {"sub_issue_id": child["id"]}, number=parent["number"])
+        self.rest_path("PATCH", f"{REPO}/issues/{done['number']}", {"state": "closed"})
+        made = self.gql("AddItem", {"projectId": project["id"], "contentId": parent["node_id"]})
+        item = made.data["data"]["addProjectV2ItemById"]["item"]["id"]
+        text = self.gql("CreateField", {"projectId": project["id"], "name": "Fase", "dataType": "TEXT"})
+        text = text.data["data"]["createProjectV2Field"]["projectV2Field"]
+        number = self.gql("CreateField", {"projectId": project["id"], "name": "Blocchi", "dataType": "NUMBER"})
+        number = number.data["data"]["createProjectV2Field"]["projectV2Field"]
+        status = self.status(project)
+        for field, value in ((text, {"text": "piano"}), (number, {"number": 2}),
+                             (status, {"singleSelectOptionId": status["options"][1]["id"]})):
+            self.gql("SetField", {"projectId": project["id"], "itemId": item, "fieldId": field["id"], "value": value})
+        draft = self.gql("AddDraft", {"projectId": project["id"], "title": "flow", "body": "corpo"})
+        draft = draft.data["data"]["addProjectV2DraftIssue"]["projectItem"]
+        first = self.gql("BoardItems", {"projectId": project["id"], "after": None})
+        self.assertIsNone(first.error_class, first.errors)
+        nodes = first.data["data"]["node"]["items"]["nodes"]
+        self.assertEqual([n["id"] for n in nodes], [item, draft["id"]])
+        issue_node, draft_node = nodes
+        self.assertEqual(issue_node["content"], {"id": parent["node_id"], "number": parent["number"], "state": "OPEN",
+                                                 "subIssuesSummary": {"total": 2, "completed": 1}})
+        values = {(v.get("field") or {}).get("name"): v for v in issue_node["fieldValues"]["nodes"]}
+        self.assertEqual(values["Fase"]["text"], "piano")
+        self.assertEqual(values["Blocchi"]["number"], 2)
+        self.assertEqual((values["Status"]["name"], values["Status"]["optionId"]),
+                         ("In Progress", status["options"][1]["id"]))
+        self.assertEqual(values["Title"]["text"], "padre")                   # il campo incorporato (supposto)
+        self.assertEqual(draft_node["content"], {"id": draft["content"]["id"], "title": "flow", "body": "corpo",
+                                                 "creator": {"login": "prova"}})
+        # pagine di 100 con `after` e `pageInfo`
+        data = self.read()
+        data["projects"][0]["items"] += [{"id": f"PVTI_x{i}", "type": "DRAFT_ISSUE", "values": {},
+                                          "draft": {"id": f"DI_x{i}", "title": "t", "body": "", "creator": "prova"}}
+                                         for i in range(99)]
+        self.data.write_text(json.dumps(data))
+        page = self.gql("BoardItems", {"projectId": project["id"], "after": None}).data["data"]["node"]["items"]
+        self.assertEqual((len(page["nodes"]), page["pageInfo"]["hasNextPage"]), (100, True))
+        rest = self.gql("BoardItems", {"projectId": project["id"], "after": page["pageInfo"]["endCursor"]})
+        rest = rest.data["data"]["node"]["items"]
+        self.assertEqual(([n["id"] for n in rest["nodes"]], rest["pageInfo"]["hasNextPage"]), (["PVTI_x98"], False))
+        # un Project cancellato o inesistente: `NOT_FOUND`
+        gone = self.gql("BoardItems", {"projectId": "PVT_nessuno", "after": None})
+        self.assertEqual((gone.error_class, gone.errors[0]["type"]), ("rejected", "NOT_FOUND"))
+
+
 class PageTest(unittest.TestCase):
     """`fakegh._page` importato: le regole di GitHub che i modelli di `ghqueries.REST` non raggiungono."""
 

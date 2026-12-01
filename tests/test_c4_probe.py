@@ -37,6 +37,9 @@ probe = load("c4_probe", PROBE)
 queries = probe.queries
 ghguard = probe.ghguard
 FACTS = {f"S{i}" for i in range(1, 23)}
+# I documenti delle bacheche di C4b: mai visti da GitHub vero, la prima prova è di C6 (decisione 16 del piano di C4b).
+# Ognuno copia un documento della sonda già visto; `spikes/c4/probe.py` non cambia e non li chiama.
+UNPROBED_C4B = frozenset({"FieldOptions", "SetOptions", "LinkRepo", "RepoCard", "BoardItems"})
 
 
 def clean_env(**extra):
@@ -165,7 +168,7 @@ class ControllaTest(unittest.TestCase):
                                                       "comment_create"}))
         called = {c["name"] for c in self.esiti["calls"] if c["fact"] in FACTS}
         product = set(ghqueries.GRAPHQL) | set(ghqueries.REST)
-        self.assertEqual(product - called, set(probe.NOT_PROBED))
+        self.assertEqual(product - called, set(probe.NOT_PROBED) | UNPROBED_C4B)
         self.assertFalse(called & set(probe.NOT_PROBED))
         self.assertLessEqual(called - {"auth_status"}, set(queries.C4_DOCUMENTS) | set(queries.C4_REST))
         documents = set(queries.C4_DOCUMENTS.values())
@@ -540,6 +543,74 @@ class FieldAbsentTest(unittest.TestCase):
             with self.subTest(errors=reply.errors):
                 with self.assertRaises(probe.StepFailed):
                     probe._field_absent(reply, "Fetta")
+
+
+class C4bDocumentsTest(unittest.TestCase):
+    """I cinque documenti delle bacheche (C4b, decisione 16): registrati, copiati da quelli visti dalla sonda, senza
+    coprire un nome della sonda."""
+
+    SIGNATURES = {
+        "FieldOptions": ("query", "($projectId: ID!, $name: String!)"),
+        "SetOptions": ("mutation", "($fieldId: ID!, $options: [ProjectV2SingleSelectFieldOptionInput!])"),
+        "LinkRepo": ("mutation", "($projectId: ID!, $repositoryId: ID!)"),
+        "RepoCard": ("query", "($owner: String!, $name: String!, $login: String!)"),
+        "BoardItems": ("query", "($projectId: ID!, $after: String)"),
+    }
+
+    def test_new_documents_registered(self):
+        self.assertLessEqual(UNPROBED_C4B, set(ghqueries.GRAPHQL))
+        self.assertEqual(set(self.SIGNATURES), UNPROBED_C4B)
+        for name, (kind, signature) in self.SIGNATURES.items():
+            with self.subTest(name=name):
+                self.assertTrue(ghqueries.GRAPHQL[name].startswith(f"{kind} {name}{signature} {{\n"))
+                self.assertEqual(ghqueries.CLIENT[name], "agent" if name == "RepoCard" else "board")
+        self.assertEqual(set(ghqueries.CLIENT), set(ghqueries.GRAPHQL) | set(ghqueries.REST))
+
+    def test_new_documents_follow_probe(self):
+        probe_docs, product = queries.PROBE_GRAPHQL, ghqueries.GRAPHQL
+        # salvo il nome dell'operazione, lo stesso testo dei documenti visti (C4b S2, S3, S10)
+        self.assertEqual(product["SetOptions"], probe_docs["C4UpdateStatus"].replace("C4UpdateStatus", "SetOptions"))
+        self.assertEqual(product["LinkRepo"], probe_docs["C4Link"].replace("C4Link", "LinkRepo"))
+
+        def lines(doc):
+            return {line.strip() for line in doc.splitlines()}
+        checks, counts = lines(probe_docs["C4ProjectChecks"]), lines(product["RepoCounts"])
+        # `FieldOptions`: la parte `field` di `C4ProjectChecks` (S1), con `$name` al posto di `$field`
+        self.assertIn("field(name: $name) {", lines(product["FieldOptions"]))
+        self.assertIn("... on ProjectV2SingleSelectField { id options { id name color description } }", checks)
+        self.assertLessEqual({"node(id: $projectId) {", "... on ProjectV2 {",
+                              "... on ProjectV2SingleSelectField { id options { id name color description } }"},
+                             lines(product["FieldOptions"]))
+        # `RepoCard`: i campi di `C4RepoChecks` (S17) e di `RepoCounts` (S16)
+        repo_checks = lines(probe_docs["C4RepoChecks"]) - {"query C4RepoChecks($owner: String!, $name: String!) {"}
+        self.assertLessEqual(repo_checks, lines(product["RepoCard"]))
+        self.assertLessEqual(counts - {"query RepoCounts($owner: String!, $name: String!) {"},
+                             lines(product["RepoCard"]))
+        # `BoardItems`: gli `items` di `C4ProjectChecks` con `after` e `pageInfo` come `ProjectItems`
+        board = lines(product["BoardItems"])
+        self.assertLessEqual({"node(id: $projectId) {", "... on ProjectV2 {", "items(first: 100, after: $after) {",
+                              "pageInfo { hasNextPage endCursor }"}, board)
+        self.assertLessEqual({"items(first: 100, after: $after) {", "pageInfo { hasNextPage endCursor }",
+                              "... on DraftIssue { id title body creator { login } }"},
+                             lines(product["ProjectItems"]))
+        self.assertIn("... on DraftIssue { id title body creator { login } }", board)
+        self.assertIn("... on Issue { id number state subIssuesSummary { total completed } }", board)
+        self.assertIn("fieldValues(first: 30) {", board)
+
+    def test_probe_queries_still_import(self):
+        # un nome nuovo del prodotto che coprisse un nome della sonda farebbe sollevare `ImportError` al modulo
+        for name in ("c4_queries_again", "c4_queries_clash"):
+            self.addCleanup(sys.modules.pop, name, None)
+        module = load("c4_queries_again", ROOT / "spikes" / "c4" / "queries.py")
+        self.assertFalse(set(module.PROBE_GRAPHQL) & set(ghqueries.GRAPHQL))
+        self.assertFalse(set(module.PROBE_REST) & set(ghqueries.REST))
+        self.assertLessEqual(UNPROBED_C4B, set(module.C4_DOCUMENTS))
+        self.assertEqual({module.C4_CLIENT[n] for n in UNPROBED_C4B - {"RepoCard"}}, {"board"})
+        self.assertEqual(module.C4_CLIENT["RepoCard"], "agent")
+        # la stessa guardia: un nome in comune solleva davvero
+        with mock.patch.dict(ghqueries.GRAPHQL, {"C4Link": ghqueries.GRAPHQL["Viewer"]}):
+            with self.assertRaises(ImportError):
+                load("c4_queries_clash", ROOT / "spikes" / "c4" / "queries.py")
 
 
 class FakeghCopyTest(unittest.TestCase):
