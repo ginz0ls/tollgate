@@ -315,5 +315,20 @@ class StringsTest(unittest.TestCase):
                                                                      outbound.Forbidden("", "", "utente_finto")))
 
 
+class StampTest(unittest.TestCase):
+    def test_stamp_type(self):
+        # `stamp` (C4b, decisione 6): `AAAA-MM-GG HH:MM`, ora UTC, data e ora valide. Nessun `Kind` lo usa ancora: si
+        # prova dal controllo del tipo.
+        for good in ("2026-11-30 14:05", "2026-02-28 00:00", "2024-02-29 23:59"):
+            with self.subTest(good=good):
+                self.assertTrue(outbound._type_ok("stamp", good))
+        for bad in ("2026-11-30T14:05", "2026-11-30 14:05:09", "2026-11-30 14:5", "2026-11-30 24:00",
+                    "2026-11-30 14:60", "2026-02-30 10:00", "2025-02-29 10:00", "2026-13-01 10:00",
+                    "2026-11-30", " 2026-11-30 14:05", "2026-11-30 14:05\n", "２０２６-11-30 14:05", "",
+                    None, 5, ["2026-11-30 14:05"]):
+            with self.subTest(bad=repr(bad)):
+                self.assertFalse(outbound._type_ok("stamp", bad))
+
+
 if __name__ == "__main__":
     unittest.main()
