@@ -69,21 +69,30 @@ class CallFailed(Exception):
 @dataclass(frozen=True)
 class Target:
     """Dove va una voce: il repo, il lavoro (`issue`), la chiave della voce e, per `field_value` su una bozza, la
-    chiave della voce `draft` (`ref_key`). I numeri da colpire su GitHub stanno nel payload."""
+    chiave della voce `draft` (`ref_key`). I numeri da colpire su GitHub stanno nel payload. `last_error` è la classe
+    del fallimento prima di questo tentativo (`QueueItem.error_class`, decisione 10), nulla per una voce nuova."""
     owner: str
     name: str
     repo_key: str
     issue: int | None
     key: str
     ref_key: str | None = None
+    last_error: str | None = None
 
 
 @dataclass(frozen=True)
 class Op:
-    """`run(cl, target, payload) -> result`; `client` è quello della scrittura; `repeat` dice come si ripete."""
+    """`run(cl, target, payload) -> result`; `client` è quello della scrittura; `repeat` dice come si ripete; `uses`
+    i client che l'operazione chiama (nullo: solo `client`), da cui `ghdrain` decide quale blocco toglie un successo
+    (F5, decisione 10)."""
     run: Callable[[Clients, Target, dict], dict]
     client: str
     repeat: str
+    uses: tuple[str, ...] | None = None
+
+    @property
+    def clients(self) -> tuple[str, ...]:
+        return self.uses if self.uses is not None else (self.client,)
 
 
 @dataclass(frozen=True)
@@ -601,12 +610,13 @@ def _run_comment(cl, t, p):
 
 
 # `client` è quello della scrittura, `repeat` come si ripete (D11); il blocco si decide da `CallFailed.client`.
+# `item` e `field_value` leggono l'issue con il `gh` dell'agente (`_issue`): usano tutti e due i client.
 OPS: dict[str, Op] = {
     "project": Op(_run_project, "board", "check_first"),
     "field": Op(_run_field, "board", "check_first"),
-    "item": Op(_run_item, "board", "safe"),
+    "item": Op(_run_item, "board", "safe", ("board", "agent")),
     "draft": Op(_run_draft, "board", "check_first"),
-    "field_value": Op(_run_field_value, "board", "safe"),
+    "field_value": Op(_run_field_value, "board", "safe", ("board", "agent")),
     "assignee": Op(_run_assignee, "agent", "safe"),
     "issue": Op(_run_issue, "agent", "check_first"),
     "sub_issue": Op(_run_sub_issue, "agent", "read_first"),

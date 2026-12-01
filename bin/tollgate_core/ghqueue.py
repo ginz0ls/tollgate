@@ -3,16 +3,18 @@
 Una voce ha una chiave (`item_key`: una chiave = una cosa su GitHub) e resta nella tabella per sempre. Il tipo dice
 come si comporta una seconda richiesta con la stessa chiave (`outbound.KINDS`, `upsert`): `keep` non fa niente,
 `replace` sostituisce il payload e fa crescere `rev`, così `mark_done` con il `rev` letto prima della chiamata non
-chiude una voce sostituita nel frattempo. Le voci dello stesso lavoro (`repo_key`, `issue`; `issue` nullo è il
-gruppo del repo) partono in ordine di `id`: la prima voce `pending` non scaduta ferma le altre del suo gruppo, non
-gli altri gruppi (`due`). Un fallimento conta un tentativo e fissa l'attesa (`RETRY_DELAYS_S`); all'ottavo, o al
+chiude una voce sostituita nel frattempo (la riga tiene il suo `id`). Le voci dello stesso lavoro (`repo_key`,
+`issue`; `issue` nullo è il gruppo del repo) partono in ordine di `id`: la prima voce `pending` non scaduta ferma le
+altre del suo gruppo, non gli altri gruppi (`due`). Una voce di un tipo che questa versione non conosce (fuori da
+`outbound.KINDS`, scritta da una versione più nuova) si tiene: `due` non la dà e ferma il suo gruppo, senza
+tentativi (decisione 11). Un fallimento conta un tentativo e fissa l'attesa (`RETRY_DELAYS_S`); all'ottavo, o al
 terzo se l'ultimo è `rejected`, la voce è abbandonata. Dell'errore resta solo la classe, mai il testo. Chiusura,
 fallimento e abbandono scrivono solo su una voce `pending`: una voce chiusa o abbandonata la riapre solo una
 sostituzione con un payload diverso o `retry`. La chiave si calcola solo con `item_key`, mai a mano.
 
 Il blocco (`rate_limit`, `auth`, `auth_agent`) sta in `meta` sotto `BLOCK_KEY`: lo leggono e lo scrivono solo
 `block`, `set_block` e `clear_block`. `summary` e `result` fanno solo `SELECT` (le chiamano anche i controlli, con il
-DB in sola lettura). L'unico ingresso della coda è `submit`: spento (`off`, niente evento), remoto che non è di
+DB in sola lettura), come `peek`. L'unico ingresso della coda è `submit`: spento (`off`, niente evento), remoto che non è di
 github.com (`skipped`, niente evento), poi il filtro (`outbound.normalize` una volta, `outbound.check`, e un payload
 rifiutato registra un `sync` `skipped`/`forbidden` con i soli campi e codici), poi `_enqueue`, che non filtra niente."""
 from __future__ import annotations
@@ -55,6 +57,17 @@ class QueueItem:
     attempts: int
     next_at: str
     error_class: str | None
+
+
+@dataclass(frozen=True)
+class Peek:
+    """Una voce letta per chiave, in qualunque stato: `payload` (nullo se illeggibile), `state`, `updated_at` (testo,
+    come nel DB) e `result`, l'ultimo risultato di GitHub (resta anche dopo una sostituzione; nullo senza o
+    illeggibile)."""
+    payload: dict | None
+    state: str
+    updated_at: str
+    result: dict | None
 
 
 @dataclass(frozen=True)
@@ -104,10 +117,13 @@ def _enqueue(conn, kind: str, repo_key: str, issue: int | None, payload: dict, *
         # hook, lascia la voce abbandonata.
         if upsert == "keep" or row["payload"] == data:
             return "kept"
-        # Vale l'ultimo valore: tutti i suoi tentativi, e parte subito.
+        # Vale l'ultimo valore: tutti i suoi tentativi, e parte subito. Dopo un guasto passeggero la classe resta
+        # (F4, decisione 10): GitHub può aver applicato la chiamata senza mostrarla, e la prima attesa di una
+        # creazione (`ghdrain._held_by_first_wait`, da `updated_at`) riparte da questa sostituzione.
         conn.execute(
             "UPDATE gh_queue SET payload = ?, rev = rev + 1, work = ?, state = 'pending', attempts = 0, "
-            "error_class = NULL, next_at = ?, updated_at = ? WHERE id = ?", (data, work, at, at, row["id"]))
+            "error_class = CASE WHEN error_class = 'transient' THEN error_class END, next_at = ?, updated_at = ? "
+            "WHERE id = ?", (data, work, at, at, row["id"]))
         return "replaced"
 
 
@@ -136,7 +152,7 @@ def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payloa
     un intero > 0 danno `ValueError`, anche da spento. Senza token presente o con `[board] enabled = false` dà `off`;
     un `repo_key` che non è di github.com dà `skipped`; nei due casi niente riga e niente evento (D23). Un payload che
     il filtro rifiuta dà `skipped` con i problemi e un evento `sync` `skipped`/`forbidden` a ogni chiamata, mai il
-    valore."""
+    valore; senza lavoro se `work` non c'è più (F6, decisione 10)."""
     spec = KINDS.get(kind)
     if spec is None:
         raise ValueError(f"tipo di voce sconosciuto: {kind}")
@@ -152,10 +168,12 @@ def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payloa
     clean = outbound.normalize(kind, payload)
     problems = tuple(outbound.check(kind, clean, forbidden_now()))
     if problems:
-        record_event(conn, "sync", {
-            "item": None, "kind": kind, "outcome": "skipped", "attempts": 0, "error_class": None,
-            "reason": "forbidden", "problems": [{"field": p.field, "code": p.code} for p in problems]},
-            now=now, session=session, work=work)
+        data = {"item": None, "kind": kind, "outcome": "skipped", "attempts": 0, "error_class": None,
+                "reason": "forbidden", "problems": [{"field": p.field, "code": p.code} for p in problems]}
+        try:
+            record_event(conn, "sync", data, now=now, session=session, work=work)
+        except ValueError:              # il lavoro non c'è più: l'evento resta, senza lavoro
+            record_event(conn, "sync", data, now=now, session=session)
         return SubmitResult("skipped", None, problems)
     key = item_key(kind, repo_key, issue, clean)
     outcome = _enqueue(conn, kind, repo_key, issue, clean, work=work, upsert=spec.upsert, key=key, now=now)
@@ -177,8 +195,9 @@ def broken(conn) -> list[tuple[int, int]]:
 
 
 def _due_rows(conn, now, force: bool) -> list[tuple]:
-    """(riga, payload) delle voci da mandare adesso. Una voce con il payload illeggibile resta la testa ferma del
-    suo gruppo, come una non scaduta: non ferma gli altri gruppi e non fa sollevare chi conta."""
+    """(riga, payload) delle voci da mandare adesso. Una voce con il payload illeggibile o di un tipo sconosciuto
+    (decisione 11, anche sotto `force`) resta la testa ferma del suo gruppo, come una non scaduta: non ferma gli altri
+    gruppi e non fa sollevare chi conta. `due`, `summary` e quindi `kick` dicono lo stesso."""
     at = clock.fmt(now)
     stopped: set[tuple] = set()
     out = []
@@ -186,7 +205,7 @@ def _due_rows(conn, now, force: bool) -> list[tuple]:
         group = (row["repo_key"], row["issue"])
         if group in stopped:
             continue
-        if not force and row["next_at"] > at:
+        if row["kind"] not in KINDS or (not force and row["next_at"] > at):
             stopped.add(group)
             continue
         try:
@@ -200,7 +219,7 @@ def _due_rows(conn, now, force: bool) -> list[tuple]:
 
 def due(conn, *, now, force: bool = False) -> list[QueueItem]:
     """Le voci da mandare adesso, in ordine di `id`. In ogni gruppo partono le voci `pending` fino alla prima non
-    scaduta (`force` ignora le attese): quella ferma le altre del suo gruppo."""
+    scaduta (`force` ignora le attese), illeggibile o di un tipo sconosciuto: quella ferma le altre del suo gruppo."""
     return [QueueItem(row["id"], row["kind"], row["key"], row["repo_key"], row["issue"], row["work"], payload,
                       row["rev"], row["state"], row["attempts"], row["next_at"], row["error_class"])
             for row, payload in _due_rows(conn, now, force)]
@@ -269,6 +288,23 @@ def retry(conn, ident: int | None, *, now) -> int:
         if ident is None:
             return conn.execute(sql, (at, at)).rowcount
         return conn.execute(sql + " AND id = ?", (at, at, ident)).rowcount
+
+
+def _json_or_none(text, what: str) -> dict | None:
+    try:
+        return load_json(text, what, dict) if text else None
+    except DbError:
+        return None
+
+
+def peek(conn, key: str) -> Peek | None:
+    """La voce con la chiave `key`, in qualunque stato, o `None` se non c'è. Solo `SELECT`; un payload o un risultato
+    illeggibile è nullo, mai un errore."""
+    row = conn.execute("SELECT payload, state, updated_at, result FROM gh_queue WHERE key = ?", (key,)).fetchone()
+    if row is None:
+        return None
+    return Peek(_json_or_none(row["payload"], "gh_queue.payload"), row["state"], row["updated_at"],
+                _json_or_none(row["result"], "gh_queue.result"))
 
 
 def result(conn, key: str) -> dict | None:

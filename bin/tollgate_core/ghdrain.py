@@ -7,8 +7,12 @@ payload illeggibile, si ferma davanti a un blocco attivo, poi manda le voci scad
 ogni payload con il filtro (`outbound.check`, senza `normalize`) prima della chiamata. Nessuna transazione resta
 aperta durante una chiamata a `gh`: ogni scrittura della coda sta in una transazione breve con il suo evento.
 
-Un fallimento ferma il resto del gruppo della voce (`repo_key`, `issue`), non gli altri gruppi; `rate_limit`, `auth`
-e la rete assente fermano tutto lo svuotamento. Il blocco si decide dal client della chiamata fallita
+Lo svuotatore richiama `due()` finché dà voci con un (`id`, `rev`) non ancora provato e si ferma appena un giro
+non manda niente (O3, decisione 22): una riga sostituita ha un `rev` nuovo, quindi riparte nello stesso svuotamento;
+all'uscita, lasciato il lucchetto, ricontrolla una volta (R). Un fallimento, o una creazione trattenuta dalla prima
+attesa, ferma il resto del gruppo della voce (`repo_key`, `issue`) per tutto lo svuotamento, non gli altri gruppi;
+una sostituzione durante la chiamata lo ferma solo per il giro in corso. `rate_limit`, `auth` e la rete assente
+fermano tutto lo svuotamento. Il blocco si decide dal client della chiamata fallita
 (`CallFailed.client`), mai da quello dell'operazione. Dell'errore restano solo la classe nella coda e negli eventi
 `sync`; un'eccezione che non è `CallFailed` va in `ERRORS_LOG` con il tipo e il messaggio redatto."""
 from __future__ import annotations
@@ -137,124 +141,194 @@ def drain(state, *, budget: float, force: bool, now=None) -> DrainResult:
     """Uno svuotamento. `force` (`board sync`) prova anche con un blocco `auth` o `auth_agent` (mai con un
     `rate_limit` non scaduto), ignora le attese salvo la prima di una creazione già fallita (S22), e un fallimento
     senza stato HTTP non conta il tentativo. Con `now` dato vale quell'ora per tutto lo svuotamento (test).
-    Senza token delle bacheche non manda niente (decisione 6)."""
+    Senza token delle bacheche non manda niente (decisione 6).
+
+    I giri (O3) finiscono quando `due()` non dà più voci non provate, o quando un giro non manda niente; allora,
+    lasciato il lucchetto, il ricontrollo (R, una volta sola) guarda se nel frattempo è arrivata una voce non provata
+    (anche una riga sostituita dopo il suo invio) e, se il lucchetto è libero, riprende i giri. Non dopo un blocco,
+    la rete assente, il budget finito o un giro che non ha mandato niente."""
     paths.ensure_dirs(state)
     lock = _take_lock(state)
     if lock is None:
         return DrainResult(0, 0, 0, 0, None, None, locked=True)
+    deadline = _clock() + budget
+    conn = None
     try:
-        return _drain(state, budget=budget, force=force, now=now)
+        secret = boardtoken.read(state)
+        if secret is None:
+            if boardtoken.status(state)[0] == "present":
+                # Un file sicuro con un contenuto che `set` non accetterebbe: `kick` non avvia per questo.
+                log_error(state, ValueError("token delle bacheche non leggibile: rifallo con board token set"),
+                          None, now if now is not None else clock.now())
+            return DrainResult(0, 0, 0, 0, None, None)
+        conn = db.open_db(state)
+        run = _Run(state, conn, secret, deadline=deadline, force=force, now=now)
+        end = run.passes()
+    except BaseException:
+        if conn is not None:
+            conn.close()
+        raise
     finally:
         _release_lock(lock)
-
-
-def _drain(state, *, budget: float, force: bool, now) -> DrainResult:
-    def at():
-        return now if now is not None else clock.now()
-
-    deadline = _clock() + budget
-    secret = boardtoken.read(state)
-    if secret is None:
-        if boardtoken.status(state)[0] == "present":
-            # Un file sicuro con un contenuto che `set` non accetterebbe: `kick` non avvia per questo.
-            log_error(state, ValueError("token delle bacheche non leggibile: rifallo con board token set"),
-                      None, at())
-        return DrainResult(0, 0, 0, 0, None, None)
-    counts = {"done": 0, "retry": 0, "abandoned": 0, "skipped": 0}
-    conn = db.open_db(state)
     try:
+        if end == DRAINED and run.untried():
+            lock = _take_lock(state)
+            if lock is not None:            # preso: un altro svuotatore manda lui le voci nuove
+                try:
+                    run.passes()
+                finally:
+                    _release_lock(lock)
+        return run.result()
+    finally:
+        conn.close()
+
+
+# Come `_one` lascia il gruppo della voce (D7): `None` il gruppo va avanti; `FAILED` (voce fallita) e `HELD`
+# (trattenuta dalla prima attesa, non mandata) lo fermano per tutto lo svuotamento; `REPLACED` (riga sostituita dopo
+# la lettura o durante la chiamata) solo per il giro in corso: nel giro dopo la riga nuova non è provata e parte.
+FAILED, HELD, REPLACED = "failed", "held", "replaced"
+# Come finiscono i giri: solo `DRAINED` (l'ultima chiamata a `due()` non ha dato voci non provate) vale il
+# ricontrollo; `STALLED` un giro che non ha mandato niente, `CLOSED` un blocco, la rete assente o il budget.
+DRAINED, STALLED, CLOSED = "drained", "stalled", "closed"
+
+
+class _Run:
+    """Uno svuotamento: la connessione, un solo `Clients`, la scadenza del budget e ciò che i giri ricordano, anche
+    dopo il ricontrollo: le voci provate (`id`, `rev`) e i gruppi fermi."""
+
+    def __init__(self, state, conn, secret, *, deadline: float, force: bool, now):
+        self.state, self.conn, self.secret = state, conn, secret
+        self.deadline, self.force, self.now = deadline, force, now
+        self.counts = {"done": 0, "retry": 0, "abandoned": 0, "skipped": 0}
+        self.tried: set[tuple[int, int]] = set()
+        self.stopped: set[tuple] = set()
+        self.cl = None
+
+    def at(self):
+        return self.now if self.now is not None else clock.now()
+
+    def untried(self) -> list[ghqueue.QueueItem]:
+        """Una chiamata a `due()`: le voci scadute con un (`id`, `rev`) non ancora provato in questo svuotamento."""
+        return [item for item in ghqueue.due(self.conn, now=self.at(), force=self.force)
+                if (item.id, item.rev) not in self.tried]
+
+    def passes(self) -> str:
+        """Gli scarti illeggibili, il blocco, poi i giri: `DRAINED`, `STALLED` o `CLOSED`."""
+        conn, at = self.conn, self.at
         # Un payload illeggibile fermerebbe il suo gruppo in silenzio: si abbandona, con il `rev` letto.
         for ident, rev in ghqueue.broken(conn):
             row = _row(conn, ident)
             with tx(conn):
                 if ghqueue.abandon(conn, ident, now=at(), rev=rev):
                     _sync(conn, ident, row["kind"], row["work"], "abandoned", row["attempts"], None, at())
-                    counts["abandoned"] += 1
+                    self.counts["abandoned"] += 1
         active = ghqueue.active_block(conn, now=at())
-        if active is not None and (active["reason"] == "rate_limit" or not force):
-            return DrainResult(counts["done"], counts["retry"], counts["abandoned"], counts["skipped"],
-                               active["reason"], active["until"])
-        tmp = state.root / "tmp"
-        tmp.mkdir(mode=0o700, exist_ok=True)
-        os.chmod(tmp, 0o700)
-        # Un solo `Clients` per svuotamento: la sua `cache` tiene i `Viewer`, i Project, i campi e l'ora
-        # dell'ultima scrittura (l'attesa di `WRITE_GAP_S` vale anche tra due voci).
-        cl = ghops.Clients(state, secret, tmp, CALL_TIMEOUT_S, {})
-        stopped: set[tuple] = set()
-        for item in ghqueue.due(conn, now=at(), force=force):
-            # Si comincia una voce solo se resta almeno il tempo di una chiamata. Lo svuotamento può sforare il
-            # budget: un'operazione fa più chiamate (di solito da 2 a 6, ognuna con il suo `CALL_TIMEOUT_S`), e una
-            # lista paginata letta prima di una creazione arriva a `ghops.MAX_PAGES` pagine. Un timeout chiude lo
-            # svuotamento (rete assente), quindi lo sforamento viene da chiamate lente che riescono: di solito
-            # qualche decina di secondi, al limite molti minuti.
-            if deadline - _clock() < CALL_TIMEOUT_S:
-                break
-            group = (item.repo_key, item.issue)
-            if group in stopped:
-                continue
-            try:
-                outcome, hold, whole = _one(conn, cl, state, item, force=force, at=at)
-            except Exception as e:      # in qualunque punto della voce: la voce fallisce, gli altri gruppi vanno
-                log_error(state, e, secret, at())
-                outcome, hold, whole = _failed(conn, item, ("transient", False, None, None), force=force, at=at())
-            if outcome is not None:
-                counts[outcome] += 1
-            if hold:
-                stopped.add(group)
-            if whole:
-                break
-        final = ghqueue.active_block(conn, now=at())
-        return DrainResult(counts["done"], counts["retry"], counts["abandoned"], counts["skipped"],
-                           final and final["reason"], final and final["until"])
-    finally:
-        conn.close()
+        if active is not None and (active["reason"] == "rate_limit" or not self.force):
+            return CLOSED
+        if self.cl is None:
+            tmp = self.state.root / "tmp"
+            tmp.mkdir(mode=0o700, exist_ok=True)
+            os.chmod(tmp, 0o700)
+            # Un solo `Clients` per svuotamento: la sua `cache` tiene i `Viewer`, i Project, i campi e l'ora
+            # dell'ultima scrittura (l'attesa di `WRITE_GAP_S` vale anche tra due voci).
+            self.cl = ghops.Clients(self.state, self.secret, tmp, CALL_TIMEOUT_S, {})
+        while True:
+            items = self.untried()
+            if not items:
+                return DRAINED
+            sent, paused = False, set()
+            for item in items:
+                # Si comincia una voce solo se resta almeno il tempo di una chiamata. Lo svuotamento può sforare il
+                # budget: un'operazione fa più chiamate (di solito da 2 a 6, ognuna con il suo `CALL_TIMEOUT_S`), e
+                # una lista paginata letta prima di una creazione arriva a `ghops.MAX_PAGES` pagine. Un timeout
+                # chiude lo svuotamento (rete assente), quindi lo sforamento viene da chiamate lente che riescono:
+                # di solito qualche decina di secondi, al limite molti minuti.
+                if self.deadline - _clock() < CALL_TIMEOUT_S:
+                    return CLOSED
+                group = (item.repo_key, item.issue)
+                if group in self.stopped or group in paused:
+                    continue
+                try:
+                    outcome, effect, whole = _one(conn, self.cl, self.state, item, force=self.force, at=at)
+                except Exception as e:      # in qualunque punto della voce: la voce fallisce, gli altri gruppi vanno
+                    log_error(self.state, e, self.secret, at())
+                    outcome, effect, whole = _failed(conn, item, ("transient", False, None, None), force=self.force,
+                                                     at=at())
+                if effect != HELD:
+                    self.tried.add((item.id, item.rev))
+                    sent = True
+                if outcome is not None:
+                    self.counts[outcome] += 1
+                if effect in (FAILED, HELD):
+                    self.stopped.add(group)
+                elif effect == REPLACED:
+                    paused.add(group)
+                if whole:
+                    return CLOSED
+            if not sent:
+                return STALLED
+
+    def result(self) -> DrainResult:
+        final = ghqueue.active_block(self.conn, now=self.at())
+        c = self.counts
+        return DrainResult(c["done"], c["retry"], c["abandoned"], c["skipped"], final and final["reason"],
+                           final and final["until"])
 
 
-def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[str | None, bool, bool]:
-    """Una voce: `(contatore o None, ferma il gruppo, ferma lo svuotamento)`. Ogni riga della coda si scrive
-    insieme al suo evento `sync`, in una transazione breve, mai durante la chiamata a `gh`."""
+# Il client di cui un blocco `auth` dice che l'accesso è negato: un successo lo toglie solo se l'operazione lo usa.
+_BLOCK_CLIENT = {"auth": "board", "auth_agent": "agent"}
+
+
+def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[str | None, str | None, bool]:
+    """Una voce: `(contatore o None, effetto sul gruppo, ferma lo svuotamento)`, con l'effetto `None`, `FAILED`,
+    `HELD` o `REPLACED`. Ogni riga della coda si scrive insieme al suo evento `sync`, in una transazione breve, mai
+    durante la chiamata a `gh`."""
     slug = outbound.repo_slug(item.repo_key)
     if item.kind not in outbound.KINDS or item.kind not in ghops.OPS or slug is None:
-        # Un tipo che questa versione non sa mandare, o un repo che non è di github.com.
+        # Un tipo che questa versione conosce ma non sa mandare, o un repo che non è di github.com (un tipo
+        # sconosciuto `due` non lo dà: decisione 11).
         with tx(conn):
             if ghqueue.abandon(conn, item.id, now=at(), rev=item.rev):
                 _sync(conn, item.id, item.kind, item.work, "abandoned", item.attempts, None, at())
-                return "abandoned", False, False
-        return None, True, False
+                return "abandoned", None, False
+        return None, REPLACED, False            # sostituita dopo la lettura: la testa del gruppo è ancora lì
     if _held_by_first_wait(conn, item, at()):
-        return None, True, False
+        return None, HELD, False
     problems = outbound.check(item.kind, item.payload, ghqueue.forbidden_now())
     if problems:
         with tx(conn):
             if ghqueue.abandon(conn, item.id, now=at(), rev=item.rev):
                 _sync(conn, item.id, item.kind, item.work, "skipped", 0, None, at(), reason="forbidden",
                       problems=[{"field": p.field, "code": p.code} for p in problems])
-                return "skipped", False, False
-        return None, True, False                # sostituita dopo la lettura: la testa del gruppo è ancora lì
+                return "skipped", None, False
+        return None, REPLACED, False            # sostituita dopo la lettura: la testa del gruppo è ancora lì
     ref_key = None
     if item.kind == "field_value" and item.payload.get("target") == "draft":
         ref_key = ghqueue.item_key("draft", item.repo_key, item.issue, {"project": item.payload.get("project")})
-    target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, ref_key)
+    op = ghops.OPS[item.kind]
+    target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, ref_key, item.error_class)
     try:
-        result = ghops.OPS[item.kind].run(cl, target, item.payload)
+        result = op.run(cl, target, item.payload)
     except ghops.CallFailed as e:
         # La classe, lo stato nullo («rete assente», solo per `transient`), il client e l'attesa.
         return _failed(conn, item, (e.error_class, e.error_class == "transient" and e.status is None, e.client,
                                     e.retry_after_s), force=force, at=at())
     with tx(conn):
         if not ghqueue.mark_done(conn, item.id, item.rev, result, now=at()):
-            return None, True, False            # sostituita durante la chiamata: ripassa con il payload nuovo
+            return None, REPLACED, False        # sostituita durante la chiamata: ripassa con il payload nuovo
         _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at())
-        # Un successo azzera gli `strikes` di un limite scaduto e toglie il blocco `auth`/`auth_agent` che
-        # `force` ha scavalcato.
-        if ghqueue.block(conn) is not None:
+        # Un successo azzera gli `strikes` di un limite scaduto (ogni successo verso GitHub) e toglie il blocco
+        # `auth`/`auth_agent` che `force` ha scavalcato, solo se l'operazione usa quel client (F5, decisione 10).
+        current = ghqueue.block(conn)
+        if current is not None and (current["reason"] == "rate_limit"
+                                    or _BLOCK_CLIENT[current["reason"]] in op.clients):
             ghqueue.clear_block(conn)
-    return "done", False, False
+    return "done", None, False
 
 
-def _failed(conn, item: ghqueue.QueueItem, failure: tuple, *, force: bool, at) -> tuple[str | None, bool, bool]:
-    """Il fallimento di una voce: blocco, tentativo, evento. Ferma sempre il gruppo; `rate_limit`, `auth` e la rete
-    assente fermano lo svuotamento."""
+def _failed(conn, item: ghqueue.QueueItem, failure: tuple, *, force: bool, at) -> tuple[str | None, str, bool]:
+    """Il fallimento di una voce: blocco, tentativo, evento. Ferma sempre il gruppo (`FAILED`); `rate_limit`, `auth`
+    e la rete assente fermano lo svuotamento."""
     cls, offline, client, retry_after_s = failure
     whole = cls in ("rate_limit", "auth") or offline
     # `rate_limit` e `auth` non contano un tentativo; la rete assente sì, salvo sotto `force` (il modello nella
@@ -269,14 +343,14 @@ def _failed(conn, item: ghqueue.QueueItem, failure: tuple, *, force: bool, at) -
             ghqueue.set_block(conn, "auth" if client == "board" else "auth_agent", until=None, strikes=1)
         outcome = ghqueue.mark_failed(conn, item.id, cls, now=at, count=count)
         if outcome == "ignored":
-            return None, True, whole
+            return None, FAILED, whole
         attempts = _row(conn, item.id)["attempts"]
         if outcome == "abandoned":
             _sync(conn, item.id, item.kind, item.work, "abandoned", attempts, cls, at)
-            return "abandoned", True, whole
+            return "abandoned", FAILED, whole
         if item.error_class is None:            # il primo `retry` della voce, non ogni tentativo
             _sync(conn, item.id, item.kind, item.work, "retry", attempts, cls, at)
-    return "retry", True, whole
+    return "retry", FAILED, whole
 
 
 def _stamp_recent(path: Path, now) -> bool:
@@ -287,15 +361,16 @@ def _stamp_recent(path: Path, now) -> bool:
     return abs((now - last).total_seconds()) < KICK_INTERVAL_S
 
 
-def kick(conn, state, *, now) -> bool:
+def kick(conn, state, *, now, urgent: bool = False) -> bool:
     """Avvia lo svuotatore staccato se il token è presente, una voce è scaduta, nessun blocco è attivo e l'ultimo
-    avvio ha più di `KICK_INTERVAL_S` secondi; in modo di test solo con `TOLLGATE_BOARD_KICK=1`. Non chiama mai
-    `gh` e non solleva mai: dice se l'ha avviato."""
+    avvio ha più di `KICK_INTERVAL_S` secondi; con `urgent` (un segnale sulla bacheca in coda, K2) il timbro non
+    conta: il lucchetto tiene comunque uno svuotatore solo. In modo di test solo con `TOLLGATE_BOARD_KICK=1`. Non
+    chiama mai `gh` e non solleva mai: dice se l'ha avviato."""
     try:
         if state.test_mode and paths.test_env(state, KICK_ENV) != "1":
             return False
         stamp = state.root / STAMP_FILE
-        if _stamp_recent(stamp, now):
+        if not urgent and _stamp_recent(stamp, now):
             return False
         if boardtoken.status(state)[0] != "present":
             return False

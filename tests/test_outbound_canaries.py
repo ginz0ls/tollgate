@@ -140,6 +140,25 @@ def db_text(conn) -> str:
     return "\n".join(repr(tuple(row)) for n in names for row in conn.execute(f'SELECT * FROM "{n}"'))
 
 
+def bin_sources(root: Path = BIN) -> list[tuple[str, Path]]:
+    """I file Python di `root` per le guardie, come `(percorso relativo, percorso)`: i `*.py` e i file senza
+    estensione che cominciano con una riga `#!` di Python (il punto d'ingresso `bin/tollgate`): un produttore messo lì
+    sfuggirebbe a un `rglob("*.py")`."""
+    found = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if path.suffix == "":
+            with path.open("rb") as f:
+                first = f.readline()
+            if not (first.startswith(b"#!") and b"python" in first):
+                continue
+        elif path.suffix != ".py":
+            continue
+        found.append((path.relative_to(root).as_posix(), path))
+    return found
+
+
 def _is_queue_module(name: str | None, module: str = "ghqueue") -> bool:
     return bool(name) and name.split(".")[-1] == module
 
@@ -311,8 +330,7 @@ class CanaryTest(unittest.TestCase):
         # Ogni modulo di `bin/` che importa la coda sta in uno dei due elenchi, e un lettore non scrive.
         self.assertFalse(set(COVERED_PRODUCERS) & set(QUEUE_READERS))
         importers, readers_writing, producers_enqueue = set(), [], []
-        for path in sorted(BIN.rglob("*.py")):
-            rel = path.relative_to(BIN).as_posix()
+        for rel, path in bin_sources():
             if rel == "tollgate_core/ghqueue.py":
                 continue
             source = path.read_text(encoding="utf-8")
@@ -356,8 +374,7 @@ class CanaryTest(unittest.TestCase):
                          ["UPDATE gh_queue SET state = 1", "DELETE FROM gh_queue WHERE id = "])
         self.assertEqual(queue_sql_writes('conn.execute("SELECT updated_at FROM gh_queue")'), [])
         queue_writing, ops_users, sql_writers = [], [], []
-        for path in sorted(BIN.rglob("*.py")):
-            rel = path.relative_to(BIN).as_posix()
+        for rel, path in bin_sources():
             source = path.read_text(encoding="utf-8")
             if rel != "tollgate_core/ghqueue.py" and rel not in COVERED_PRODUCERS and queue_writes(source):
                 queue_writing.append(rel)
@@ -373,6 +390,50 @@ class CanaryTest(unittest.TestCase):
         drainer = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
         self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
         self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
+
+    def test_entry_script_is_checked(self):
+        # Le guardie leggono anche i file senza estensione di `bin/` scritti in Python: un produttore nel punto
+        # d'ingresso (`bin/tollgate`) non sfugge.
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-bin-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "pkg").mkdir()
+        (tmp / "pkg" / "mod.py").write_text("x = 1\n")
+        (tmp / "pkg" / "__pycache__").mkdir()
+        (tmp / "pkg" / "__pycache__" / "mod").write_text("#!/usr/bin/env python3\n")
+        (tmp / "tool").write_text("#!/usr/bin/env python3\nfrom tollgate_core import ghqueue\nghqueue.submit(1)\n")
+        (tmp / "run.sh").write_text("#!/bin/bash\nexit 0\n")
+        (tmp / "script").write_text("#!/bin/sh\nexit 0\n")
+        (tmp / "dati").write_bytes(b"\x00\x01")
+        found = dict(bin_sources(tmp))
+        self.assertEqual(set(found), {"pkg/mod.py", "tool"})
+        self.assertEqual(queue_writes(found["tool"].read_text(encoding="utf-8")), {"submit"})
+        self.assertTrue(imports_queue(found["tool"].read_text(encoding="utf-8")))
+        # Sul `bin/` vero il punto d'ingresso c'è, insieme ai moduli.
+        real = dict(bin_sources())
+        self.assertIn("tollgate", real)
+        self.assertIn("tollgate_core/ghqueue.py", real)
+        self.assertEqual(real["tollgate"], BIN / "tollgate")
+
+    def test_submit_forbidden_without_work(self):
+        # F6 (decisione 10): un payload rifiutato con un `work` che non c'è più registra lo `skipped` senza lavoro;
+        # il produttore non cade.
+        cs = self.cs
+        hostile = {**CLEAN["issue"], "title": "vedi /tmp/x"}
+        missing = cs.work + 1000
+        self.assertIsNone(cs.conn.execute("SELECT id FROM work_items WHERE id = ?", (missing,)).fetchone())
+        result = self.submit("issue", hostile, work=missing, session="sessione-prova")
+        self.assertEqual((result.outcome, result.key), ("skipped", None))
+        self.assertEqual([(p.field, p.code) for p in result.problems], [("title", "abs_path")])
+        rows = self.rows("SELECT work, session, data FROM events WHERE type = 'sync' ORDER BY seq")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["work"], rows[0]["session"]), (None, "sessione-prova"))
+        data = json.loads(rows[0]["data"])
+        self.assertEqual((data["outcome"], data["reason"], data["problems"]),
+                         ("skipped", "forbidden", [{"field": "title", "code": "abs_path"}]))
+        # Controllo positivo: con il lavoro che c'è l'evento lo porta.
+        self.submit("issue", hostile, work=cs.work)
+        self.assertEqual(self.rows("SELECT work FROM events WHERE type = 'sync' ORDER BY seq")[-1]["work"], cs.work)
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
 
     def test_canaries_never_reach_github(self):
         cs = self.cs
