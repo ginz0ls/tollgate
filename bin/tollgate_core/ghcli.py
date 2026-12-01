@@ -62,11 +62,12 @@ _TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
 
 # Classi d'errore di `call` (decisione 8). `rejected` solo da una lista chiusa; il resto è
 # `transient`. `NOT_FOUND` è il `type` che la sonda ha visto a HTTP 200 per un id inesistente o del
-# tipo sbagliato (S7, S9); quello di un input non valido non è stato visto (S15) e resta fuori.
+# tipo sbagliato (S7, S9); `VALIDATION` quello di un input non valido (C4b S15, decisione 3 di C4b:
+# un `VALIDATION` passeggero abbandona la voce, e `board retry` la rimette).
 # `AUTH_GRAPHQL_TYPES` è provvisorio, dalle pagine: S4 non era osservabile (rapporto della sonda).
 ERROR_CLASSES = ("transient", "rate_limit", "auth", "rejected")
 REJECTED_STATUS = (400, 404, 410, 422)
-REJECTED_GRAPHQL_TYPES = frozenset({"NOT_FOUND"})
+REJECTED_GRAPHQL_TYPES = frozenset({"NOT_FOUND", "VALIDATION"})
 AUTH_GRAPHQL_TYPES = frozenset({"INSUFFICIENT_SCOPES"})
 RATE_LIMIT_MIN_S = 60
 _SECONDARY_LIMIT = "secondary rate limit"

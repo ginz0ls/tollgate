@@ -8,7 +8,7 @@ Nei comandi, `<programma>` è il programma del plugin: `python3` seguito dal per
 
 ## Il token delle bacheche
 
-Le bacheche di un account personale si toccano solo con un token classico di GitHub (**Tokens (classic)**). Serve un token con il solo scope `project` (uno scope è un permesso del token: `project` vuol dire «può toccare le bacheche») e una scadenza. I token a grana fine (`github_pat_…`) non vanno bene: GitHub non dà loro le bacheche di un utente. Il token serve solo per le bacheche. Issue, commenti e assegnazioni passano dal `gh` che l'agente usa già.
+Le bacheche di un account personale si toccano solo con un token classico di GitHub (**Tokens (classic)**). Serve un token con gli scope `project` e `repo` (uno scope è un permesso del token: `project` vuol dire «può toccare le bacheche», `repo` «può toccare i repo») e una scadenza. Senza `repo` GitHub non mette sulla bacheca le issue di un repo privato e non collega la bacheca al repo. La conseguenza: chi prende il file del token prende l'accesso pieno a tutti i tuoi repo, non solo alle bacheche. La difesa vera è una sola, i permessi del file (vedi sotto). I token a grana fine (`github_pat_…`) non vanno bene: GitHub non dà loro le bacheche di un utente. Il token serve solo per le bacheche. Issue, commenti e assegnazioni passano dal `gh` che l'agente usa già.
 
 ### Dove sta
 
@@ -20,7 +20,7 @@ In `~/.config/tollgate/board-token`, nella tua cartella personale. La cartella h
 2. A sinistra, in fondo, **Developer settings**; poi **Personal access tokens** e **Tokens (classic)**.
 3. **Generate new token**, poi **Generate new token (classic)**. Se GitHub chiede la password o il secondo fattore, è normale: conferma.
 4. In **Note** scrivi un nome che riconosci, per esempio `tollgate bacheche`. In **Expiration** scegli una scadenza (per esempio 90 giorni).
-5. Spunta **solo** `project`. Non spuntare `repo` né altro.
+5. Spunta `project` e `repo`. Non spuntare altro.
 6. **Generate token**. GitHub lo mostra una volta sola: copialo e mettilo subito nel file, come sotto.
 
 ### Come si mette
@@ -35,14 +35,16 @@ Il comando chiede il token senza mostrarlo mentre lo incolli. Funziona solo da u
 
 Il token non va mai incollato nella chat di Claude Code. Se succede, revocalo su GitHub e fanne uno nuovo.
 
-Per tua scelta il token può anche essere il login di `gh` del computer, con lo scope `project` aggiunto (`gh auth refresh -s project`). Funziona, ma quel login ha anche altri scope (di solito `repo`, `workflow`, `gist`, `read:org`). Allora una delle due difese vere descritte sotto, il solo scope `project`, non vale più: chi prende il file prende tutto il tuo accesso a GitHub. `board token check` ti avvisa degli scope in più. E quando `gh` rinnova il suo login, il file resta con il valore vecchio: la coda dirà `token rifiutato` e il token va rimesso.
+Nota del 30/11/2026: fino a questa data la pagina chiedeva un token con il solo scope `project` e lo contava tra le difese vere, perché chi lo prendeva toccava solo le bacheche. Una prova su GitHub ha mostrato che con il solo `project` le issue di un repo privato non entrano nella bacheca: da allora servono `project` e `repo`, e quella difesa non c'è più.
+
+Per tua scelta il token può anche essere il login di `gh` del computer, con lo scope `project` aggiunto (`gh auth refresh -s project`). Funziona, ma quel login ha anche altri scope oltre a `project` e `repo` (di solito `workflow`, `gist`, `read:org`): chi prende il file prende tutto il tuo accesso a GitHub. `board token check` ti avvisa degli scope in più. E quando `gh` rinnova il suo login, il file resta con il valore vecchio: la coda dirà `token rifiutato` e il token va rimesso.
 
 Anche in questo caso il valore arriva nel file solo con `board token set`, lanciato da te in un terminale tuo, incollandolo quando lo chiede. Non chiedere mai a Claude di copiarlo o di leggerlo, e non incollarlo nella chat.
 
 ### Come si controlla
 
 - `<programma> board token status` stampa una riga: `token delle bacheche: presente`, `token delle bacheche: assente` oppure `token delle bacheche: non sicuro (<motivo>)`. Il motivo è un codice: `symlink` (un collegamento al posto del file), `not_file` (non è un file normale), `owner` (il file o la cartella sono di un altro utente), `mode` (permessi del file più larghi di 0600), `dir` (la cartella è un collegamento o non è una cartella), `dir_mode` (altri possono scrivere nella cartella). Esce con 0 solo se il token è presente. Guarda solo il file, non legge il contenuto e non usa la rete.
-- `<programma> board token check` chiede a GitHub quali scope ha il token (una sola richiesta) e stampa `scope del token: …`. Se ci sono scope oltre a `project` lo dice: `il token ha scope in più (<elenco>): basta project`. Se manca `project` esce con 1.
+- `<programma> board token check` chiede a GitHub quali scope ha il token (una sola richiesta) e stampa `scope del token: …`. Se ci sono scope oltre a `project` e `repo` lo dice: `il token ha scope in più (<elenco>): bastano project e repo`. Se manca `project` o `repo` esce con 1 e dice quale manca.
 
 ### Come si toglie
 
@@ -259,12 +261,9 @@ Passano, perché non nominano il file né la sua cartella:
 - una sessione non legata la cui cartella corrente non è in un repo attivo;
 - un ambiente degli hook senza `HOME`: lì nessun controllo di tollgate parte.
 
-### Le difese vere
+### La difesa vera
 
-Sono due:
-
-- i permessi 0600 tengono fuori gli altri utenti della macchina, non i programmi che girano con il tuo utente (compreso il modello);
-- il token ha il solo scope `project`: chi lo prende tocca solo le tue bacheche, non i repo. Questa difesa vale solo con un token fatto apposta; con il login di `gh` non vale.
+Ce n'è una sola: i permessi 0600, che tengono fuori gli altri utenti della macchina, non i programmi che girano con il tuo utente (compreso il modello). Il token ha gli scope `project` e `repo`: chi lo prende ha l'accesso pieno a tutti i tuoi repo, non solo alle bacheche.
 
 ## Un limite di GitHub: l'issue doppia
 

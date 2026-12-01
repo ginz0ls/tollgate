@@ -117,6 +117,19 @@ class SetTest(BoardCase):
                 self.assertNotIn(value or "\0", self.text())
                 self.assertFalse(self.path.exists())
 
+    def test_messages_name_both_scopes(self):
+        """Decisione 2 di C4b: l'avviso di `set` e il rifiuto del token a grana fine chiedono
+        `project` e `repo`, non il solo `project`."""
+        self.assertEqual(self.set_token(), 0)
+        self.assertIn("avviso:", self.out.getvalue())
+        self.assertIn("con gli scope project e repo", self.out.getvalue())
+        self.reset()
+        self.assertEqual(self.set_token("github" + "_pat_x"), 1)
+        self.assertIn("grana fine", self.err.getvalue())
+        self.assertIn("con gli scope project e repo", self.err.getvalue())
+        for text in board_cli._REFUSALS.values():
+            self.assertNotIn("solo scope", text)
+
     def test_set_interrupted(self):
         for exc in (EOFError(), KeyboardInterrupt()):
             with self.subTest(exc=type(exc).__name__):
@@ -160,23 +173,39 @@ class CheckTest(BoardCase):
 
     def test_check_prints_scopes(self):
         self.assertFalse(self.state.root.exists())
-        self.assertEqual(self.check(scopes="project"), 0, self.text())
-        self.assertEqual(self.out.getvalue(), "scope del token: project\n")
+        self.assertEqual(self.check(scopes="project, repo"), 0, self.text())
+        self.assertEqual(self.out.getvalue(), "scope del token: project, repo\n")
+        self.assertEqual(self.err.getvalue(), "")
         self.assertTrue(self.state.root.is_dir())
         self.assertEqual(stat.S_IMODE((self.state.root / "tmp").stat().st_mode), 0o700)
         self.assertEqual(self.calls(), [["api", "--hostname", "github.com", "--include",
                                          "rate_limit"]])
         self.reset()
+        self.assertEqual(self.check(), 1)
+        self.assertIn("scope del token: nessuno", self.out.getvalue())
+        self.assertIn("manca lo scope project", self.err.getvalue())
+        self.assertIn("manca lo scope repo", self.err.getvalue())
+
+    def test_check_requires_project_and_repo(self):
+        """Decisione 2 di C4b: servono `project` e `repo`; chi manca si nomina, gli altri sono in più."""
+        self.assertEqual(board_cli.REQUIRED_SCOPES, ("project", "repo"))
         self.assertEqual(self.check(scopes="project, repo"), 0, self.text())
-        self.assertEqual(self.out.getvalue(), "scope del token: project, repo\n"
-                                              "il token ha scope in più (repo): basta project\n")
+        self.assertNotIn("in più", self.text())
+        self.reset()
+        self.assertEqual(self.check(scopes="project"), 1)
+        self.assertIn("manca lo scope repo", self.err.getvalue())
+        self.assertNotIn("manca lo scope project", self.err.getvalue())
+        self.assertNotIn("in più", self.text())
         self.reset()
         self.assertEqual(self.check(scopes="repo"), 1)
         self.assertIn("scope del token: repo", self.out.getvalue())
         self.assertIn("manca lo scope project", self.err.getvalue())
+        self.assertNotIn("manca lo scope repo", self.err.getvalue())
         self.reset()
-        self.assertEqual(self.check(), 1)
-        self.assertIn("manca lo scope project", self.err.getvalue())
+        self.assertEqual(self.check(scopes="project, repo, gist"), 0, self.text())
+        self.assertEqual(self.out.getvalue(), "scope del token: project, repo, gist\n"
+                                              "il token ha scope in più (gist): bastano project e repo\n")
+        self.assertEqual(self.err.getvalue(), "")
 
     def test_check_rejected_token(self):
         code = self.check(api_status={"rate_limit": {
@@ -195,7 +224,7 @@ class CheckTest(BoardCase):
         spec = self.tmp / "spec.json"
         envlog = self.tmp / "envlog"
         spec.write_text(json.dumps({"log": str(envlog), "stdout": (
-            "HTTP/2.0 200 OK\nX-Oauth-Scopes: project\r\n\r\n{}")}))
+            "HTTP/2.0 200 OK\nX-Oauth-Scopes: project, repo\r\n\r\n{}")}))
         with mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ENVGH),
                                           "TOLLGATE_ENVGH_SPEC": str(spec)}):
             code = board_cli.token_check(self.state, out=self.out, err=self.err)

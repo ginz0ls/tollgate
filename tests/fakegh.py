@@ -750,8 +750,9 @@ def _g_set_field(g, v):
             raise _GqlError("Argument 'value' must have exactly one of: " + ", ".join(FIELD_VALUE_KEYS))
         key, val = next(iter(value.items()))
         if field["dataType"] == "SINGLE_SELECT":
-            if key != "singleSelectOptionId":
-                raise _GqlError("The field is a single select field: the value must be a singleSelectOptionId")
+            if key != "singleSelectOptionId":       # C4b S15: messaggio e `type` visti dalla sonda
+                raise _GqlError("Did not receive a single select option Id to update a field of type single_select",
+                                "VALIDATION")
             if val not in [o["id"] for o in field["options"]]:
                 raise _not_found(val)
         item.setdefault("values", {})[field["id"]] = {key: val}

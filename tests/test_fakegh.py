@@ -273,6 +273,33 @@ class ProbeFormsTest(FakeGhC4Case):
         self.assertIsNone(found.error_class)
         self.assertEqual(found.data["data"]["node"]["field"]["name"], "Status")
 
+    def test_fakegh_validation_like_probe(self):
+        """C4b S15: un `text` su un campo a scelta singola dà, a HTTP 200, `type` `VALIDATION` con il
+        messaggio visto; gh esce con 1, il JSON è su stdout, le intestazioni ci sono con `--include`."""
+        project = self.project()
+        made = self.gql("AddDraft", {"projectId": project["id"], "title": "bozza", "body": "b"})
+        item = made.data["data"]["addProjectV2DraftIssue"]["projectItem"]
+        status = self.gql("FieldByName", {"projectId": project["id"], "name": "Status"})
+        field = status.data["data"]["node"]["field"]
+        variables = {"projectId": project["id"], "itemId": item["id"], "fieldId": field["id"],
+                     "value": {"text": "In corso"}}
+        reply = self.gql("SetField", variables)
+        self.assertEqual((reply.status, reply.error_class), (200, "rejected"))
+        self.assertEqual(reply.errors[0]["type"], "VALIDATION")
+        self.assertEqual(reply.errors[0]["message"],
+                         "Did not receive a single select option Id to update a field of type single_select")
+        r = self.gh("api", "--method", "POST", "--include", "graphql", board=True,
+                    body={"query": ghqueries.GRAPHQL["SetField"], "variables": variables})
+        status_code, headers, body = self.split(r.stdout)
+        self.assertEqual((r.returncode, status_code), (1, 200))
+        self.assertTrue(headers)
+        self.assertEqual(json.loads(body)["errors"][0]["type"], "VALIDATION")
+        values = [i.get("values") for p in self.read()["projects"] for i in p["items"]]
+        self.assertEqual(values, [{}])                                  # niente scritto
+        option = field["options"][0]["id"]
+        ok = self.gql("SetField", {**variables, "value": {"singleSelectOptionId": option}})
+        self.assertIsNone(ok.error_class)
+
     def test_fakegh_sub_issue_repeat_like_probe(self):
         parent, child = self.issue("padre"), self.issue("figlia")
         first = self.rest("sub_issue_add", {"sub_issue_id": child["id"]}, number=parent["number"])
@@ -514,6 +541,9 @@ class ClassifyFormsTest(FakeGhC4Case):
         parent, child = self.issue("padre"), self.issue("figlia")
         self.rest("sub_issue_add", {"sub_issue_id": child["id"]}, number=parent["number"])
         self.rest("blocked_by_add", {"issue_id": child["id"]}, number=parent["number"])
+        draft = self.gql("AddDraft", {"projectId": project["id"], "title": "bozza", "body": "b"}) \
+            .data["data"]["addProjectV2DraftIssue"]["projectItem"]
+        status = self.gql("FieldByName", {"projectId": project["id"], "name": "Status"}).data["data"]["node"]["field"]
         base = self.read()
         sec = "You have exceeded a secondary rate limit"
         cases = [
@@ -540,6 +570,9 @@ class ClassifyFormsTest(FakeGhC4Case):
             ("id inesistente (S7, S9)", {}, lambda: self.gql("UpdateDraft", {"draftIssueId": project["id"],
                                                                               "title": "x"}), "rejected"),
             ("campo assente (S1)", {}, lambda: self.gql("FieldByName", {"projectId": project["id"], "name": "X"}),
+             "rejected"),
+            ("input non valido (C4b S15)", {}, lambda: self.gql("SetField", {
+                "projectId": project["id"], "itemId": draft["id"], "fieldId": status["id"], "value": {"text": "x"}}),
              "rejected"),
             ("variabile obbligatoria mancante", {}, lambda: self.gql("AddDraft", {"projectId": project["id"]}),
              "transient"),

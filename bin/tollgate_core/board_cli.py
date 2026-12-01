@@ -15,6 +15,10 @@ import sys
 
 from . import boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths
 
+# Decisione 2 di C4b: con `project` senza `repo` GitHub non aggiunge un'issue di un repo privato né
+# collega la bacheca al repo (C4b S6, S10). Chi prende il file prende l'accesso pieno a tutti i repo.
+REQUIRED_SCOPES = ("project", "repo")
+_SCOPES_TEXT = " e ".join(REQUIRED_SCOPES)
 STATUS_LINES = {"present": "token delle bacheche: presente",
                 "absent": "token delle bacheche: assente"}
 _REFUSALS = {
@@ -22,7 +26,7 @@ _REFUSALS = {
     "spaces": "il token contiene spazi",
     "too_long": f"il token supera {boardtoken.TOKEN_MAX_LEN} caratteri",
     "fine_grained": "è un token a grana fine: i Projects di un utente vogliono un token classico "
-                    "(Tokens (classic)) con il solo scope project",
+                    f"(Tokens (classic)) con gli scope {_SCOPES_TEXT}",
 }
 CONFIRM = ("sì",)               # decisione 4: solo `sì`
 
@@ -89,7 +93,7 @@ def token_set(state, *, stdin, ask, out, err) -> int:
         return 1
     if warning == "not_classic":
         print(f"avviso: il token non comincia con {boardtoken.CLASSIC_PREFIX}: serve un token "
-              f"classico (Tokens (classic)) con il solo scope project", file=out)
+              f"classico (Tokens (classic)) con gli scope {_SCOPES_TEXT}", file=out)
     print("token delle bacheche salvato", file=out)
     _clear_auth_block(state, out, err)
     return 0
@@ -125,12 +129,13 @@ def token_check(state, *, out, err) -> int:
         return 1
     scopes = [s.strip() for s in reply.headers.get("x-oauth-scopes", "").split(",") if s.strip()]
     print(f"scope del token: {', '.join(scopes) if scopes else 'nessuno'}", file=out)
-    extra = [s for s in scopes if s != "project"]
+    extra = [s for s in scopes if s not in REQUIRED_SCOPES]
     if extra:
-        print(f"il token ha scope in più ({', '.join(extra)}): basta project", file=out)
-    if "project" not in scopes:
-        print(f"rifiuto: manca lo scope project: rifai il token classico con il solo scope "
-              f"project e salvalo con {_command('set')}", file=err)
+        print(f"il token ha scope in più ({', '.join(extra)}): bastano {_SCOPES_TEXT}", file=out)
+    missing = [s for s in REQUIRED_SCOPES if s not in scopes]
+    if missing:
+        print(f"rifiuto: {' e '.join(f'manca lo scope {s}' for s in missing)}: rifai il token "
+              f"classico con gli scope {_SCOPES_TEXT} e salvalo con {_command('set')}", file=err)
         return 1
     return 0
 

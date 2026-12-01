@@ -6,8 +6,9 @@ percorso, unito alla cartella corrente, in una delle sue forme (`path_forms`) è
 token o sta dentro; un comando Bash in cui una parola del testo grezzo, dopo l'espansione di `~` e
 `$HOME` e la compressione di `/./` e `//`, nomina i componenti della cartella o il nome del file.
 Tutto il resto passa (cartelle madri, glob, `..` attraverso un'altra cartella, collegamenti fatti
-a parte, comandi offuscati, programmi scritti dal modello): le difese vere sono i permessi 0600 e
-il solo scope `project` del token."""
+a parte, comandi offuscati, programmi scritti dal modello): la difesa vera è una sola, i permessi
+0600. Il token ha gli scope `project` e `repo` (decisione 2 di C4b): chi prende il file prende
+l'accesso pieno a tutti i repo."""
 from __future__ import annotations
 
 import os

@@ -143,7 +143,10 @@ class DocsTest(unittest.TestCase):
                        "sessione legata", "non è una cassaforte", "gh auth login", "scope in più",
                        # S22 e un limite del filtro (m15); m6 e m7
                        "issue doppia", "/data/lavoro/x", "Tokens (classic)", "Generate new token (classic)",
-                       "Non chiedere mai a Claude"):
+                       "Non chiedere mai a Claude",
+                       # C4b, decisione 2: `project` e `repo`, e la conseguenza scritta in chiaro
+                       "gli scope `project` e `repo`", "accesso pieno a tutti i tuoi repo",
+                       "bastano project e repo"):
             with self.subTest(needle=needle):
                 self.assertTrue(needle in flat, needle)
         # Le stesse vie dei limiti provati in `tests/test_check_token_file.py` (`test_declared_limits_pass`).
@@ -169,6 +172,28 @@ class DocsTest(unittest.TestCase):
         for code in ("`symlink`", "`not_file`", "`owner`", "`mode`", "`dir`", "`dir_mode`"):
             with self.subTest(code=code):
                 self.assertTrue(code in flat, code)
+
+    def test_no_page_promises_project_only(self):
+        """C4b, decisione 2: il token vuole `project` e `repo`. Nessuna pagina d'uso, né il passo del token di
+        `/tollgate:setup`, né i messaggi di `board_cli` e del filtro del file del token promettono ancora la
+        difesa del solo `project`; fa eccezione la nota datata del 30/11/2026 di `bacheche.md`, che racconta
+        il passato."""
+        forbidden = ("solo scope", "il solo `project`", "il solo project", "**solo** `project`", "basta project")
+        note = "Nota del 30/11/2026"
+        files = [*sorted(USO.glob("*.md")), ROOT / "skills" / "setup" / "SKILL.md",
+                 ROOT / "bin" / "tollgate_core" / "board_cli.py", ROOT / "bin" / "tollgate_checks" / "token_file.py"]
+        notes = 0
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for number, line in enumerate(text.splitlines(), 1):
+                if path.name == "bacheche.md" and line.startswith(note):
+                    notes += 1
+                    continue
+                flat = " ".join(line.split())
+                for phrase in forbidden:
+                    with self.subTest(file=path.name, line=number, phrase=phrase):
+                        self.assertNotIn(phrase, flat)
+        self.assertEqual(notes, 1, "la nota datata di bacheche.md")
 
     def test_update_pins_documented(self):
         text = (USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8")
