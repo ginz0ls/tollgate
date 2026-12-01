@@ -586,6 +586,16 @@ class C4bFormsTest(FakeGhC4Case):
         self.assertIsNotNone(wrong.error_class)
         self.assertEqual(self.status(project)["options"], new["options"])
 
+    def test_fakegh_set_options_on_text_field_is_an_error(self):
+        project = self.project()
+        made = self.gql("CreateField", {"projectId": project["id"], "name": "Fase", "dataType": "TEXT"})
+        field = made.data["data"]["createProjectV2Field"]["projectV2Field"]
+        reply = self.gql("SetOptions", {"fieldId": field["id"], "options": [{"name": "x", "color": "GRAY",
+                                                                             "description": ""}]})
+        self.assertEqual(reply.status, 200)                                   # un errore GraphQL, non un crollo
+        self.assertTrue(reply.errors)
+        self.assertNotIn("options", self.read()["projects"][0]["fields"][1])
+
     def test_fakegh_link_repeat_ok(self):
         project = self.project()
         for _ in range(2):                                                    # C4b S10: ripetuto, nessun errore
@@ -676,9 +686,17 @@ class C4bFormsTest(FakeGhC4Case):
         values = {(v.get("field") or {}).get("name"): v for v in issue_node["fieldValues"]["nodes"]}
         self.assertEqual(values["Fase"]["text"], "piano")
         self.assertEqual(values["Blocchi"]["number"], 2)
+        self.assertIsInstance(values["Blocchi"]["number"], float)            # `Float` di GitHub: `2.0`
         self.assertEqual((values["Status"]["name"], values["Status"]["optionId"]),
                          ("In Progress", status["options"][1]["id"]))
         self.assertEqual(values["Title"]["text"], "padre")                   # il campo incorporato (supposto)
+        # i campi incorporati che il documento non chiede (il repository, gli assegnatari) arrivano come `{}`,
+        # senza `field`: chi legge `v["field"]["name"]` si rompe qui come su GitHub vero
+        self.assertEqual(issue_node["fieldValues"]["nodes"].count({}), 1)
+        self.assertNotIn({}, draft_node["fieldValues"]["nodes"])
+        self.rest("assignees_add", {"assignees": ["prova"]}, number=parent["number"])
+        again = self.gql("BoardItems", {"projectId": project["id"], "after": None}).data["data"]["node"]["items"]
+        self.assertEqual(again["nodes"][0]["fieldValues"]["nodes"].count({}), 2)
         self.assertEqual(draft_node["content"], {"id": draft["content"]["id"], "title": "flow", "body": "corpo",
                                                  "creator": {"login": "prova"}})
         # pagine di 100 con `after` e `pageInfo`

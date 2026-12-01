@@ -507,8 +507,9 @@ def _not_found(node_id, kind=None):
 
 def _field_missing(g, name):
     """S1: `ProjectV2.field(name:)` per un campo che non c'è dà a HTTP 200 un errore con il messaggio visto,
-    non un campo nullo e basta. Il `type` `NOT_FOUND` è supposto (la sonda non l'ha registrato; lo conferma la
-    sonda di C4b), come il `path` e il campo nullo nei dati (le regole di GraphQL per un campo nullabile)."""
+    non un campo nullo e basta. Il `type` `NOT_FOUND` è supposto (né la sonda di C4a né quella di C4b l'hanno
+    registrato: il rapporto di C4b dice che non è nelle sue fonti), come il `path` e il campo nullo nei dati (le
+    regole di GraphQL per un campo nullabile)."""
     g.errors.append(_GqlError(f"Could not resolve to a Unions::ProjectV2FieldConfiguration with the name {name}",
                               "NOT_FOUND").as_dict(["node", "field"]))
     return None
@@ -815,6 +816,9 @@ def _g_update_status(g, v):
                 break
         else:
             raise _not_found(v.get("fieldId"))
+        if field["dataType"] != "SINGLE_SELECT":
+            # un campo che non è a scelta singola: un errore GraphQL senza `type` (testo supposto, mai visto)
+            raise _GqlError(f"Field '{field['name']}' is not a single select field")
         field["options"] = _new_options(g, v.get("options"), keep=[o["id"] for o in field["options"]])
         valid = {o["id"] for o in field["options"]}
         for item in project["items"]:
@@ -859,7 +863,8 @@ def _g_checks(g, v):
         g.need_repo(v.get("owner"), v.get("name"))
         repo = _repository(g.data)
         prs = [r for r in g.data.get("open_issues") or [] if r.get("pull_request") and r.get("state") == "open"]
-        rollup = repo.get("default_branch_rollup")         # S17: nullo senza CI
+        # S17: nullo senza CI (visto); la forma non nulla `{state: …}` e i suoi valori sono supposti (dalla pagina)
+        rollup = repo.get("default_branch_rollup")
         return {"defaultBranchRef": {"name": repo["default_branch"],
                                      "target": {"oid": repo["oid"],
                                                 "statusCheckRollup": {"state": rollup} if rollup else None}},
@@ -930,7 +935,8 @@ def _g_repo_card(g, v):
         checks = _g_checks(g, v)[0]()       # `need_repo`, poi `defaultBranchRef` e `pullRequests` di `C4RepoChecks`
         opened, closed = _counts(g.data)    # S16: `issues(states:)` esclude le PR
         login = str(v.get("login") or "").lower()
-        # `filterBy: {assignee:}`: le issue aperte con `login` tra gli assegnatari (mai visto da GitHub vero)
+        # `filterBy: {assignee:}`: le issue aperte con `login` tra gli assegnatari (mai visto da GitHub vero); che il
+        # confronto non distingua le maiuscole è supposto
         assigned = sum(1 for r in g.data.get("open_issues") or [] if not r.get("pull_request")
                        and (r.get("state") or "open").lower() == "open"
                        and login in [str(a).lower() for a in r.get("assignees") or []])
@@ -960,12 +966,19 @@ def _board_content(g, item):
 
 def _field_values(g, project, item):
     """`fieldValues(first: 30)` di un elemento (mai visto da GitHub vero): prima il campo incorporato `Title` (testo,
-    dalla pagina ufficiale, supposto), poi i valori nell'ordine dei campi del Project; un valore di un tipo che il
-    documento non chiede (data, iterazione) è un oggetto vuoto, come per GraphQL."""
+    dalla pagina ufficiale, supposto), per un'issue o una PR un `{}` per il repository e uno per gli assegnatari, poi
+    i valori nell'ordine dei campi del Project; un valore di un tipo che il documento non chiede (data, iterazione) è
+    un oggetto vuoto, come per GraphQL."""
     draft = item.get("draft")
     row = None if draft else _row_by_node(g.data, item.get("content"))
     title = draft["title"] if draft else (row or {}).get("title", "")
     out = [{"text": title, "field": {"name": "Title"}}]
+    if row is not None:
+        # i campi incorporati di un'issue o di una PR che il documento non chiede arrivano come `{}`, senza `field`:
+        # il repository sempre, gli assegnatari se ci sono (supposto dalla pagina ufficiale, mai visto da GitHub vero)
+        out.append({})
+        if row.get("assignees"):
+            out.append({})
     values = item.get("values") or {}
     for field in project.get("fields") or []:
         value = values.get(field["id"])
@@ -976,7 +989,7 @@ def _field_values(g, project, item):
         if key == "text":
             out.append({"text": val, **named})
         elif key == "number":
-            out.append({"number": val, **named})
+            out.append({"number": float(val), **named})     # `Float` di GitHub (dalla pagina): `2.0`, non `2`
         elif key == "singleSelectOptionId":
             option = next((o for o in field.get("options") or [] if o["id"] == val), None)
             if option is not None:
@@ -987,6 +1000,9 @@ def _field_values(g, project, item):
 
 
 def _g_board_items(g, v):
+    """`BoardItems`. Non applica `hides_private` (C4b S6): con `private` scritto vero e il solo `project` il finto
+    mostra il contenuto delle issue, GitHub vero no; con il token scelto (`project`, `repo`) non capita, e nessun
+    test ci deve contare."""
     def run():
         g.need_projects(False)
         project = g.project(v.get("projectId"))
