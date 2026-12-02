@@ -14,7 +14,9 @@ attesa, ferma il resto del gruppo della voce (`repo_key`, `issue`) per tutto lo 
 una sostituzione durante la chiamata lo ferma solo per il giro in corso. `rate_limit`, `auth` e la rete assente
 fermano tutto lo svuotamento. Il blocco si decide dal client della chiamata fallita
 (`CallFailed.client`), mai da quello dell'operazione. Dell'errore restano solo la classe nella coda e negli eventi
-`sync`; un'eccezione che non è `CallFailed` va in `ERRORS_LOG` con il tipo e il messaggio redatto."""
+`sync`; un'eccezione che non è `CallFailed` va in `ERRORS_LOG` con il tipo e il messaggio redatto. Una voce di un
+repo di un altro account (`ghops.ForeignRepo`, decisione 18 di C4b) non è un fallimento: si chiude senza invio
+(`ghqueue.FOREIGN_RESULT`) e segna il repo (`ghqueue.set_foreign`)."""
 from __future__ import annotations
 
 import fcntl
@@ -53,7 +55,8 @@ _clock = time.monotonic          # sostituito nei test, come `ghops._clock`
 class DrainResult:
     """Le voci di questo svuotamento: `done` chiuse, `retry` fallite e in attesa, `abandoned` abbandonate (anche
     con il payload illeggibile), `skipped` abbandonate dal filtro; `blocked` e `until` il blocco attivo alla fine.
-    `locked` vero se un altro svuotatore aveva il lucchetto (niente fatto)."""
+    `locked` vero se un altro svuotatore aveva il lucchetto (niente fatto). Una voce chiusa senza invio perché il
+    repo è di un altro account (decisione 18) non sta in nessun contatore."""
     done: int
     retry: int
     abandoned: int
@@ -154,33 +157,31 @@ def drain(state, *, budget: float, force: bool, now=None) -> DrainResult:
     deadline = _clock() + budget
     conn = None
     try:
-        secret = boardtoken.read(state)
-        if secret is None:
-            if boardtoken.status(state)[0] == "present":
-                # Un file sicuro con un contenuto che `set` non accetterebbe: `kick` non avvia per questo.
-                log_error(state, ValueError("token delle bacheche non leggibile: rifallo con board token set"),
-                          None, now if now is not None else clock.now())
-            return DrainResult(0, 0, 0, 0, None, None)
-        conn = db.open_db(state)
-        run = _Run(state, conn, secret, deadline=deadline, force=force, now=now)
-        end = run.passes()
-    except BaseException:
-        if conn is not None:
-            conn.close()
-        raise
-    finally:
-        _release_lock(lock)
-    try:
+        try:
+            secret = boardtoken.read(state)
+            if secret is None:
+                if boardtoken.status(state)[0] == "present":
+                    # Un file sicuro con un contenuto che `set` non accetterebbe: `kick` non avvia per questo.
+                    log_error(state, ValueError("token delle bacheche non leggibile: rifallo con board token set"),
+                              None, now if now is not None else clock.now())
+                return DrainResult(0, 0, 0, 0, None, None)
+            conn = db.open_db(state)
+            run = _Run(state, conn, secret, deadline=deadline, force=force, now=now)
+            end = run.passes()
+        finally:
+            _release_lock(lock)
         if end == DRAINED and run.untried():
             lock = _take_lock(state)
-            if lock is not None:            # preso: un altro svuotatore manda lui le voci nuove
+            # Libero: si riprende con i giri. Preso da un altro svuotatore: le voci nuove le manda lui.
+            if lock is not None:
                 try:
                     run.passes()
                 finally:
                     _release_lock(lock)
         return run.result()
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
 
 # Come `_one` lascia il gruppo della voce (D7): `None` il gruppo va avanti; `FAILED` (voce fallita) e `HELD`
@@ -309,6 +310,15 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
     target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, ref_key, item.error_class)
     try:
         result = op.run(cl, target, item.payload)
+    except ghops.ForeignRepo:
+        # Un repo di un altro account (decisione 18): non è un fallimento. La voce si chiude senza invio, il repo
+        # si segna e `boards.refresh` non lavora più su di lui; nessun contatore la conta.
+        with tx(conn):
+            if not ghqueue.mark_done(conn, item.id, item.rev, ghqueue.FOREIGN_RESULT, now=at()):
+                return None, REPLACED, False    # sostituita durante la chiamata: ripassa con il payload nuovo
+            _sync(conn, item.id, item.kind, item.work, "skipped", item.attempts, None, at(), reason="foreign")
+            ghqueue.set_foreign(conn, item.repo_key, now=at())
+        return None, None, False
     except ghops.CallFailed as e:
         # La classe, lo stato nullo («rete assente», solo per `transient`), il client e l'attesa.
         return _failed(conn, item, (e.error_class, e.error_class == "transient" and e.status is None, e.client,

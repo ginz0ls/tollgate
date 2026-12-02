@@ -406,12 +406,56 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
                          ("pending", 0))
         code, out, _ = self.run_main("board", "retry", "--id", str(ident))
-        self.assertEqual((code, out), (1, f"bacheche: la voce {ident} non è abbandonata o non esiste\n"))
+        self.assertEqual((code, out), (1, f"bacheche: la voce {ident} non è abbandonata né chiusa per un repo di "
+                                          f"altri, o non esiste\n"))
         self.assertEqual(self.run_main("board", "retry"), (0, "bacheche: 1 voce rimessa in attesa\n", ""))
         status = json.loads(self.run_main("board", "status", "--json")[1])
         self.assertEqual((status["state"], status["pending"], status["abandoned"]), ("on", 2, 0))
         self.path.unlink()
         self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1])["reason"], "no_token")
+
+    def test_retry_reopens_foreign(self):
+        # C4b, decisione 18 (D5): `board retry` toglie il segno dei repo di altri e riapre le loro voci chiuse senza
+        # invio; `board status` li dice, con i doppioni della bacheca principale.
+        self.set_token()
+        conn = self.open()
+        altro = "github.com/altro/flow"
+        idents = []
+        for issue in (7, 8):
+            result = ghqueue.submit(conn, self.state, CFG, "assignee", altro, issue, {"issue": issue, "on": "yes"},
+                                    work=None, now=self.now)
+            ident = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (result.key,)).fetchone()["id"]
+            self.assertTrue(ghqueue.mark_done(conn, ident, 1, ghqueue.FOREIGN_RESULT, now=self.now))
+            idents.append(ident)
+        ghqueue.set_foreign(conn, altro, now=self.now)
+        card = ghqueue.submit(conn, self.state, CFG, "repo_card", REPO_KEY, None,
+                              {"main": "tollgate", "repo": "flow", "phase": "", "last": "2026-11-30 14:00",
+                               "tick": 3}, work=None, now=self.now)
+        card_id = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (card.key,)).fetchone()["id"]
+        ghqueue.mark_done(conn, card_id, 1, {"id": "PVTI_x", "written": [], "duplicates": 1, "duplicate_cards": 2},
+                          now=self.now)
+        program = paths.program_command(db.BIN_PATH)
+        code, out, _ = self.run_main("board", "status")
+        self.assertEqual(code, 0)
+        self.assertIn(f"bacheche: {altro}: repo di un altro account, niente scritte: se adesso è tuo "
+                      f"{program} board retry\n", out)
+        self.assertIn("bacheche: 1 Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa quello "
+                      "col numero più basso)\n", out)
+        self.assertIn(f"bacheche: {REPO_KEY}: 2 schede del repo in più sulla bacheca «tollgate» (doppioni, da "
+                      f"cancellare a mano)\n", out)
+        # `--json` resta uguale a `ghqueue.summary`.
+        self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1]),
+                         ghqueue.summary(conn, now=clock.now(), token="present"))
+        # Con `--id` solo quella voce; il segno resta.
+        self.assertEqual(self.run_main("board", "retry", "--id", str(idents[0])),
+                         (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        self.assertEqual(ghqueue.foreign(conn), [altro])
+        self.assertEqual(self.run_main("board", "retry"), (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        self.assertEqual([conn.execute("SELECT state FROM gh_queue WHERE id = ?", (i,)).fetchone()[0]
+                          for i in idents], ["pending", "pending"])
+        self.assertEqual(ghqueue.foreign(conn), [])
+        self.assertNotIn("altro account", self.run_main("board", "status")[1])
+        self.assertEqual(conn.execute("SELECT state FROM gh_queue WHERE id = ?", (card_id,)).fetchone()[0], "done")
 
     def test_status_plain_words(self):
         # m7: parole semplici, il blocco come nelle righe di `board sync`; niente `on`, `blocked`, `rate_limit`.

@@ -14,9 +14,15 @@ sostituzione con un payload diverso o `retry`. La chiave si calcola solo con `it
 
 Il blocco (`rate_limit`, `auth`, `auth_agent`) sta in `meta` sotto `BLOCK_KEY`: lo leggono e lo scrivono solo
 `block`, `set_block` e `clear_block`. `summary` e `result` fanno solo `SELECT` (le chiamano anche i controlli, con il
-DB in sola lettura), come `peek`. L'unico ingresso della coda è `submit`: spento (`off`, niente evento), remoto che non è di
-github.com (`skipped`, niente evento), poi il filtro (`outbound.normalize` una volta, `outbound.check`, e un payload
-rifiutato registra un `sync` `skipped`/`forbidden` con i soli campi e codici), poi `_enqueue`, che non filtra niente."""
+DB in sola lettura), come `peek`.
+
+L'unico ingresso della coda è `submit`: spento (`off`, niente evento), remoto che non è di github.com (`skipped`,
+niente evento), poi il filtro (`outbound.normalize` una volta, `outbound.check`, e un payload rifiutato registra un
+`sync` `skipped`/`forbidden` con i soli campi e codici), poi `_enqueue`, che non filtra niente.
+
+Un repo di un altro account (C4b, decisione 18) sta in `meta` sotto `FOREIGN_PREFIX` + `repo_key`: lo scrive
+`set_foreign` (lo svuotatore, a un `ghops.ForeignRepo`), lo legge `foreign`, lo toglie `reopen_foreign` (il
+comando `board retry`), che riapre anche le voci chiuse senza invio per quel motivo."""
 from __future__ import annotations
 
 import getpass
@@ -39,6 +45,9 @@ MAX_REJECTED = 3
 BLOCK_KEY = "gh_block"
 BLOCK_REASONS = ("rate_limit", "auth", "auth_agent")
 UPSERTS = ("keep", "replace")
+FOREIGN_PREFIX = "board_foreign:"
+# Il risultato di una voce chiusa senza invio perché il repo è di un altro account (decisione 18).
+FOREIGN_RESULT = {"sent": False, "reason": "foreign"}
 _OFF_REASONS = {"absent": "no_token", "unsafe": "unsafe_token"}
 _COLUMNS = "id, kind, key, repo_key, issue, work, payload, rev, state, attempts, next_at, error_class"
 
@@ -181,10 +190,14 @@ def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payloa
 
 
 def broken(conn) -> list[tuple[int, int]]:
-    """`(id, rev)` delle voci `pending` il cui payload non si legge come oggetto JSON (anche vuoto): `due` non le dà
-    mai e fermano il loro gruppo, lo svuotatore le abbandona. Solo `SELECT`."""
+    """`(id, rev)` delle voci `pending` di un tipo conosciuto il cui payload non si legge come oggetto JSON (anche
+    vuoto): `due` non le dà mai e fermano il loro gruppo, lo svuotatore le abbandona. Una voce di un tipo sconosciuto
+    resta com'è, anche illeggibile (decisione 11). Solo `SELECT`."""
     out = []
-    for row in conn.execute("SELECT id, rev, payload FROM gh_queue WHERE state = 'pending' ORDER BY id").fetchall():
+    for row in conn.execute("SELECT id, kind, rev, payload FROM gh_queue WHERE state = 'pending' "
+                            "ORDER BY id").fetchall():
+        if row["kind"] not in KINDS:
+            continue
         try:
             if not row["payload"]:
                 raise DbError("payload vuoto")
@@ -288,6 +301,42 @@ def retry(conn, ident: int | None, *, now) -> int:
         if ident is None:
             return conn.execute(sql, (at, at)).rowcount
         return conn.execute(sql + " AND id = ?", (at, at, ident)).rowcount
+
+
+def set_foreign(conn, repo_key: str, *, now) -> None:
+    """Segna il repo come di un altro account: `boards.refresh` non lavora più su di lui finché `board retry` non lo
+    toglie (`reopen_foreign`)."""
+    with tx(conn):
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                     (FOREIGN_PREFIX + repo_key, _dump({"at": clock.fmt(now)})))
+
+
+def foreign(conn) -> list[str]:
+    """I `repo_key` segnati come di un altro account, in ordine. Solo `SELECT`."""
+    rows = conn.execute("SELECT key FROM meta WHERE substr(key, 1, ?) = ? ORDER BY key",
+                        (len(FOREIGN_PREFIX), FOREIGN_PREFIX)).fetchall()
+    return [row["key"][len(FOREIGN_PREFIX):] for row in rows]
+
+
+def reopen_foreign(conn, repo_key: str, *, now, ident: int | None = None) -> int:
+    """Rimette in attesa, da subito e con zero tentativi, le voci `done` del repo chiuse senza invio perché il repo
+    era di un altro account (`FOREIGN_RESULT`): altrimenti un payload uguale resterebbe `kept` e i campi che non
+    cambiano non partirebbero più. Senza `ident` toglie anche il segno del repo (tutte le sue voci); con `ident`
+    riapre solo quella voce e il segno resta. Dà quante voci ha riaperto."""
+    at = clock.fmt(now)
+    with tx(conn):
+        rows = conn.execute("SELECT id, result FROM gh_queue WHERE repo_key = ? AND state = 'done' "
+                            "AND (? IS NULL OR id = ?) ORDER BY id", (repo_key, ident, ident)).fetchall()
+        reopened = 0
+        for row in rows:
+            if _json_or_none(row["result"], "gh_queue.result") != FOREIGN_RESULT:
+                continue
+            conn.execute("UPDATE gh_queue SET state = 'pending', attempts = 0, error_class = NULL, next_at = ?, "
+                         "updated_at = ? WHERE id = ? AND state = 'done'", (at, at, row["id"]))
+            reopened += 1
+        if ident is None:
+            conn.execute("DELETE FROM meta WHERE key = ?", (FOREIGN_PREFIX + repo_key,))
+        return reopened
 
 
 def _json_or_none(text, what: str) -> dict | None:

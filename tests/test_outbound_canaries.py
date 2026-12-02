@@ -23,21 +23,23 @@ import socket
 import tempfile
 import unittest
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 from tests.helpers import BIN, ROOT, TempState
 from tests.test_ghops import _row
 from tollgate_analysis import outbound
-from tollgate_core import (board_cli, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups, phases,
-                           reviews, tasks)
+from tollgate_core import (board_cli, boards, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups,
+                           phases, reviews, sizes, tasks)
 from tollgate_flow import ruling_cmd
 
 # I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che importano `ghqueue`, in qualunque forma: ognuno
 # sta in uno dei due elenchi. `COVERED_PRODUCERS` chiamano `submit`, ognuno con il suo caso dei canarini in questo
 # file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). In C4a nessun produttore; i
-# lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10).
-COVERED_PRODUCERS: tuple[str, ...] = ()
+# lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10). In C4b il
+# produttore delle schede (`boards`).
+COVERED_PRODUCERS: tuple[str, ...] = ("tollgate_core/boards.py",)
 QUEUE_READERS: tuple[str, ...] = ("tollgate_checks/session.py", "tollgate_core/board_cli.py",
                                   "tollgate_core/ghdrain.py", "tollgate_core/snapshot.py")
 WRITERS = ("submit", "_enqueue")
@@ -436,6 +438,32 @@ class CanaryTest(unittest.TestCase):
         self.assertIn("tollgate", real)
         self.assertIn("tollgate_core/ghqueue.py", real)
         self.assertEqual(real["tollgate"], BIN / "tollgate")
+
+    def test_boards_canaries(self):
+        # Il produttore delle schede (C4b, Task 6) sullo stato dei canarini, con in più un blocco, un veto degli
+        # effetti e una domanda con il loro canarino: nessuno esce in un campo, in `meta` o in un evento `sync`.
+        cs = self.cs
+        sizes.set_by_user(cs.conn, cs.work, "medium", "prova", now=cs.now)
+        phases.open_block(cs.conn, cs.state, cs.work, "needs_you", "CANARINO-11: il motivo del blocco", now=cs.now)
+        events.record_event(cs.conn, "veto", {"event": "pre_bash", "rule": "effects",
+                                              "reason": "CANARINO-12: effetto esterno «CANARINO-12 --via»"},
+                            now=cs.now, session="sessione-prova", work=cs.work, host=cs.host)
+        events.record_event(cs.conn, "stop_asked", {"tool_use_id": "toolu_1", "questions": [
+            {"header": "CANARINO-13", "question": "CANARINO-13?", "options": ["CANARINO-13 sì"]}]},
+                            now=cs.now, session="sessione-prova", work=cs.work)
+        canaries = [*cs.canaries.values(), "CANARINO-11", "CANARINO-12", "CANARINO-13", TOKEN]
+        self.assertTrue(all(c in db_text(cs.conn) for c in canaries[-4:-1]))
+        values = boards.card_values(cs.conn, phases.get_work(cs.conn, cs.work), now=cs.now)
+        result = boards.refresh(cs.conn, cs.state, cs.cfg, cs.repo_key, now=cs.now + timedelta(seconds=1),
+                                session="sessione-prova")
+        self.assertEqual((result.off, result.works, result.submitted), (False, 1, 12))
+        self.assertEqual(values["Status"], {"option": "Aspetta te"})
+        shown = json.dumps(values, ensure_ascii=False) + "\n".join(
+            r["payload"] for r in self.rows("SELECT payload FROM gh_queue")) + "\n".join(
+            r["value"] for r in self.rows("SELECT value FROM meta WHERE key LIKE 'board_%'")) + "\n".join(
+            r["data"] for r in self.rows("SELECT data FROM events WHERE type = 'sync'"))
+        self.assertFalse([c for c in canaries if c in shown], "un canarino è uscito verso la coda")
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
 
     def test_submit_forbidden_without_work(self):
         # F6 (decisione 10): un payload rifiutato con un `work` che non c'è più registra lo `skipped` senza lavoro;

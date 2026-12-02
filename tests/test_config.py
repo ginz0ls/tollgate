@@ -104,6 +104,17 @@ class LoadTextTest(unittest.TestCase):
         c = load_config_text(MIN + "[board]\nnuova = 1\n")
         self.assertIn("chiave sconosciuta: board.nuova", c.warnings)
 
+    def test_project_board_key(self):
+        # C4b, decisione 17: `[board] project_board`, vero per difetto; un valore non booleano è un errore.
+        c = load_config_text(MIN)
+        self.assertIs(c.get("board.project_board"), True)
+        self.assertIs(load_config_text(MIN + "[board]\nproject_board = false\n").get("board.project_board"), False)
+        self.assertEqual(c.warnings, [])
+        for value in ("1", '"no"', "[]"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ConfigError, "board.project_board"):
+                    load_config_text(MIN + f"[board]\nproject_board = {value}\n")
+
     def test_review_models_non_alias_warns(self):
         c = load_config_text(MIN + '[review]\nmodels = {"tollgate:implementer" = '
                                    '"claude-opus-5-5"}\n')

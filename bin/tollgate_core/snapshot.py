@@ -77,7 +77,11 @@ def _cost(conn, work: int) -> dict:
     return {"tokens": total, "by_task": dict(sorted(by_task.items()))}
 
 
-def _work(conn, row, answered: set) -> dict:
+def work_summary(conn, row, answered: set | None = None) -> dict:
+    """Il riassunto di un lavoro della fotografia (anche per le bacheche, C4b): `answered` (le domande già
+    risposte) si calcola qui se non è dato. `last_event_at` è l'ora dell'ultimo evento di qualunque tipo."""
+    if answered is None:
+        answered = _answered(conn)
     work = row["id"]
     waiting = waiting_items(conn, work, answered)
     turn = waiting_on(TurnFacts(row["phase"], waiting))
@@ -101,7 +105,7 @@ def build(conn: sqlite3.Connection, *, now: datetime, host: str, token: str) -> 
     rows = conn.execute("SELECT * FROM work_items WHERE phase <> 'closed' ORDER BY id")
     answered = _answered(conn)
     return {"v": SNAPSHOT_VERSION, "at": clock.fmt(now), "host": host,
-            "works": [_work(conn, r, answered) for r in rows.fetchall()],
+            "works": [work_summary(conn, r, answered) for r in rows.fetchall()],
             "queue": _queue(conn, now, token)}
 
 

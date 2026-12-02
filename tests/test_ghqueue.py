@@ -382,6 +382,34 @@ class FailureTest(QueueCase):
         self.assertEqual(self.row(k2)["state"], "pending")
         self.assertEqual(ghqueue.retry(self.conn, None, now=later), 0)
 
+    def test_foreign_mark_and_reopen(self):
+        # C4b, decisione 18 (D5, D19): il segno del repo di altri e le voci chiuse senza invio per quel motivo.
+        altro = "github.com/prova/altro"
+        _, k1 = self.put("assignee", {"issue": 7, "on": "yes"})
+        _, k2 = self.put("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        _, sent = self.put("assignee", {"issue": 9, "on": "yes"}, issue=14)
+        _, other = self.put("assignee", {"issue": 7, "on": "yes"}, repo=altro)
+        for key in (k1, k2, other):
+            self.assertTrue(ghqueue.mark_done(self.conn, self.ident(key), 1, ghqueue.FOREIGN_RESULT, now=T0))
+        self.assertTrue(ghqueue.mark_done(self.conn, self.ident(sent), 1, {"id": "x"}, now=T0))
+        self.assertEqual(ghqueue.foreign(self.conn), [])
+        ghqueue.set_foreign(self.conn, REPO, now=T0)
+        ghqueue.set_foreign(self.conn, altro, now=T0)
+        self.assertEqual(ghqueue.foreign(self.conn), sorted([REPO, altro]))
+        later = T0 + timedelta(hours=1)
+        # Con `ident` solo quella voce, e il segno resta.
+        self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later, ident=self.ident(k1)), 1)
+        r = self.row(k1)
+        self.assertEqual((r["state"], r["attempts"], r["error_class"], r["next_at"]),
+                         ("pending", 0, None, clock.fmt(later)))
+        self.assertEqual(self.row(k2)["state"], "done")
+        self.assertIn(REPO, ghqueue.foreign(self.conn))
+        # Senza `ident` tutte quelle del repo, e il segno si toglie; una voce mandata davvero resta chiusa.
+        self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later), 1)
+        self.assertEqual([self.row(k)["state"] for k in (k1, k2, sent, other)], ["pending", "pending", "done", "done"])
+        self.assertEqual(ghqueue.foreign(self.conn), [altro])
+        self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later), 0)
+
     def test_no_error_text_column(self):
         cols = {r[1]: r[2] for r in self.conn.execute("PRAGMA table_info(gh_queue)")}
         self.assertNotIn("error", cols)

@@ -96,7 +96,7 @@ DEFAULTS: dict = {
     "retention": {"retention_days": 30, "events_days": 0, "lookups_days": 180},
     "profiles": {"active": []},
     "models": {"files": []},
-    "board": {"enabled": True},
+    "board": {"enabled": True, "project_board": True},
     "components": {k: True for k in (
         "scope_check", "plan_check", "test_guard", "context_guard", "subagent_receipt_gate",
         "single_writer", "readonly_check", "final_review", "spec_adversary", "spec_audit",
