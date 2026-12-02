@@ -62,7 +62,7 @@ Fai un token nuovo su GitHub, salvalo con `board token set` e poi lancia `<progr
 
 ## Le due bacheche
 
-Le bacheche sono Project del tuo account GitHub: le trovi nella scheda **Projects** del tuo profilo. tollgate le riconosce dal titolo, non da una prova di averle create lui: un Project tuo che ha già uno dei due titoli viene usato, e tollgate ci mette le sue colonne e i suoi campi.
+Le bacheche sono Project del tuo account GitHub: le trovi nella scheda **Projects** del tuo profilo. tollgate le riconosce dal titolo, non da una prova di averle create lui: un Project tuo che ha già uno dei due titoli viene usato, e tollgate ci mette le sue colonne e i suoi campi. Il nome del repo nei titoli è sempre scritto in minuscolo (tollgate lo prende dall'indirizzo del repo, che tiene in minuscolo): un Project tuo intitolato `Mio-Sito · tollgate` non viene adottato, e tollgate ne crea un altro, `mio-sito · tollgate`.
 
 ### La bacheca principale: `tollgate`
 
@@ -70,16 +70,16 @@ Un Project intitolato `tollgate`, uno per account. Ha una scheda per ogni repo i
 
 - `Issue chiuse`: `<chiuse>/<totali> (<p>%)`, le issue del repo senza le PR.
 - `Fette`: le sotto-issue chiuse sul totale, nella stessa forma, per l'issue del lavoro grande aperto con l'`Ultima attività` più recente sulla bacheca del repo; `—` senza un lavoro grande aperto o senza la bacheca del repo.
-- `Fase`: la fase del lavoro aperto con il numero d'issue più basso, `—` senza lavori aperti. È una scelta fissa: con due lavori aperti la scheda non salta dall'uno all'altro, ma ne mostra uno solo.
+- `Fase`: la fase del lavoro aperto con il numero d'issue più basso, `—` senza lavori aperti. È una scelta fissa: con due lavori aperti la scheda non salta dall'uno all'altro, ma ne mostra uno solo. Come `Ultima attività`, si scrive solo se l'attività di questo computer non è più vecchia di quella sulla scheda.
 - `Aspettano te`: le issue aperte del repo assegnate al login del `gh` dell'agente. Conta le issue, non le cose: un lavoro con tre domande vale 1. Per ora, fino a C4b-2 tollgate non assegna: il numero conta solo le assegnazioni fatte da te.
 - `Ultima attività`: `AAAA-MM-GG HH:MM`, in ora UTC: l'ultimo evento di un lavoro del repo, o l'ora dell'hook se il repo non ha ancora lavori. Si scrive solo se è più recente di quella sulla scheda: con due computer vince l'attività più recente.
 - `CI`: `verde`, `rossa`, `in corso` o `nessuna`, lo stato dei controlli dell'ultimo commit del ramo predefinito.
 
-`Issue chiuse`, `Aspettano te` e `CI` si leggono da GitHub quando la scheda parte, `Fette` dalla bacheca del repo; `Fase` e `Ultima attività` vengono dallo stato locale.
+`Issue chiuse`, `Aspettano te` e `CI` si leggono da GitHub quando la scheda parte, `Fette` dalla bacheca del repo; `Fase` e `Ultima attività` vengono dallo stato locale. La scheda del repo parte solo dopo un'attività locale nel repo, e al più ogni 10 minuti se non cambia la `Fase`: una CI diventata rossa su GitHub, o un'issue chiusa dal sito, si vede alla prossima partenza della scheda del repo.
 
 ### La bacheca del repo: `<repo> · tollgate`
 
-Un Project per repo, intitolato con il nome del repo seguito da `· tollgate` (per esempio `mio-sito · tollgate`) e collegato al repo. Le sue schede sono le issue vere dei lavori, ma solo dei lavori medi e grandi: i lavori piccoli non hanno scheda. Un lavoro che aveva già la scheda e scende a piccolo (con `approve size`) la tiene fino a `Fatto`. Con `[board] project_board = false` questa bacheca non riceve niente (vedi [Accendere e spegnere](#accendere-e-spegnere)).
+Un Project per repo, intitolato con il nome del repo seguito da `· tollgate` (per esempio `mio-sito · tollgate`) e collegato al repo. Le sue schede sono le issue vere dei lavori, ma solo dei lavori medi e grandi: i lavori piccoli non hanno scheda. Un lavoro che aveva già la scheda e scende a piccolo (se cambi tu la taglia, con `approve size`) la tiene fino a `Fatto`. Con `[board] project_board = false` questa bacheca non riceve niente (vedi [Accendere e spegnere](#accendere-e-spegnere)).
 
 Le colonne sono le opzioni del campo `Status`:
 
@@ -113,13 +113,13 @@ tollgate non crea viste. Un Project nuovo si apre come tabella: per vedere le co
 
 Se manca un campo di tollgate (per esempio l'hai cancellato), tollgate lo ricrea alla scritta dopo. Se manca la colonna che serve a una scheda, la rimette.
 
-Quando crea la bacheca del repo, e dopo ogni fallimento di una voce, tollgate la ricollega al repo e rimette a posto le colonne. Rinomina le colonne di GitHub `Todo`, `In Progress` e `Done` in `Da fare`, `In corso` e `Fatto`, tenendo il loro colore, aggiunge `In revisione` e `Aspetta te`, e rimette le colonne tue dopo le sue cinque. Le tue le riscrive com'erano, con lo stesso nome, colore e descrizione: nessuna scheda perde il valore. Siccome questo succede dopo ogni fallimento, una colonna tua messa in mezzo alle sue prima o poi torna in fondo. Un collegamento al repo tolto a mano torna alla prossima riparazione.
+Quando crea la bacheca del repo, e dopo ogni fallimento di una voce, tollgate la ricollega al repo e rimette a posto le colonne. Rinomina le colonne di GitHub `Todo`, `In Progress` e `Done` in `Da fare`, `In corso` e `Fatto`, tenendo il loro colore, aggiunge `In revisione` e `Aspetta te`, e rimette le colonne tue dopo le sue cinque. Delle sue cinque riscrive le loro descrizioni: una descrizione che hai cambiato a mano si perde alla riparazione. Le tue le riscrive com'erano, con lo stesso nome, colore e descrizione: nessuna scheda perde il valore. Siccome questo succede dopo ogni fallimento, una colonna tua messa in mezzo alle sue prima o poi torna in fondo. Un collegamento al repo tolto a mano torna alla prossima riparazione.
 
 Un caso raro: se due computer creano insieme la stessa bacheca, possono cancellarsi a vicenda le colonne nuove, e le schede che erano in `Aspetta te` restano senza colonna, senza errori, fino al loro prossimo cambio.
 
 ### Quando si aggiornano
 
-Alla fine di ogni hook di un repo attivo, con o senza un lavoro, tollgate guarda se dall'ultimo giro c'è un evento nuovo. Se c'è, ricalcola dallo stato locale le schede di quel repo e mette in coda solo i campi cambiati. Il giro non usa la rete e non cambia l'esito dell'hook: un suo errore finisce in `board-errors.log`. Poi lo svuotamento manda la coda a GitHub: al più ogni 30 secondi, ma subito quando cambia una colonna o la `Fase` della scheda del repo.
+Alla fine degli hook che seguono un'azione in un repo attivo (e di quelli che aprono una domanda o fermano un comando con effetti), con o senza un lavoro e con tollgate acceso, tollgate guarda se dall'ultimo giro c'è un evento nuovo. Se c'è, ricalcola dallo stato locale le schede di quel repo e mette in coda solo i campi cambiati. Il giro non usa la rete e non cambia l'esito dell'hook: un suo errore finisce in `board-errors.log`. Poi lo svuotamento manda la coda a GitHub: al più ogni 30 secondi, ma subito quando cambia una colonna o la `Fase` della scheda del repo.
 
 Un comando che lanci tu dal terminale non fa girare hook: dopo un comando dal terminale la scheda si aggiorna al primo hook in quel repo. `board sync` da solo svuota la coda ma non ricalcola le schede.
 
@@ -143,7 +143,7 @@ Una lettura prende al più 30 valori per scheda: bastano ai campi di tollgate e 
 - Una PR chiusa senza merge resta «`#n aperta`» finché il lavoro non riparte o non si chiude.
 - Dopo un merge fatto dal sito di GitHub la scheda resta in `Aspetta te` con «`#n aperta`» finché non gira `sync` di quel lavoro (o `start`, `open-pr`, `finish check`). Il rimedio è lanciare `/tollgate:sync`.
 - Una domanda chiusa con Esc tiene la scheda in `Aspetta te` finché il lavoro non riceve un atto o una sessione nuova, o non si chiude.
-- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché l'agente non fa altro o tu non rispondi. Se dopo il veto l'agente fa solo letture, o tu rispondi in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte.
+- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché l'agente non fa altro o tu non approvi. Se dopo il veto l'agente fa solo letture, o tu rispondi in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte.
 - Con due versioni di tollgate che usano la stessa cartella di stato (per esempio un aggiornamento a metà), lo svuotamento fatto dalla versione più vecchia non manda le voci di un tipo che non conosce, e con loro si fermano anche le voci dopo dello stesso lavoro: partono quando svuota la versione nuova. Una versione di tollgate più vecchia di queste bacheche invece le abbandona: le rimette in attesa `board retry`.
 
 ### Doppioni
@@ -160,7 +160,7 @@ I doppioni si cancellano a mano, su GitHub. In queste righe `<repo>` è il repo 
 
 Nei campi tollgate scrive solo valori da elenchi chiusi, numeri, date e `#<n>`. L'unico testo che può fermare il filtro è il nome del repo, che sta nel titolo della scheda del repo e nel titolo della bacheca del repo. Un repo il cui nome contiene come parola il tuo nome utente o il nome della macchina (per esempio `mario-sito` se il tuo nome utente è `mario`) resta fuori da tutte e due le bacheche: il filtro rifiuta le sue scritte (vedi [cosa il filtro ferma anche quando è innocuo](#cosa-il-filtro-ferma-anche-quando-è-innocuo)).
 
-tollgate ricorda una scritta rifiutata e non la ripropone uguale; ci riprova quando cambia. `board status` le conta per repo: `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)`, con i codici del filtro (per il nome utente `user`, per il nome della macchina `host`).
+tollgate ricorda una scritta rifiutata e non la ripropone finché la parte rifiutata resta uguale: ci riprova quando cambia quella parte (non basta che cambi un altro campo della stessa scritta) o quando cambiano il nome utente, il nome della macchina o la cartella personale. `board status` le conta per repo: `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)`, con i codici del filtro (per il nome utente `user`, per il nome della macchina `host`).
 
 ### Repo di altri account
 
@@ -174,7 +174,7 @@ Dopo l'aggiornamento del plugin, se il token è già nel suo file, le bacheche p
 
 I documenti con cui tollgate chiede a GitHub di toccare le bacheche sono nuovi: dove c'era, copiano un documento già visto da GitHub in una prova, ma insieme non sono mai stati provati su GitHub vero. Per questo la prima volta è anche la prima prova vera: il tuo uso. Se un documento è sbagliato, le voci restano da riprovare o vengono abbandonate, e `board status` lo mostra, finché una versione di tollgate non lo corregge. Le scritture che cambiano qualcosa che esiste già toccano solo i Project con i due titoli di tollgate.
 
-Se vuoi tenere spento qualche repo, decidilo prima di aggiornare il plugin: metti la riga qui sotto nel `tollgate.toml` di quei repo, uniscila sul ramo predefinito e mandala a GitHub, poi aggiorna.
+Se vuoi tenere spento qualche repo, decidilo prima di aggiornare il plugin: metti la riga qui sotto nel `tollgate.toml` di quei repo, uniscila sul ramo predefinito e mandala a GitHub, poi aggiorna. Se in quel repo c'è un lavoro già aperto, la riga non basta: quel lavoro legge la configurazione dalla sua base, dove le bacheche sono ancora accese, e i suoi hook aggiornano tutto il repo (anche la scheda del repo e le schede degli altri lavori). Per tenerlo spento del tutto, chiudi prima quei lavori, oppure togli il token con `board token remove` finché non sono chiusi.
 
 ### Spegnere
 
@@ -207,7 +207,7 @@ Con `false` le schede dei lavori non partono più; la scheda del repo sulla bach
 
 tollgate non scrive mai su GitHub mentre lavori. Ogni scritta va prima in una coda, nel database locale della macchina. Poi un processo a parte la svuota.
 
-Lo svuotamento parte da solo alla fine di ogni hook (i controlli che Claude Code fa girare prima e dopo ogni azione) di un repo attivo, al più una volta ogni 30 secondi. Parte solo se il token c'è ed è leggibile, se almeno una voce è pronta e se la coda non è ferma. Un comando che lanci tu dal terminale non lo avvia: parte al primo hook dopo, oppure con `board sync`. Con tollgate spento (`/tollgate:off`) gli hook non avviano lo svuotamento: le voci restano in coda e le manda `board sync`.
+Lo svuotamento parte da solo alla fine di ogni hook (i controlli che Claude Code fa girare prima e dopo ogni azione) di un repo attivo, al più una volta ogni 30 secondi; subito, senza aspettare i 30 secondi, quando cambia una colonna di una scheda o la `Fase` della scheda del repo. Parte solo se il token c'è ed è leggibile, se almeno una voce è pronta e se la coda non è ferma. Un comando che lanci tu dal terminale non lo avvia: parte al primo hook dopo, oppure con `board sync`. Con tollgate spento (`/tollgate:off`) gli hook non avviano lo svuotamento: le voci restano in coda e le manda `board sync`.
 
 Le voci dello stesso lavoro partono in ordine. Se una fallisce, le altre del suo lavoro aspettano; gli altri lavori no.
 
@@ -257,7 +257,7 @@ Poi:
 
 - `voci in attesa: <n> (da mandare adesso: <m>)` con la coda attiva, oppure solo `voci in attesa: <n>` con la coda ferma o spenta;
 - `voci abbandonate: <k>`, e se sono più di zero `: per rimetterle in attesa <programma> board retry`;
-- `ultima scritta: <ora>` oppure `ultima scritta: nessuna`.
+- `ultima scritta: <ora>` oppure `ultima scritta: nessuna` (le voci chiuse senza invio per un repo di un altro account non contano).
 
 Poi, se ci sono, le righe delle bacheche, spiegate in [Le due bacheche](#le-due-bacheche):
 
@@ -304,7 +304,7 @@ Il modello lavora spesso in una sandbox (un ambiente chiuso in cui girano i suoi
 
 - `board-drain.lock`: il lucchetto che impedisce due svuotamenti insieme. Contiene il numero del processo solo mentre lo svuotamento gira; dopo un arresto brusco resta il numero vecchio, e non conta.
 - `board-drain.stamp`: l'ora dell'ultimo avvio da un hook (per l'intervallo di 30 secondi).
-- `board-errors.log`: una riga per ogni errore inatteso dello svuotamento. Ogni riga ha l'ora, il tipo dell'errore e il messaggio ripulito: mai il valore del token, niente caratteri di controllo, al più 500 caratteri. Il file è 0600 e non si svuota da solo: cresce finché non lo cancelli. Un errore normale di GitHub (un rifiuto, un limite) non finisce qui: resta nella coda come classe dell'errore.
+- `board-errors.log`: una riga per ogni errore inatteso dello svuotamento, e del giro che alla fine degli hook calcola le schede. Ogni riga ha l'ora, il tipo dell'errore e il messaggio ripulito: mai il valore del token, niente caratteri di controllo, al più 500 caratteri. Il file è 0600 e non si svuota da solo: cresce finché non lo cancelli. Un errore normale di GitHub (un rifiuto, un limite) non finisce qui: resta nella coda come classe dell'errore.
 - `tmp/`: i file temporanei delle chiamate, 0700, cancellati dopo ogni chiamata.
 
 ### Quanto dura uno svuotamento

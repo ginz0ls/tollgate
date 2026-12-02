@@ -53,7 +53,7 @@ Un `cost` è cumulativo per agente: un subagente ripreso rilegge tutta la sua tr
 - `until`: fino a quando dura un `rate_limit`, o nullo;
 - `pending`: le voci in attesa, comprese quelle da riprovare; `due`: quante si possono mandare adesso (con la coda ferma può restare sopra zero: non vuol dire che partiranno);
 - `abandoned`: le voci abbandonate, comprese quelle fermate dal filtro;
-- `last_done_at`: l'ora dell'ultima scritta riuscita, o nullo.
+- `last_done_at`: l'ora dell'ultima scritta riuscita, o nullo; una voce chiusa senza invio per un repo di un altro account non conta.
 
 Lo stato del token viene solo dal file, guardato senza aprirlo: `on` non garantisce che GitHub lo accetti. Senza DB `queue` c'è lo stesso, con i contatori a 0. La configurazione `[board] enabled` è di un repo, quindi la fotografia, che è della macchina, non la legge: `off` vuol dire solo senza token o con un token non sicuro.
 

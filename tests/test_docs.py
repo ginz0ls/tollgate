@@ -3,7 +3,7 @@ import re
 import unittest
 
 from tests.helpers import ROOT
-from tollgate_core import events
+from tollgate_core import board_cli, events
 
 SPEC = ROOT / "docs" / "superpowers" / "specs" / "2026-10-08-tollgate-nucleo-design.md"
 USO = ROOT / "docs" / "uso"
@@ -174,7 +174,7 @@ class DocsTest(unittest.TestCase):
                 self.assertTrue(code in flat, code)
         # C4b-1 (Task 7): le due bacheche, quando si aggiornano, la prima volta e come spegnere (decisioni 16 e 19),
         # i limiti scritti (decisioni 4, 6, 11, 12) e le parole che `board status` e `board retry` stampano.
-        for needle in ("[board] project_board", "Aspetta te", "Aspettano te", "· tollgate", "Board",
+        for needle in ("[board] project_board", "Aspetta te", "Aspettano te", "· tollgate", "vista «Board»",
                        "rifiutate dal filtro", "ramo predefinito", "lavori già aperti", "board token remove",
                        "la prima volta", "fino a C4b-2 tollgate non assegna: il numero conta solo le assegnazioni "
                        "fatte da te", "si scrivono sopra la stessa scheda", "fino al prossimo evento",
@@ -188,9 +188,12 @@ class DocsTest(unittest.TestCase):
                        "tollgate lo usa solo per le bacheche",
                        # le righe di `board status` e `board retry` (`bin/tollgate_core/board_cli.py`)
                        "repo di un altro account, niente scritte: se adesso è tuo",
-                       "(doppioni, da cancellare a mano: tollgate usa quello col numero più basso)",
-                       "schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)",
-                       "non è abbandonata né chiusa per un repo di altri, o non esiste"):
+                       "non è abbandonata né chiusa per un repo di altri, o non esiste",
+                       # giro 1 (I1): con un lavoro già aperto la riga di `tollgate.toml` non basta
+                       "la riga non basta", "chiudi prima quei lavori",
+                       # giro 1 (M1, M5, M7): valori letti da GitHub, titolo minuscolo, descrizioni riscritte
+                       "alla prossima partenza della scheda del repo", "in minuscolo",
+                       "riscrive le loro descrizioni"):
             with self.subTest(c4b=needle):
                 self.assertTrue(needle in flat, needle)
         for old in ("Per ora c'è solo la base", "lo verificherà C4b", "Il token serve solo per le bacheche",
@@ -200,6 +203,15 @@ class DocsTest(unittest.TestCase):
         self.assertIn("`repo_card`", gestionale)
         self.assertIn("`foreign`", gestionale)
         self.assertIn("project_board", comandi)
+        self.assertIn("solo per i lavori che partono dopo", comandi)
+        # Le righe di `board status` com'è il codice (giro 1, M10): il conto al posto di `<n>`, il repo `<repo>`.
+        lines = [board_cli._rejected_line("<repo>", {"a": {"codes": ["<codici>"]}, "b": {}}),
+                 *board_cli._duplicate_lines({"<repo>": (2, 2)})]
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            shown = re.sub(r"(?<=: )2 |(?<=bacheche: )2 ", "<n> ", line)
+            with self.subTest(status_line=shown):
+                self.assertIn(f"`{shown}`", text)
 
     def test_boards_page_part1_only(self):
         """C4b-1: le pagine d'uso non parlano della parte 2 (avvisi su Telegram, allineamento, campo `Macchina`),
