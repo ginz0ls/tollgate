@@ -43,7 +43,8 @@ QUEUE_READERS: tuple[str, ...] = ("tollgate_checks/session.py", "tollgate_core/b
 WRITERS = ("submit", "_enqueue")
 # Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
 GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
-                "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment")
+                "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment", "ensure_columns",
+                "link_repo", "update_repo_card")
 # Una scrittura SQL della tabella della coda: solo in `ghqueue.py`.
 QUEUE_SQL_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b[^;]*\bgh_queue\b")
 T0 = clock.parse("2026-11-29T10:00:00.000000Z")
@@ -63,6 +64,7 @@ CLEAN = {
     "sub_issue": {"parent": 1, "child": 2},
     "blocked_by": {"issue": 1, "blocking": 2},
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
+    "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
 }
 STRING_TYPES = {"title": [lambda v: v], "text": [lambda v: v], "titles": [lambda v: ["a", v]],
                 "value": [lambda v: {"text": v}, lambda v: {"option": v}]}
@@ -390,6 +392,27 @@ class CanaryTest(unittest.TestCase):
         drainer = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
         self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
         self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
+
+    def test_clean_covers_every_kind(self):
+        # D12: un tipo nuovo senza il suo payload pulito sfuggirebbe ai canarini
+        self.assertEqual(set(CLEAN), set(outbound.KINDS))
+
+    def test_only_drain_calls_new_writes(self):
+        # Le scritture nuove di C4b (decisione 5, 6): solo lo svuotatore, attraverso `OPS`
+        for name in ("ensure_columns", "link_repo", "update_repo_card"):
+            with self.subTest(name=name):
+                self.assertIn(name, GHOPS_WRITES)
+                self.assertTrue(callable(getattr(ghops, name)))
+                self.assertEqual(module_uses(f"from . import ghops\nghops.{name}(1)", "ghops", GHOPS_WRITES), {name})
+                self.assertEqual(module_uses(f"from .ghops import {name}", "ghops", GHOPS_WRITES), {name})
+        # le letture nuove non sono scritture
+        self.assertEqual(module_uses("from . import ghops\nghops.find_project(1)\nghops.item_values(1)", "ghops",
+                                     GHOPS_WRITES), set())
+        users = [rel for rel, path in bin_sources()
+                 if rel not in ("tollgate_core/ghops.py", "tollgate_core/ghdrain.py")
+                 and module_uses(path.read_text(encoding="utf-8"), "ghops", ("ensure_columns", "link_repo",
+                                                                             "update_repo_card"))]
+        self.assertEqual(users, [])
 
     def test_entry_script_is_checked(self):
         # Le guardie leggono anche i file senza estensione di `bin/` scritti in Python: un produttore nel punto

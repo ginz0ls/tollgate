@@ -7,16 +7,18 @@ import json
 import unittest
 
 from tests.test_outbound_canaries import canary_state
-from tollgate_analysis import outbound, prbody
+from tollgate_analysis import boardview, outbound, prbody
 from tollgate_core import ghcli, ghops, ghqueue
 
 UPSERT = {"project": "keep", "field": "keep", "item": "keep", "draft": "replace",
           "field_value": "replace", "assignee": "replace", "issue": "keep", "sub_issue": "keep",
-          "blocked_by": "keep", "comment": "keep"}
+          "blocked_by": "keep", "comment": "keep", "repo_card": "replace"}
 KEY_FIELDS = {"project": ("title",), "field": ("project", "name"), "item": ("project", "issue"),
               "draft": ("project",), "field_value": ("project", "target", "issue", "field"),
               "assignee": ("issue",), "issue": ("slot",), "sub_issue": ("parent", "child"),
-              "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot")}
+              "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot"), "repo_card": ("main",)}
+# `repo_card.phase`: un'etichetta di `boardview.PHASE_LABELS` o vuota (nessun lavoro aperto), un elenco chiuso.
+PHASE_ENUM = "enum:" + "|".join(("", *boardview.PHASE_LABELS.values()))
 FIELDS = {
     "project": {"title": "title"},
     "field": {"project": "title", "name": "title",
@@ -30,6 +32,7 @@ FIELDS = {
     "sub_issue": {"parent": "int", "child": "int"},
     "blocked_by": {"issue": "int", "blocking": "int"},
     "comment": {"issue": "int", "body": "text", "slot": "title"},
+    "repo_card": {"main": "title", "repo": "title", "phase": PHASE_ENUM, "last": "stamp", "tick": "int"},
 }
 
 
@@ -41,6 +44,17 @@ class KindsTest(unittest.TestCase):
         # `ghops` lo importa il test: il modulo puro non importa niente di tollgate fuori dal suo pacchetto.
         self.assertEqual(set(outbound.KINDS), set(ghops.OPS))
         self.assertEqual({k: v.upsert for k, v in outbound.KINDS.items()}, UPSERT)
+        self.assertEqual(ghops.OPS["repo_card"], ghops.Op(ghops.OPS["repo_card"].run, "board", "check_first",
+                                                           ("board", "agent")))
+
+    def test_repo_card_phase_is_closed_list(self):
+        for phase in ("", "esecuzione", "PR aperta", "approvazione del piano"):
+            with self.subTest(phase=phase):
+                self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F), [])
+        for phase in ("Esecuzione", "esecuzione ", "una fase qualunque", "|"):
+            with self.subTest(phase=phase):
+                self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F),
+                                 [outbound.Problem("phase", "type")])
 
     def test_fields_required_and_key_fields(self):
         for name, kind in outbound.KINDS.items():
@@ -77,6 +91,7 @@ GOOD = {
     "sub_issue": {"parent": 1, "child": 2},
     "blocked_by": {"issue": 1, "blocking": 2},
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
+    "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
 }
 # Un valore cattivo per ogni forma di ogni tipo di campo (`ghops` controlla solo la presenza: il filtro è l'unica
 # difesa sui tipi).
@@ -86,6 +101,8 @@ BAD = {
     "titles": ["a", [5], ["x" * 257], ["a\nb"], ["a"] * 51, None, {"a": "b"}],
     "text": ["x" * 2001, 5, None, ["a"]],
     "enum": ["boh", 1, None, "single_select"],
+    "stamp": ["2026-11-30", "2026-11-30 14:00:00", "2026-11-30T14:00", "2026-11-30 25:00", "2026-02-30 10:00",
+              "2026-11-30 9:05", " 2026-11-30 14:00", 202611301400, None, ["2026-11-30 14:00"]],
     "value": [{"text": "a", "number": 1}, {"date": "25/11/2026"}, {"date": "2026-02-30"}, {"date": "2026-1-5"},
               {"number": True}, {"number": float("nan")}, {"number": float("inf")}, {"number": "1"},
               {"boh": "a"}, {}, "a", ["a"], {"option": "a\nb"}, {"text": "x" * 2001}, None],

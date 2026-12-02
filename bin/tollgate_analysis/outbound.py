@@ -23,6 +23,7 @@ from datetime import date, datetime
 from types import MappingProxyType
 from typing import Mapping
 
+from .boardview import PHASE_LABELS
 from .prbody import defuse
 
 TITLE_MAX = 256
@@ -68,6 +69,11 @@ KINDS: dict[str, Kind] = {
     "sub_issue": _kind({"parent": "int", "child": "int"}, ("parent", "child"), "keep"),
     "blocked_by": _kind({"issue": "int", "blocking": "int"}, ("issue", "blocking"), "keep"),
     "comment": _kind({"issue": "int", "body": "text", "slot": "title"}, ("issue", "slot"), "keep"),
+    # C4b (decisione 6): la scheda del repo sulla bacheca principale `main`, una per repo (la chiave porta il
+    # `repo_key`); `phase` è un'etichetta di `boardview.PHASE_LABELS`, vuota senza lavori aperti; `last` l'ultima
+    # attività, `tick` l'ultimo evento che non è `sync`.
+    "repo_card": _kind({"main": "title", "repo": "title", "phase": "enum:" + "|".join(("", *PHASE_LABELS.values())),
+                        "last": "stamp", "tick": "int"}, ("main",), "replace"),
 }
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.

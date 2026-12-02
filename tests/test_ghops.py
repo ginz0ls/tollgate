@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import ROOT, TempState
+from tollgate_analysis import boardview
 from tollgate_core import ghcli, ghops, ghqueries
 
 FAKEGH = ROOT / "tests" / "fakegh.py"
@@ -22,13 +23,16 @@ REPO_KEY = f"github.com/{OWNER}/{NAME}"
 REPO = f"repos/{OWNER}/{NAME}"
 BOARD = "Bacheca"
 BOARD_VIEWER = {"id": "U_bacheca", "login": "bacheca"}
+WORK_BOARD = boardview.project_title(NAME)          # la bacheca di progetto del repo dei test
+MAIN = boardview.MAIN_TITLE
 _GQL_NAME = re.compile(r"\s*(?:query|mutation)\s+([A-Za-z0-9_]+)")
 # S1: il messaggio visto per un campo che non c'è, copiato dal rapporto della sonda
 S1_MESSAGE = "Could not resolve to a Unions::ProjectV2FieldConfiguration with the name Fetta"
 TABLE = {"project": ("board", "check_first"), "field": ("board", "check_first"), "item": ("board", "safe"),
          "draft": ("board", "check_first"), "field_value": ("board", "safe"), "assignee": ("agent", "safe"),
          "issue": ("agent", "check_first"), "sub_issue": ("agent", "read_first"),
-         "blocked_by": ("agent", "read_first"), "comment": ("agent", "check_first")}
+         "blocked_by": ("agent", "read_first"), "comment": ("agent", "check_first"),
+         "repo_card": ("board", "check_first")}
 
 
 def _row(number, **extra):
@@ -84,8 +88,9 @@ class GhOpsCase(unittest.TestCase):
     def clients(self, board=True):
         return ghops.Clients(self.ts.state, ghcli.Secret(TOKEN) if board else None, self.ts.dir / "tmp", 30, {})
 
-    def target(self, kind, *, issue=7, ref_key=None, slot="x"):
-        return ghops.Target(OWNER, NAME, REPO_KEY, issue, f"{kind}|{REPO_KEY}|{issue}|{slot}", ref_key)
+    def target(self, kind, *, issue=7, ref_key=None, slot="x", last_error=None, owner=OWNER):
+        key = f"github.com/{owner}/{NAME}"
+        return ghops.Target(owner, NAME, key, issue, f"{kind}|{key}|{issue}|{slot}", ref_key, last_error)
 
     def run_op(self, kind, payload, cl=None, **target):
         return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
@@ -145,7 +150,9 @@ def _all_payloads():
             ("issue", {"title": "Titolo", "body": "Corpo", "slot": "s1"}, {}),
             ("sub_issue", {"parent": 7, "child": 8}, {}),
             ("blocked_by", {"issue": 7, "blocking": 8}, {}),
-            ("comment", {"issue": 7, "body": "Commento", "slot": "c1"}, {})]
+            ("comment", {"issue": 7, "body": "Commento", "slot": "c1"}, {}),
+            ("repo_card", {"main": boardview.MAIN_TITLE, "repo": NAME, "phase": "esecuzione",
+                           "last": "2026-11-30 14:00", "tick": 5}, {"issue": None})]
 
 
 class TableTest(GhOpsCase):
@@ -201,6 +208,13 @@ class TableTest(GhOpsCase):
         self.run_op("draft", {"project": texts["board"], "title": texts["draft"], "body": texts["dbody"]}, cl)
         self.run_op("issue", {"title": texts["title"], "body": texts["body"], "slot": "s"}, cl)
         self.run_op("comment", {"issue": 7, "body": texts["comment"], "slot": "c"}, cl)
+        # C4b: la scheda del repo (il titolo della bozza) e un campo creato dalla riparazione da sé
+        texts["card"] = "REPO-UNICO-11"
+        texts["heal"] = "VALORE-RIPARATO-12"
+        self.run_op("repo_card", {"main": boardview.MAIN_TITLE, "repo": texts["card"], "phase": "esecuzione",
+                                  "last": "2026-11-30 14:00", "tick": 5}, cl, issue=None)
+        self.run_op("field_value", {"project": WORK_BOARD, "target": "issue", "issue": 7, "field": "Fase",
+                                    "value": {"text": texts["heal"]}}, cl, last_error="transient")
         calls = self.calls()
         for label, text in texts.items():
             with self.subTest(text=label):
@@ -808,6 +822,457 @@ class FixRound1Test(GhOpsCase):
                                              "value": {"text": "x"}})
         self.assertEqual((failed.error_class, failed.client, failed.status), ("auth", "agent", 401))
         self.assertEqual(self.read()["projects"], [])
+
+
+# --- C4b: le bacheche (Task 5) --------------------------------------------------------------------------------------
+
+# Le opzioni di `Status` di un Project nuovo, come le crea GitHub (C4b S1, le stesse di `fakegh`).
+GITHUB_STATUS = (("Todo", "GREEN", "This item hasn't been started"),
+                 ("In Progress", "YELLOW", "This is actively being worked on"),
+                 ("Done", "PURPLE", "This has been completed"))
+
+
+class BoardsCase(GhOpsCase):
+    """Le bacheche di tollgate: la bacheca di progetto `<repo> · tollgate` e la principale «tollgate»."""
+
+    def add_project(self, title, number, *, status=GITHUB_STATUS, fields=()):
+        """Un Project scritto nei dati, con lo `Status` dato (nome, colore, descrizione) e altri campi."""
+        data = self.read()
+        n = len(data["projects"]) + 1
+        options = [{"id": f"OPT_{number}_{i}", "name": name, "color": color, "description": desc}
+                   for i, (name, color, desc) in enumerate(status)]
+        project = {"id": f"PVT_{number}", "number": number, "title": title, "public": False, "deleted": False,
+                   "fields": [{"id": f"PVTSSF_{number}", "name": "Status", "dataType": "SINGLE_SELECT",
+                               "options": options}, *fields], "items": [], "links": [], "n": n}
+        data["projects"].append(project)
+        self.data.write_text(json.dumps(data))
+        return project
+
+    def board(self, title, number=None):
+        return next(p for p in self.read()["projects"] if p["title"] == title and not p.get("deleted")
+                    and (number is None or p["number"] == number))
+
+    def field_of(self, project, name):
+        return next(f for f in project["fields"] if f["name"] == name)
+
+    def options(self, title=WORK_BOARD):
+        return self.field_of(self.board(title), "Status")["options"]
+
+    def set_value(self, title, item_id, field, value):
+        """Il valore di un campo di un elemento, scritto nei dati (come l'avrebbe messo l'utente o tollgate)."""
+        data = self.read()
+        project = next(p for p in data["projects"] if p["title"] == title and not p.get("deleted"))
+        field_id = next(f["id"] for f in project["fields"] if f["name"] == field)
+        next(i for i in project["items"] if i["id"] == item_id).setdefault("values", {})[field_id] = value
+        self.data.write_text(json.dumps(data))
+
+    def add_issue_item(self, title, number, values=None):
+        """L'issue `number` come elemento del Project, con i valori per nome di campo (testo, numero o opzione)."""
+        data = self.read()
+        project = next(p for p in data["projects"] if p["title"] == title and not p.get("deleted"))
+        row = next(r for r in data["open_issues"] if r["number"] == number)
+        item = {"id": f"PVTI_{project['number']}_{number}", "type": "ISSUE", "content": row["node_id"], "values": {}}
+        for name, value in (values or {}).items():
+            field = next(f for f in project["fields"] if f["name"] == name)
+            if isinstance(value, str) and field["dataType"] == "SINGLE_SELECT":
+                value = {"singleSelectOptionId": next(o["id"] for o in field["options"] if o["name"] == value)}
+            elif isinstance(value, str):
+                value = {"text": value}
+            else:
+                value = {"number": value}
+            item["values"][field["id"]] = value
+        project["items"].append(item)
+        self.data.write_text(json.dumps(data))
+        return item
+
+    def value(self, title, item_id, field, number=None):
+        project = self.board(title, number)
+        f = self.field_of(project, field)
+        raw = next(i for i in project["items"] if i["id"] == item_id)["values"].get(f["id"])
+        if raw and "singleSelectOptionId" in raw:
+            return next(o["name"] for o in f["options"] if o["id"] == raw["singleSelectOptionId"])
+        return next(iter(raw.values())) if raw else None
+
+    def fv(self, field, value, *, issue=7, project=WORK_BOARD):
+        return {"project": project, "target": "issue", "issue": issue, "field": field, "value": value}
+
+    def card(self, **extra):
+        return {"main": MAIN, "repo": NAME, "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 5, **extra}
+
+    def run_card(self, cl=None, **extra):
+        return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+
+    def inputs(self, name):
+        return [json.loads(e["inputs"][0])["variables"] for e in self.calls() if self.name(e) == name]
+
+    def writes(self):
+        """I nomi delle chiamate che scrivono (mutazioni e REST che non sono `GET`)."""
+        out = []
+        for e in self.calls():
+            argv = e["argv"]
+            if argv[-1] == "graphql":
+                if json.loads(e["inputs"][0])["query"].lstrip().startswith("mutation"):
+                    out.append(self.name(e))
+            elif "--method" in argv and argv[argv.index("--method") + 1] != "GET":
+                out.append(self.name(e))
+        return out
+
+
+class ProjectChoiceTest(BoardsCase):
+    def test_duplicate_boards_pick_lowest(self):
+        # 100 Project che il filtro parziale di GitHub dà per primi (S5), poi tre col titolo esatto: la scelta legge
+        # tutte le pagine e prende il `number` più basso (decisione 7)
+        for n in range(100):
+            self.add_project(f"{WORK_BOARD} vecchia {n}", 200 + n)
+        self.add_project(WORK_BOARD, 45)
+        self.add_project(WORK_BOARD, 42)
+        self.add_project(WORK_BOARD, 47)
+        cl = self.clients()
+        found = ghops.find_project(cl, WORK_BOARD)
+        self.assertEqual(found, {"id": "PVT_42", "number": 42, "duplicates": 2})
+        self.assertEqual(self.names().count("FindProject"), 2)
+        self.assertEqual(ghops.find_or_create_project(self.clients(), WORK_BOARD)["id"], "PVT_42")
+        self.assertNotIn("CreateProject", self.names())
+        self.assertIsNone(ghops.find_project(self.clients(), "nessuna · tollgate"))
+        self.assertNotIn("CreateProject", self.names())             # `find_project` non crea mai
+
+
+class ColumnsTest(BoardsCase):
+    def test_columns_keep_ids(self):
+        project = self.add_project(WORK_BOARD, 41)
+        old = {o["name"]: o for o in project["fields"][0]["options"]}
+        self.add_issue_item(WORK_BOARD, 7, {"Status": "Todo"})
+        self.add_issue_item(WORK_BOARD, 8, {"Status": "Done"})
+        self.assertTrue(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+        options = self.options()
+        self.assertEqual([o["name"] for o in options], list(boardview.COLUMNS))
+        by_name = {o["name"]: o for o in options}
+        for ours, github in (("Da fare", "Todo"), ("In corso", "In Progress"), ("Fatto", "Done")):
+            with self.subTest(column=ours):
+                self.assertEqual((by_name[ours]["id"], by_name[ours]["color"]),
+                                 (old[github]["id"], old[github]["color"]))
+        self.assertEqual((by_name["In revisione"]["color"], by_name["Aspetta te"]["color"]), ("BLUE", "RED"))
+        described = {c.name: c.description for c in boardview.COLUMN_OPTIONS}
+        self.assertEqual({o["name"]: o["description"] for o in options}, described)
+        # S2: con gli `id` i valori delle schede restano
+        self.assertEqual(self.value(WORK_BOARD, "PVTI_41_7", "Status"), "Da fare")
+        self.assertEqual(self.value(WORK_BOARD, "PVTI_41_8", "Status"), "Fatto")
+        sent = self.inputs("SetOptions")[0]["options"]
+        self.assertEqual([o.get("id") for o in sent], [old["Todo"]["id"], old["In Progress"]["id"], None, None,
+                                                       old["Done"]["id"]])
+
+    def test_columns_keep_user_options(self):
+        self.add_project(WORK_BOARD, 41, status=(("Todo", "GREEN", "x"), ("Bloccato", "ORANGE", "mia colonna"),
+                                                 ("In corso", "PINK", "già nostra"), ("Done", "PURPLE", "y")))
+        self.add_issue_item(WORK_BOARD, 7, {"Status": "Bloccato"})
+        self.assertTrue(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+        options = self.options()
+        self.assertEqual([o["name"] for o in options], [*boardview.COLUMNS, "Bloccato"])
+        self.assertEqual(options[-1], {"id": "OPT_41_1", "name": "Bloccato", "color": "ORANGE",
+                                       "description": "mia colonna"})
+        self.assertEqual((options[1]["id"], options[1]["color"]), ("OPT_41_2", "PINK"))   # il colore dell'utente
+        self.assertEqual(self.value(WORK_BOARD, "PVTI_41_7", "Status"), "Bloccato")
+
+    def test_columns_idempotent(self):
+        self.add_project(WORK_BOARD, 41)
+        self.assertTrue(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+        before = self.options()
+        self.assertFalse(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+        self.assertEqual(self.options(), before)
+        self.assertEqual((self.names().count("FieldOptions"), self.names().count("SetOptions")), (2, 1))
+
+
+class HealTest(BoardsCase):
+    """La riparazione da sé di `set_field` (decisione 5, regole a, b, c), solo sui Project col titolo di tollgate."""
+
+    def test_set_field_heals_deleted_board(self):
+        cl = self.clients()
+        self.run_op("field_value", self.fv("Fase", {"text": "piano"}), cl)
+        data = self.read()
+        data["projects"][0]["deleted"] = True                  # l'utente cancella la bacheca
+        self.data.write_text(json.dumps(data))
+        self.clear_log()
+        cl = self.clients()                                     # lo svuotamento dopo
+        self.run_op("field_value", self.fv("Status", {"option": "Aspetta te"}), cl)
+        self.run_op("field_value", self.fv("Blocchi", {"number": 1}), cl)
+        names = self.names()
+        self.assertEqual([n for n in names if n in ("CreateProject", "LinkRepo", "SetOptions", "CreateField")],
+                         ["CreateProject", "LinkRepo", "SetOptions", "CreateField"])     # una volta per bacheca
+        project = self.board(WORK_BOARD)
+        self.assertEqual(project["links"], ["R_prova"])
+        self.assertEqual([o["name"] for o in self.options()], list(boardview.COLUMNS))
+        self.assertEqual(self.field_of(project, "Blocchi")["dataType"], "NUMBER")
+        item = project["items"][0]["id"]
+        self.assertEqual((self.value(WORK_BOARD, item, "Status"), self.value(WORK_BOARD, item, "Blocchi")),
+                         ("Aspetta te", 1))
+
+    def test_link_retried_after_transient(self):
+        self.add_project(WORK_BOARD, 41)
+        cl = self.clients()
+        self.run_op("field_value", self.fv("Fase", {"text": "piano"}), cl, last_error="transient")
+        self.run_op("field_value", self.fv("Taglia", {"text": "medio"}), cl, last_error="transient")
+        self.assertEqual((self.names().count("LinkRepo"), self.names().count("SetOptions")), (1, 1))
+        self.assertEqual(self.board(WORK_BOARD)["links"], ["R_prova"])
+        self.clear_log()
+        self.run_op("field_value", self.fv("Fase", {"text": "esecuzione"}))                 # senza `last_error`
+        self.run_op("field_value", self.fv("Fase", {"text": "revisione"}), last_error="rejected")
+        self.assertNotIn("LinkRepo", self.names())
+        self.assertNotIn("FieldOptions", self.names())
+        self.assertEqual(ghops.OPS["field_value"].clients, ("board", "agent"))
+
+    def test_set_field_heals_renamed_column(self):
+        self.add_project(WORK_BOARD, 41)
+        ghops.ensure_columns(self.clients(), {"id": "PVT_41"})
+        data = self.read()
+        status = data["projects"][0]["fields"][0]
+        renamed = next(o for o in status["options"] if o["name"] == "Aspetta te")
+        renamed["name"] = "Attesa"                              # l'utente rinomina la colonna
+        self.data.write_text(json.dumps(data))
+        self.clear_log()
+        made = self.run_op("field_value", self.fv("Status", {"option": "Aspetta te"}))
+        self.assertEqual(self.names().count("SetOptions"), 1)
+        self.assertEqual(self.names().count("FieldByName"), 2)        # riletto una volta dopo le colonne
+        self.assertEqual(self.value(WORK_BOARD, made["id"], "Status"), "Aspetta te")
+        self.assertIn({"id": renamed["id"], "name": "Attesa", "color": renamed["color"],
+                       "description": renamed["description"]}, self.options())
+        # un'opzione che non è una colonna resta una dipendenza che manca, dopo un solo giro
+        self.clear_log()
+        failed = self.failed("field_value", self.fv("Status", {"option": "Boh"}))
+        self.assertEqual(failed.error_class, "transient")
+        self.assertEqual((self.names().count("FieldOptions"), self.names().count("SetOptions")), (1, 0))
+
+    def test_set_field_heals_missing_field(self):
+        self.add_project(WORK_BOARD, 41)
+        cl = self.clients()
+        for name, value in (("Blocchi", {"number": 2}), ("Fase", {"text": "piano"})):
+            self.run_op("field_value", self.fv(name, value), cl)
+        project = self.board(WORK_BOARD)
+        self.assertEqual({n: self.field_of(project, n)["dataType"] for n in ("Blocchi", "Fase")},
+                         {"Blocchi": "NUMBER", "Fase": "TEXT"})
+        self.assertEqual(self.names().count("CreateField"), 2)
+        self.assertNotIn("LinkRepo", self.names())                # Project già esistente, voce nuova
+        failed = self.failed("field_value", self.fv("Altro", {"text": "x"}), cl)    # fuori da `WORK_FIELDS`
+        self.assertEqual(failed.error_class, "transient")
+        self.assertEqual(self.names().count("CreateField"), 2)
+
+    def test_heal_only_by_title(self):
+        other = boardview.project_title("altro")              # la bacheca di un altro repo
+        for title in (BOARD, other):
+            with self.subTest(title=title):
+                self.set()
+                self.add_project(title, 41)
+                cl = self.clients()
+                failed = self.failed("field_value", self.fv("Fase", {"text": "x"}, project=title), cl,
+                                     last_error="transient")
+                self.assertEqual(failed.error_class, "transient")
+                failed = self.failed("field_value", self.fv("Status", {"option": "Aspetta te"}, project=title), cl,
+                                     last_error="transient")
+                self.assertEqual(failed.error_class, "transient")
+                for name in ("CreateField", "LinkRepo", "FieldOptions", "SetOptions"):
+                    self.assertNotIn(name, self.names())
+                data = self.read()
+                data["projects"][0]["deleted"] = True
+                self.data.write_text(json.dumps(data))
+                self.failed("field_value", self.fv("Fase", {"text": "x"}, project=title), self.clients(),
+                            last_error="transient")
+                self.assertIn("CreateProject", self.names())
+                for name in ("CreateField", "LinkRepo", "FieldOptions", "SetOptions"):
+                    self.assertNotIn(name, self.names())
+                self.clear_log()
+
+    def test_foreign_repo_rejected(self):
+        self.add_project(WORK_BOARD, 41)
+        for kind, payload in (("field_value", self.fv("Fase", {"text": "x"})),
+                              ("field_value", self.fv("Status", {"option": "Aspetta te"})),
+                              ("repo_card", self.card())):
+            with self.subTest(kind=kind, field=payload.get("field")):
+                with self.assertRaises(ghops.ForeignRepo) as caught:
+                    self.run_op(kind, payload, issue=None if kind == "repo_card" else 7, owner="altro",
+                                last_error="transient")
+                self.assertIsInstance(caught.exception, ghops.CallFailed)
+                self.assertEqual((caught.exception.error_class, caught.exception.status), ("rejected", None))
+        self.assertEqual(self.writes(), [])
+        self.assertEqual([n for n in self.names() if n != "Viewer"], [])          # nessuna chiamata dopo il Viewer
+        # senza maiuscole: lo stesso account
+        made = self.run_op("repo_card", self.card(), issue=None, owner="PROVA")
+        self.assertEqual(made["written"], list(boardview.MAIN_FIELDS))
+        # una bacheca che non è di tollgate non si controlla (decisione 18: solo le bacheche di tollgate)
+        self.run_op("field", {"project": BOARD, "name": "Nota", "data_type": "TEXT"})
+        self.run_op("field_value", self.fv("Nota", {"text": "x"}, project=BOARD), owner="altro")
+
+    def test_new_ops_use_declared_clients(self):
+        # `board_scopes` di base (`project`): ogni chiamata nuova col suo client (heal, colonne, scheda del repo)
+        cl = self.clients()
+        self.run_op("field_value", self.fv("Status", {"option": "In corso"}), cl, last_error="transient")
+        self.run_card(cl)
+        ghops.item_values(cl, ghops.find_project(cl, WORK_BOARD), self.board(WORK_BOARD)["items"][0]["id"])
+        seen = set()
+        for entry in self.calls():
+            name = self.name(entry)
+            seen.add(name)
+            with self.subTest(name=name):
+                self.assertIn(ghqueries.CLIENT[name], (entry["auth"], "any"))
+        self.assertTrue({"FieldOptions", "SetOptions", "LinkRepo", "RepoCard", "BoardItems"} <= seen)
+        self.assertEqual(ghops.OPS["repo_card"].clients, ("board", "agent"))
+
+
+class ItemValuesTest(BoardsCase):
+    def test_item_values_by_field_name(self):
+        self.add_project(WORK_BOARD, 41, fields=({"id": "F_fase", "name": "Fase", "dataType": "TEXT"},
+                                                 {"id": "F_blocchi", "name": "Blocchi", "dataType": "NUMBER"},
+                                                 {"id": "F_giorno", "name": "Giorno", "dataType": "DATE"}))
+        data = self.read()
+        data["open_issues"][0]["assignees"] = ["prova"]       # un `{}` in più tra i valori
+        self.data.write_text(json.dumps(data))
+        item = self.add_issue_item(WORK_BOARD, 7, {"Status": "Done", "Fase": "piano", "Blocchi": 2})
+        self.set_value(WORK_BOARD, item["id"], "Giorno", {"date": "2026-11-30"})
+        values = ghops.item_values(self.clients(), {"id": "PVT_41"}, item["id"])
+        self.assertEqual(values, {"Title": "issue 7", "Status": "Done", "Fase": "piano", "Blocchi": 2})
+        self.assertEqual(ghops.item_values(self.clients(), {"id": "PVT_41"}, "PVTI_altro"), {})
+
+
+class RepoCardTest(BoardsCase):
+    """La scheda del repo sulla bacheca principale (decisioni 6, 7, 18)."""
+
+    def card_item(self, number=None):
+        project = self.board(MAIN, number)
+        mark = ghops.marker("repo_card", self.target("repo_card", issue=None).key)
+        return next(i for i in project["items"] if mark in i["draft"]["body"])
+
+    def card_values(self, number=None):
+        item = self.card_item(number)
+        return {name: self.value(MAIN, item["id"], name) for name in boardview.MAIN_FIELDS}
+
+    def test_repo_card_first_time_creates_board(self):
+        made = self.run_card()
+        project = self.board(MAIN)
+        self.assertEqual({f["name"]: f["dataType"] for f in project["fields"] if f["name"] != "Status"},
+                         dict(boardview.MAIN_FIELDS))
+        item = self.card_item()
+        mark = ghops.marker("repo_card", self.target("repo_card", issue=None).key)
+        self.assertEqual((item["draft"]["title"], item["draft"]["body"]),
+                         (NAME, f"https://github.com/{OWNER}/{NAME}\n\n{mark}"))
+        self.assertEqual(made, {"id": item["id"], "written": list(boardview.MAIN_FIELDS), "duplicates": 0,
+                                "duplicate_cards": 0})
+        self.assertEqual(self.names().count("CreateField"), 6)
+        # un Project «tollgate» già esistente si adotta e riceve solo i campi che mancano
+        self.set()
+        self.clear_log()
+        self.add_project(MAIN, 41, fields=({"id": "F_ci", "name": "CI", "dataType": "TEXT"},
+                                           {"id": "F_fase", "name": "Fase", "dataType": "TEXT"}))
+        self.run_card()
+        self.assertNotIn("CreateProject", self.names())
+        self.assertEqual([v["name"] for v in self.inputs("CreateField")],
+                         [n for n in boardview.MAIN_FIELDS if n not in ("CI", "Fase")])
+        self.assertEqual(self.card_values()["CI"], "nessuna")
+
+    def test_repo_card_values(self):
+        rows = [_row(n) for n in range(1, 13)] + [_row(n, state="closed") for n in range(13, 31)]
+        rows[0]["assignees"] = ["prova"]
+        rows[1]["assignees"] = ["Prova", "altro"]
+        rows[2]["assignees"] = ["altro"]
+        rows[13]["assignees"] = ["prova"]                       # chiusa: non conta
+        rows[6]["sub_issues"] = [9013, 9014, 9001, 9002, 9003]  # #7: 2 chiuse di 5
+        rows[4]["sub_issues"] = [9015]                          # #5: stessa attività di #7, numero più basso
+        rows[7]["sub_issues"] = [9016, 9017]                    # #8: attività più vecchia
+        rows[14]["sub_issues"] = [9018]                         # #15: chiusa, attività più recente
+        rows[8]["sub_issues"] = [9019]                          # #9: media, attività più recente
+        rows.append(_row(31, pull_request={"url": "u"}, assignees=["prova"]))      # una PR non conta
+        self.set(open_issues=rows, repository={"default_branch_rollup": "SUCCESS"})
+        self.add_project(WORK_BOARD, 41, fields=({"id": "F_taglia", "name": "Taglia", "dataType": "TEXT"},
+                                                 {"id": "F_ultima", "name": "Ultima attività", "dataType": "TEXT"}))
+        for number, size, last in ((7, "grande", "2026-11-30 10:00"), (5, "grande", "2026-11-30 10:00"),
+                                   (8, "grande", "2026-11-29 23:00"), (15, "grande", "2026-11-30 12:00"),
+                                   (9, "medio", "2026-11-30 12:00")):
+            self.add_issue_item(WORK_BOARD, number, {"Taglia": size, "Ultima attività": last})
+        self.run_card()
+        self.assertEqual(self.card_values(), {"Issue chiuse": "18/30 (60%)", "Fette": "2/5 (40%)",
+                                              "Fase": "esecuzione", "Aspettano te": 2,
+                                              "Ultima attività": "2026-11-30 14:00", "CI": "verde"})
+        self.assertEqual(self.inputs("RepoCard")[0], {"owner": OWNER, "name": NAME, "login": "prova"})
+        self.assertEqual([v["title"] for v in self.inputs("CreateProject")], [MAIN])    # solo la principale
+
+    def test_repo_card_writes_only_changes(self):
+        self.run_card()
+        self.clear_log()
+        made = self.run_card()
+        self.assertEqual(made["written"], [])
+        self.assertEqual(self.writes(), [])
+        self.update(repository={"default_branch_rollup": "FAILURE"})
+        self.clear_log()
+        made = self.run_card(last="2026-11-30 14:30")
+        self.assertEqual(made["written"], ["Ultima attività", "CI"])
+        self.assertEqual(self.writes(), ["SetField", "SetField"])
+        self.assertEqual(self.card_values()["CI"], "rossa")
+        # nessun lavoro aperto: `Fase` vuota diventa `—`
+        made = self.run_card(phase="", last="2026-11-30 15:00")
+        self.assertEqual(made["written"], ["Fase", "Ultima attività"])
+        self.assertEqual(self.card_values()["Fase"], boardview.NONE_LABEL)
+
+    def test_repo_card_older_activity_does_not_overwrite(self):
+        self.run_card(last="2026-11-30 15:00", phase="esecuzione")
+        made = self.run_card(last="2026-11-30 14:00", phase="revisione")
+        self.assertEqual(made["written"], [])
+        self.assertEqual((self.card_values()["Fase"], self.card_values()["Ultima attività"]),
+                         ("esecuzione", "2026-11-30 15:00"))
+        made = self.run_card(last="2026-11-30 15:00", phase="revisione")             # uguale: non più recente
+        self.assertEqual(made["written"], [])
+        made = self.run_card(last="2026-11-30 16:00", phase="revisione")
+        self.assertEqual(made["written"], ["Fase", "Ultima attività"])
+        self.assertEqual((self.card_values()["Fase"], self.card_values()["Ultima attività"]),
+                         ("revisione", "2026-11-30 16:00"))
+        # un valore sulla scheda che non è un'ora (scritto a mano) non ferma la scrittura
+        self.set_value(MAIN, self.card_item()["id"], "Ultima attività", {"text": "ieri"})
+        made = self.run_card(last="2026-11-30 13:00", phase="piano")
+        self.assertEqual(made["written"], ["Fase", "Ultima attività"])
+
+    def test_repo_card_without_project_board(self):
+        self.add_project(f"{WORK_BOARD} vecchia", 41)        # trovato dalla ricerca parziale, titolo diverso
+        made = self.run_card()
+        self.assertIn("Fette", made["written"])
+        self.assertEqual(self.card_values()["Fette"], boardview.NONE_LABEL)
+        self.assertEqual(sorted(p["title"] for p in self.read()["projects"]), sorted([f"{WORK_BOARD} vecchia", MAIN]))
+        self.assertEqual([v["title"] for v in self.inputs("CreateProject")], [MAIN])
+
+    def test_repo_card_reports_duplicates(self):
+        self.update(board_viewer=BOARD_VIEWER)
+        self.add_project(MAIN, 50)
+        self.add_project(MAIN, 44)
+        mark = ghops.marker("repo_card", self.target("repo_card", issue=None).key)
+        data = self.read()
+        project = next(p for p in data["projects"] if p["number"] == 44)
+        for n, creator in ((1, "bacheca"), (2, "bacheca"), (3, "prova")):     # l'ultima è di un altro autore
+            project["items"].append({"id": f"PVTI_d{n}", "type": "DRAFT_ISSUE", "values": {},
+                                     "draft": {"id": f"DI_d{n}", "title": NAME, "creator": creator,
+                                               "body": f"https://github.com/{OWNER}/{NAME}\n\n{mark}"}})
+        self.data.write_text(json.dumps(data))
+        made = self.run_card()
+        self.assertEqual((made["id"], made["duplicates"], made["duplicate_cards"]), ("PVTI_d1", 1, 1))
+        self.assertNotIn("AddDraft", self.names())
+        self.assertEqual(self.board(MAIN, 50)["fields"][1:], [])              # l'altro Project non si tocca
+        self.assertEqual(self.value(MAIN, "PVTI_d1", "Fase", 44), "esecuzione")
+
+
+class DraftBodyTest(BoardsCase):
+    def test_draft_body_normalized_compare(self):
+        self.run_op("project", {"title": BOARD})
+        mark = ghops.marker("draft", self.target("draft").key)
+        self.add_draft_item("corpo\r\n\r\n" + mark + "\r\n ", "prova", title="Bozza")
+        self.clear_log()
+        self.run_op("draft", {"project": BOARD, "title": "Bozza", "body": "corpo"})
+        self.assertNotIn("UpdateDraft", self.names())
+        self.run_op("draft", {"project": BOARD, "title": "Bozza", "body": "corpo nuovo"})
+        self.assertEqual(self.names().count("UpdateDraft"), 1)
+        # la scheda del repo: lo stesso confronto
+        self.run_card()
+        data = self.read()
+        item = next(i for p in data["projects"] if p["title"] == MAIN for i in p["items"])
+        item["draft"]["body"] = item["draft"]["body"].replace("\n", "\r\n") + "\n"
+        self.data.write_text(json.dumps(data))
+        self.clear_log()
+        self.run_card()
+        self.assertEqual(self.writes(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
