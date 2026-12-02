@@ -1,14 +1,14 @@
 # Le bacheche su GitHub
 
-tollgate può scrivere su GitHub per tenere aggiornata una bacheca dei lavori (un Project di GitHub). Questa pagina spiega le fondamenta: il token, la coda delle scritte, i comandi `board`, cosa esce dalla macchina e cosa no, e che cosa protegge il file del token.
+tollgate può scrivere su GitHub per tenere aggiornate due bacheche dei lavori (due Project di GitHub): una per tutti i tuoi repo e una per ogni repo. Questa pagina spiega le due bacheche, il token, la coda delle scritte, i comandi `board`, cosa esce dalla macchina e cosa no, e che cosa protegge il file del token.
 
-Per ora c'è solo la base. Nessuna parte di tollgate mette ancora scritte nella coda: le bacheche vere, le schede e gli avvisi arrivano con le fette successive (C4b e C5). I comandi e i controlli descritti qui funzionano già.
+Con il token nel suo file, tollgate mette già le scritte in coda da solo: alla fine degli hook di un repo attivo calcola le schede dallo stato locale e le manda a GitHub. Come sono fatte le bacheche, quando si aggiornano e quanto costano è in [Le due bacheche](#le-due-bacheche).
 
 Nei comandi, `<programma>` è il programma del plugin: `python3` seguito dal percorso di `bin/tollgate`, tra virgolette se contiene spazi. I messaggi di tollgate scrivono già il percorso giusto per te.
 
 ## Il token delle bacheche
 
-Le bacheche di un account personale si toccano solo con un token classico di GitHub (**Tokens (classic)**). Serve un token con gli scope `project` e `repo` (uno scope è un permesso del token: `project` vuol dire «può toccare le bacheche», `repo` «può toccare i repo») e una scadenza. Senza `repo` GitHub non mette sulla bacheca le issue di un repo privato e non collega la bacheca al repo. La conseguenza: chi prende il file del token prende l'accesso pieno a tutti i tuoi repo, non solo alle bacheche. La difesa vera è una sola, i permessi del file (vedi sotto). I token a grana fine (`github_pat_…`) non vanno bene: GitHub non dà loro le bacheche di un utente. Il token serve solo per le bacheche. Issue, commenti e assegnazioni passano dal `gh` che l'agente usa già.
+Le bacheche di un account personale si toccano solo con un token classico di GitHub (**Tokens (classic)**). Serve un token con gli scope `project` e `repo` (uno scope è un permesso del token: `project` vuol dire «può toccare le bacheche», `repo` «può toccare i repo») e una scadenza. Senza `repo` GitHub non mette sulla bacheca le issue di un repo privato e non collega la bacheca al repo. La conseguenza: chi prende il file del token prende l'accesso pieno a tutti i tuoi repo, non solo alle bacheche. La difesa vera è una sola, i permessi del file (vedi sotto). I token a grana fine (`github_pat_…`) non vanno bene: GitHub non dà loro le bacheche di un utente. tollgate lo usa solo per le bacheche. Issue, commenti e assegnazioni passano dal `gh` che l'agente usa già.
 
 ### Dove sta
 
@@ -60,16 +60,148 @@ tollgate: bacheche: coda ferma: token rifiutato: <programma> board token set
 
 Fai un token nuovo su GitHub, salvalo con `board token set` e poi lancia `<programma> board sync`, che riprova subito. `board token set` toglie anche il blocco «token rifiutato» e lo dice con `bacheche: coda di nuovo attiva`.
 
-## Accendere e spegnere: `[board] enabled`
+## Le due bacheche
 
-Nel `tollgate.toml` di un repo:
+Le bacheche sono Project del tuo account GitHub: le trovi nella scheda **Projects** del tuo profilo. tollgate le riconosce dal titolo, non da una prova di averle create lui: un Project tuo che ha già uno dei due titoli viene usato, e tollgate ci mette le sue colonne e i suoi campi.
+
+### La bacheca principale: `tollgate`
+
+Un Project intitolato `tollgate`, uno per account. Ha una scheda per ogni repo in cui tollgate lavora: una bozza con il nome del repo come titolo e il link `https://github.com/<proprietario>/<repo>` nel corpo. I campi:
+
+- `Issue chiuse`: `<chiuse>/<totali> (<p>%)`, le issue del repo senza le PR.
+- `Fette`: le sotto-issue chiuse sul totale, nella stessa forma, per l'issue del lavoro grande aperto con l'`Ultima attività` più recente sulla bacheca del repo; `—` senza un lavoro grande aperto o senza la bacheca del repo.
+- `Fase`: la fase del lavoro aperto con il numero d'issue più basso, `—` senza lavori aperti. È una scelta fissa: con due lavori aperti la scheda non salta dall'uno all'altro, ma ne mostra uno solo.
+- `Aspettano te`: le issue aperte del repo assegnate al login del `gh` dell'agente. Conta le issue, non le cose: un lavoro con tre domande vale 1. Per ora, fino a C4b-2 tollgate non assegna: il numero conta solo le assegnazioni fatte da te.
+- `Ultima attività`: `AAAA-MM-GG HH:MM`, in ora UTC: l'ultimo evento di un lavoro del repo, o l'ora dell'hook se il repo non ha ancora lavori. Si scrive solo se è più recente di quella sulla scheda: con due computer vince l'attività più recente.
+- `CI`: `verde`, `rossa`, `in corso` o `nessuna`, lo stato dei controlli dell'ultimo commit del ramo predefinito.
+
+`Issue chiuse`, `Aspettano te` e `CI` si leggono da GitHub quando la scheda parte, `Fette` dalla bacheca del repo; `Fase` e `Ultima attività` vengono dallo stato locale.
+
+### La bacheca del repo: `<repo> · tollgate`
+
+Un Project per repo, intitolato con il nome del repo seguito da `· tollgate` (per esempio `mio-sito · tollgate`) e collegato al repo. Le sue schede sono le issue vere dei lavori, ma solo dei lavori medi e grandi: i lavori piccoli non hanno scheda. Un lavoro che aveva già la scheda e scende a piccolo (con `approve size`) la tiene fino a `Fatto`. Con `[board] project_board = false` questa bacheca non riceve niente (vedi [Accendere e spegnere](#accendere-e-spegnere)).
+
+Le colonne sono le opzioni del campo `Status`:
+
+- `Fatto`: il lavoro è chiuso, unito o abbandonato.
+- `Aspetta te`: qualcosa aspetta te. L'approvazione del piano, una PR aperta da unire, una domanda senza risposta, un blocco aperto, un comando con effetti fuori dalla macchina fermato in attesa del tuo sì. Ogni blocco aperto conta, anche uno che non ti chiede niente.
+- `In revisione`: il lavoro è in revisione.
+- `In corso`: tutto il resto.
+- `Da fare`: tollgate non la usa. È per le schede che metti tu.
+
+Lo `Status` di una scheda lo scrive tollgate: se la sposti a mano, tollgate la rimette nella sua colonna al prossimo cambio.
+
+I campi della scheda:
+
+- `Fase`: `spec`, `piano`, `approvazione del piano`, `esecuzione`, `revisione`, `PR aperta`, `bloccato`, `chiuso`;
+- `A chi tocca`: `te`, `agente` o `una tua decisione`;
+- `Livello` e `Taglia` (`piccolo`, `medio`, `grande`);
+- `Task`: `<fatti>/<totali>` dei task del piano, solo il numero (i titoli dei task non escono);
+- `Revisione`: `ok`, `da correggere (<n> rilievi)`, `aspetta te`, oppure `—`;
+- `Blocchi`: quanti blocchi sono aperti;
+- `Token (migliaia)`: i token spesi dai subagenti, in migliaia;
+- `PR`: `#<n> aperta`, `#<n> unita`, `#<n> chiusa` oppure `—`;
+- `Ultima attività`: l'ultimo evento del lavoro, in ora UTC.
+
+Sulla scheda ci sono solo questi valori: niente commenti, niente storia.
+
+### La vista «Board»
+
+tollgate non crea viste. Un Project nuovo si apre come tabella: per vedere le colonne, cambia il layout della vista in **Board**. È un clic per bacheca, da fare una volta.
+
+### La riparazione da sé
+
+Se manca un campo di tollgate (per esempio l'hai cancellato), tollgate lo ricrea alla scritta dopo. Se manca la colonna che serve a una scheda, la rimette.
+
+Quando crea la bacheca del repo, e dopo ogni fallimento di una voce, tollgate la ricollega al repo e rimette a posto le colonne. Rinomina le colonne di GitHub `Todo`, `In Progress` e `Done` in `Da fare`, `In corso` e `Fatto`, tenendo il loro colore, aggiunge `In revisione` e `Aspetta te`, e rimette le colonne tue dopo le sue cinque. Le tue le riscrive com'erano, con lo stesso nome, colore e descrizione: nessuna scheda perde il valore. Siccome questo succede dopo ogni fallimento, una colonna tua messa in mezzo alle sue prima o poi torna in fondo. Un collegamento al repo tolto a mano torna alla prossima riparazione.
+
+Un caso raro: se due computer creano insieme la stessa bacheca, possono cancellarsi a vicenda le colonne nuove, e le schede che erano in `Aspetta te` restano senza colonna, senza errori, fino al loro prossimo cambio.
+
+### Quando si aggiornano
+
+Alla fine di ogni hook di un repo attivo, con o senza un lavoro, tollgate guarda se dall'ultimo giro c'è un evento nuovo. Se c'è, ricalcola dallo stato locale le schede di quel repo e mette in coda solo i campi cambiati. Il giro non usa la rete e non cambia l'esito dell'hook: un suo errore finisce in `board-errors.log`. Poi lo svuotamento manda la coda a GitHub: al più ogni 30 secondi, ma subito quando cambia una colonna o la `Fase` della scheda del repo.
+
+Un comando che lanci tu dal terminale non fa girare hook: dopo un comando dal terminale la scheda si aggiorna al primo hook in quel repo. `board sync` da solo svuota la coda ma non ricalcola le schede.
+
+Due campi della scheda del lavoro, `Token (migliaia)` e `Ultima attività`, partono da soli al più ogni 10 minuti, oppure subito insieme a un altro campo cambiato. Lo stesso vale per `Ultima attività` della scheda del repo, se la `Fase` non cambia. Questi campi possono quindi restare indietro fino al prossimo evento nel repo dopo i 10 minuti: se il lavoro si ferma, mostrano il valore di prima.
+
+Quando un lavoro si chiude, la sua scheda va in `Fatto`, con la `Fase` `chiuso` e la `PR`. I lavori chiusi prima che le bacheche girassero in quel repo non entrano.
+
+### Quanto costano
+
+Ogni campo cambiato è una voce della coda e una scrittura su GitHub. La prima voce di una scheda in uno svuotamento aggiunge anche l'issue alla bacheca (GitHub non la aggiunge due volte). Le letture che servono (la bacheca, i campi, l'issue, il tuo account) si fanno una volta per svuotamento. Tra due scritture passa almeno un secondo. Un cambio di colonna di solito sono due o tre scritture: `Status`, `A chi tocca` e a volte `Fase`.
+
+La scheda del repo, ogni volta che parte, legge da GitHub le issue e i controlli del repo e le schede delle due bacheche (tutte le pagine), poi scrive solo i campi cambiati.
+
+La prima volta costa di più. Una bacheca del repo nuova, con il collegamento, le colonne, i dieci campi e la prima scheda, fa circa 25 scritture. La bacheca principale nuova, con i sei campi e la prima scheda, una quindicina.
+
+Una lettura prende al più 30 valori per scheda: bastano ai campi di tollgate e a quelli di GitHub. Se aggiungi molti campi tuoi, alcuni valori possono restare fuori dalla lettura: oltre ai campi tuoi, anche `Taglia` o `Ultima attività` della bacheca del repo, e allora `Fette` sulla bacheca principale può dire `—` o guardare un altro lavoro.
+
+### Quando la scheda resta indietro
+
+- Fino a C4b-2, la prossima parte delle bacheche, due computer con lo stesso lavoro aperto si scrivono sopra la stessa scheda: vince l'ultimo che svuota la coda.
+- Una PR chiusa senza merge resta «`#n aperta`» finché il lavoro non riparte o non si chiude.
+- Dopo un merge fatto dal sito di GitHub la scheda resta in `Aspetta te` con «`#n aperta`» finché non gira `sync` di quel lavoro (o `start`, `open-pr`, `finish check`). Il rimedio è lanciare `/tollgate:sync`.
+- Una domanda chiusa con Esc tiene la scheda in `Aspetta te` finché il lavoro non riceve un atto o una sessione nuova, o non si chiude.
+- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché l'agente non fa altro o tu non rispondi. Se dopo il veto l'agente fa solo letture, o tu rispondi in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte.
+- Con due versioni di tollgate che usano la stessa cartella di stato (per esempio un aggiornamento a metà), lo svuotamento fatto dalla versione più vecchia non manda le voci di un tipo che non conosce, e con loro si fermano anche le voci dopo dello stesso lavoro: partono quando svuota la versione nuova. Una versione di tollgate più vecchia di queste bacheche invece le abbandona: le rimette in attesa `board retry`.
+
+### Doppioni
+
+Due computer che lavorano insieme possono creare due volte la stessa cosa.
+
+- Due Project `tollgate`: tollgate usa quello col numero più basso, e `board status` dice `bacheche: <n> Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa quello col numero più basso)`.
+- Due schede dello stesso repo sulla bacheca principale: tollgate scrive sulla prima nell'ordine di GitHub, e `board status` dice `bacheche: <repo>: <n> schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)`.
+- Due bacheche dello stesso repo: tollgate usa quella col numero più basso. Oggi `board status` non lo dice.
+
+I doppioni si cancellano a mano, su GitHub. In queste righe `<repo>` è il repo nella forma `github.com/<proprietario>/<nome>`.
+
+### Scritte rifiutate dal filtro
+
+Nei campi tollgate scrive solo valori da elenchi chiusi, numeri, date e `#<n>`. L'unico testo che può fermare il filtro è il nome del repo, che sta nel titolo della scheda del repo e nel titolo della bacheca del repo. Un repo il cui nome contiene come parola il tuo nome utente o il nome della macchina (per esempio `mario-sito` se il tuo nome utente è `mario`) resta fuori da tutte e due le bacheche: il filtro rifiuta le sue scritte (vedi [cosa il filtro ferma anche quando è innocuo](#cosa-il-filtro-ferma-anche-quando-è-innocuo)).
+
+tollgate ricorda una scritta rifiutata e non la ripropone uguale; ci riprova quando cambia. `board status` le conta per repo: `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)`, con i codici del filtro (per il nome utente `user`, per il nome della macchina `host`).
+
+### Repo di altri account
+
+tollgate scrive solo per i repo del tuo account: il proprietario del repo deve essere il login del `gh` dell'agente. Per un repo di un altro account, anche di un'organizzazione, le voci si chiudono senza mandare niente e il repo viene segnato: da lì tollgate non calcola più le sue schede. Queste voci non contano tra le abbandonate. `board status` lo dice così: `bacheche: <repo>: repo di un altro account, niente scritte: se adesso è tuo <programma> board retry`. Se il repo passa al tuo account, `board retry` toglie il segno e rimette in attesa le sue voci.
+
+## Accendere e spegnere
+
+### La prima volta
+
+Dopo l'aggiornamento del plugin, se il token è già nel suo file, le bacheche partono da sole: al primo hook in un repo attivo del tuo account, con o senza un lavoro aperto, tollgate mette in coda la scheda del repo, e lo svuotamento crea (o adotta) la bacheca principale. La bacheca del repo nasce con la prima scheda di un lavoro medio o grande. I lavori già aperti ricevono la scheda al primo hook; quelli già chiusi no.
+
+I documenti con cui tollgate chiede a GitHub di toccare le bacheche sono nuovi: dove c'era, copiano un documento già visto da GitHub in una prova, ma insieme non sono mai stati provati su GitHub vero. Per questo la prima volta è anche la prima prova vera: il tuo uso. Se un documento è sbagliato, le voci restano da riprovare o vengono abbandonate, e `board status` lo mostra, finché una versione di tollgate non lo corregge. Le scritture che cambiano qualcosa che esiste già toccano solo i Project con i due titoli di tollgate.
+
+Se vuoi tenere spento qualche repo, decidilo prima di aggiornare il plugin: metti la riga qui sotto nel `tollgate.toml` di quei repo, uniscila sul ramo predefinito e mandala a GitHub, poi aggiorna.
+
+### Spegnere
+
+Due interruttori:
+
+- **Tutto, subito, sulla tua macchina**: `<programma> board token remove`, dal tuo terminale. Spegne le bacheche su tutti i repo. Le voci in coda restano ferme: senza token non parte niente.
+- **Un repo solo**: nel `tollgate.toml` del repo
+
+  ```toml
+  [board]
+  enabled = false
+  ```
+
+  unito sul ramo predefinito e mandato a GitHub. Vale per i lavori che partono dopo, non per i lavori già aperti: ognuno legge la configurazione dalla sua base. La configurazione che vale è quella del lavoro che fa scattare l'aggiornamento (senza un lavoro, quella del ramo predefinito), quindi `enabled = false` vale del tutto quando i lavori aperti prima sono chiusi. Le voci già in coda partono lo stesso.
+
+Non c'è un interruttore locale per un repo solo: per spegnere un repo subito si spegne tutto con `board token remove`.
+
+`enabled = true` è il valore predefinito. Senza token la coda è comunque spenta, quindi non serve cambiare niente se le bacheche non ti interessano.
+
+La bacheca del repo ha un interruttore suo:
 
 ```toml
 [board]
-enabled = true
+project_board = false
 ```
 
-`true` è il valore predefinito. Senza token la coda è comunque spenta, quindi non serve cambiare niente se le bacheche non ti interessano. Con `enabled = false` tollgate non mette in coda niente per quel repo. Le voci già in coda partono lo stesso. Per fermare tutto, su tutti i repo, c'è `board token remove`.
+Con `false` le schede dei lavori non partono più; la scheda del repo sulla bacheca principale resta, e `Fette` guarda solo ciò che è rimasto sulla bacheca del repo (`—` se non c'è). Le schede già sulla bacheca del repo restano com'erano. Vale come `enabled`: dalla base del lavoro, e dal ramo predefinito per i lavori nuovi. Tutte e due le chiavi vogliono `true` o `false`: un altro valore è un errore di configurazione.
 
 ## La coda
 
@@ -112,7 +244,7 @@ Li lanci tu dal terminale. Sono comandi del coordinatore (la sessione principale
 
 ### `board status`
 
-Stampa quattro righe ed esce sempre con 0. La prima è una di queste:
+Stampa quattro righe, più le righe delle bacheche se ce ne sono, ed esce sempre con 0. La prima è una di queste:
 
 - `bacheche: coda attiva`
 - `bacheche: coda spenta: token delle bacheche assente`
@@ -127,7 +259,14 @@ Poi:
 - `voci abbandonate: <k>`, e se sono più di zero `: per rimetterle in attesa <programma> board retry`;
 - `ultima scritta: <ora>` oppure `ultima scritta: nessuna`.
 
-Con `--json` stampa gli stessi dati in JSON, gli stessi del campo `queue` della fotografia ([gestionale](gestionale.md)).
+Poi, se ci sono, le righe delle bacheche, spiegate in [Le due bacheche](#le-due-bacheche):
+
+- `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)` (una sola: `1 scritta rifiutata dal filtro`);
+- `bacheche: <repo>: repo di un altro account, niente scritte: se adesso è tuo <programma> board retry`;
+- `bacheche: <n> Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa quello col numero più basso)`;
+- `bacheche: <repo>: <n> schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)`.
+
+Con `--json` stampa gli stessi dati della coda in JSON, senza queste righe, gli stessi del campo `queue` della fotografia ([gestionale](gestionale.md)).
 
 `coda attiva` non vuol dire che il token funziona. `board status` guarda solo se il file c'è ed è protetto, non lo apre. Se il file c'è ma il contenuto non è un token valido (per esempio è vuoto), `board status` dice comunque `coda attiva`. Lo dicono `board sync`, con `token delle bacheche: non leggibile`, e `board token check`. Se le voci non partono, prova `board sync` o `board token check`.
 
@@ -147,7 +286,7 @@ Dopo `gh auth login` o `board token set`, `board sync` riprova subito.
 
 ### `board retry`
 
-`<programma> board retry` rimette in attesa tutte le voci abbandonate; `board retry --id N` solo la voce `N`. Stampa `bacheche: 1 voce rimessa in attesa` o `bacheche: <n> voci rimesse in attesa` ed esce con 0. Con un `--id` che non è abbandonato, o che non esiste: `bacheche: la voce N non è abbandonata o non esiste`, ed esce con 1.
+`<programma> board retry` rimette in attesa tutte le voci abbandonate, e toglie il segno ai repo di altri account rimettendo in attesa le loro voci chiuse senza invio; `board retry --id N` solo la voce `N`. Stampa `bacheche: 1 voce rimessa in attesa` o `bacheche: <n> voci rimesse in attesa` ed esce con 0. Con un `--id` che non è abbandonato né chiuso per un repo di altri, o che non esiste: `bacheche: la voce N non è abbandonata né chiusa per un repo di altri, o non esiste`, ed esce con 1.
 
 ### `board drain`
 
@@ -218,7 +357,7 @@ Il filtro non vede tutto. Passano:
 - un nome utente con uno spazio dentro si riconosce solo se nel testo è scritto con lo stesso spazio;
 - i caratteri invisibili di formato si ignorano nel confronto ma restano nel testo che esce; uno di questi caratteri che invece si vede può nascondere un nome attaccato a un'altra parola;
 - una chiave non prevista, con un nome semplice, compare nel registro degli eventi (le chiavi le scrive il codice di tollgate, non tu);
-- i valori dei campi di una bacheca non hanno le menzioni (`@nome`) spente come i titoli e i corpi: lo verificherà C4b.
+- i valori dei campi di una bacheca non hanno le menzioni (`@nome`) spente come i titoli e i corpi; non serve, perché tollgate ci scrive solo valori da elenchi chiusi, numeri, ore `AAAA-MM-GG HH:MM` e `#<n>`, e lo prova un test (`test_card_values_only_safe_values`).
 
 ## Il file del token: che cosa ferma la protezione e che cosa no
 

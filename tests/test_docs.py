@@ -172,13 +172,53 @@ class DocsTest(unittest.TestCase):
         for code in ("`symlink`", "`not_file`", "`owner`", "`mode`", "`dir`", "`dir_mode`"):
             with self.subTest(code=code):
                 self.assertTrue(code in flat, code)
+        # C4b-1 (Task 7): le due bacheche, quando si aggiornano, la prima volta e come spegnere (decisioni 16 e 19),
+        # i limiti scritti (decisioni 4, 6, 11, 12) e le parole che `board status` e `board retry` stampano.
+        for needle in ("[board] project_board", "Aspetta te", "Aspettano te", "· tollgate", "Board",
+                       "rifiutate dal filtro", "ramo predefinito", "lavori già aperti", "board token remove",
+                       "la prima volta", "fino a C4b-2 tollgate non assegna: il numero conta solo le assegnazioni "
+                       "fatte da te", "si scrivono sopra la stessa scheda", "fino al prossimo evento",
+                       "aperti prima sono chiusi",
+                       # le colonne e i campi, con i nomi del codice
+                       "Da fare", "In corso", "In revisione", "Fatto", "A chi tocca", "Token (migliaia)",
+                       "Issue chiuse", "Fette", "Ultima attività", "`CI`",
+                       # carry del Task 7: riparazione, doppioni, terminale, repo col nome utente, prima prova
+                       "dopo le sue cinque", "la prima nell'ordine di GitHub", "al primo hook",
+                       "non ricalcola le schede", "contiene come parola", "30 valori",
+                       "tollgate lo usa solo per le bacheche",
+                       # le righe di `board status` e `board retry` (`bin/tollgate_core/board_cli.py`)
+                       "repo di un altro account, niente scritte: se adesso è tuo",
+                       "(doppioni, da cancellare a mano: tollgate usa quello col numero più basso)",
+                       "schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)",
+                       "non è abbandonata né chiusa per un repo di altri, o non esiste"):
+            with self.subTest(c4b=needle):
+                self.assertTrue(needle in flat, needle)
+        for old in ("Per ora c'è solo la base", "lo verificherà C4b", "Il token serve solo per le bacheche",
+                    "Stampa quattro righe ed esce", "non è abbandonata o non esiste"):
+            with self.subTest(old=old):
+                self.assertNotIn(old, flat)
+        self.assertIn("`repo_card`", gestionale)
+        self.assertIn("`foreign`", gestionale)
+        self.assertIn("project_board", comandi)
+
+    def test_boards_page_part1_only(self):
+        """C4b-1: le pagine d'uso non parlano della parte 2 (avvisi su Telegram, allineamento, campo `Macchina`),
+        salvo le frasi «fino a C4b-2 …» della pagina delle bacheche. Il Task 15 toglie questo test."""
+        for path in (USO / "bacheche.md", USO / "comandi.md", USO / "gestionale.md"):
+            text = path.read_text(encoding="utf-8")
+            for needle in ("telegram", "board align", "notify-wait", "board notify"):
+                with self.subTest(file=path.name, needle=needle):
+                    self.assertNotIn(needle, text.casefold())
+            with self.subTest(file=path.name, needle="Macchina"):
+                self.assertNotIn("Macchina", text)
 
     def test_no_page_promises_project_only(self):
         """C4b, decisione 2: il token vuole `project` e `repo`. Nessuna pagina d'uso, né il passo del token di
         `/tollgate:setup`, né i messaggi di `board_cli` e del filtro del file del token promettono ancora la
         difesa del solo `project`; fa eccezione la nota datata del 30/11/2026 di `bacheche.md`, che racconta
         il passato."""
-        forbidden = ("solo scope", "il solo `project`", "il solo project", "**solo** `project`", "basta project")
+        forbidden = ("solo scope", "il solo `project`", "il solo project", "**solo** `project`", "basta project",
+                     "solo `project`", "solo lo scope")
         note = "Nota del 30/11/2026"
         files = [*sorted(USO.glob("*.md")), ROOT / "skills" / "setup" / "SKILL.md",
                  ROOT / "bin" / "tollgate_core" / "board_cli.py", ROOT / "bin" / "tollgate_checks" / "token_file.py"]
