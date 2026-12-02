@@ -29,8 +29,8 @@ from __future__ import annotations
 import hashlib
 import re
 import time
-from datetime import datetime
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -136,8 +136,18 @@ def _with_marker(body: str, mark: str) -> str:
 
 def _same_body(found, wanted: str) -> bool:
     """Il corpo di una bozza confrontato dopo `\r\n` → `\n` e `strip()`: GitHub può dare gli a capo di Windows."""
-    norm = lambda text: text.replace("\r\n", "\n").strip()          # noqa: E731
+    def norm(text: str) -> str:
+        return text.replace("\r\n", "\n").strip()
     return isinstance(found, str) and norm(found) == norm(wanted)
+
+
+def _own_draft_node(node: dict, mark: str, login: str) -> bool:
+    """Un elemento è la bozza della voce: porta il marcatore nel corpo, l'autore è `login` (il token delle bacheche:
+    in un repo pubblico chiunque può scrivere un marcatore) e ha gli `id` dell'elemento e della bozza."""
+    content = node.get("content")
+    return (isinstance(content, dict) and _has_marker(content.get("body"), mark)
+            and _login(content, "creator") == login and isinstance(node.get("id"), str)
+            and isinstance(content.get("id"), str))
 
 
 # --- le chiamate -------------------------------------------------------------------------------------------------
@@ -305,10 +315,6 @@ def _own_repo(cl: Clients, target) -> None:
         raise ForeignRepo("repo di un altro account")
 
 
-def _count(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def _repo_card(cl: Clients, repo: tuple[str, str]) -> dict:
     """`RepoCard` con il `gh` dell'agente, una volta per svuotamento: l'`id` del repo, le issue chiuse, aperte e
     assegnate al login dell'agente (senza le PR) e lo stato dei controlli del ramo predefinito (nullo senza)."""
@@ -318,7 +324,8 @@ def _repo_card(cl: Clients, repo: tuple[str, str]) -> dict:
         found = {"id": answer.get("repository", "id"), "open": answer.get("repository", "open", "totalCount"),
                  "closed": answer.get("repository", "closed", "totalCount"),
                  "assigned": answer.get("repository", "assigned", "totalCount")}
-        if not isinstance(found["id"], str) or not all(_count(found[k]) for k in ("open", "closed", "assigned")):
+        if not isinstance(found["id"], str) or not all(boardview.is_count(found[k])
+                                                        for k in ("open", "closed", "assigned")):
             raise answer.shape()
         branch = answer.get("repository", "defaultBranchRef")       # nullo in un repo vuoto
         commit = branch.get("target") if isinstance(branch, dict) else None
@@ -354,7 +361,7 @@ def find_project(cl: Clients, title: str) -> dict | None:
         for node in nodes:
             if node.get("title") != title:
                 continue
-            if not isinstance(node.get("id"), str) or not _count(node.get("number")):
+            if not isinstance(node.get("id"), str) or not boardview.is_count(node.get("number")):
                 raise answer.shape()
             matches.append(node)
     if not matches:
@@ -429,13 +436,10 @@ def find_or_create_field(cl: Clients, project: dict, name: str, data_type: str, 
 
 
 def _create_field(cl: Clients, project: dict, name: str, data_type: str, options) -> dict:
-    """`CreateField`, già stabilito che il campo non c'è. Un campo a scelta singola senza opzioni GitHub non lo crea
-    (vuole almeno un'opzione): `rejected` prima della chiamata, senza stato."""
+    """`CreateField`, già stabilito che il campo non c'è (le opzioni con `color: GRAY` e `description: ""`)."""
     choices = None
     if data_type == "SINGLE_SELECT":
-        if not options:
-            raise CallFailed("rejected", "board", what="CreateField: campo a scelta singola senza opzioni")
-        choices = [{"name": o, "color": "GRAY", "description": ""} for o in options]
+        choices = [{"name": o, "color": "GRAY", "description": ""} for o in options or []]
     answer = _gql(cl, "CreateField", {"projectId": project["id"], "name": name, "dataType": data_type,
                                       "options": choices})
     made = answer.get("createProjectV2Field", "projectV2Field")
@@ -468,10 +472,7 @@ def _own_draft(cl: Clients, project: dict, mark: str) -> tuple[dict | None, int 
     for nodes, answer in _gql_pages(cl, "ProjectItems", {"projectId": project["id"]}, "node", "items"):
         status = answer.status
         for node in nodes:
-            content = node.get("content")
-            if (node.get("type") == "DRAFT_ISSUE" and isinstance(content, dict)
-                    and _has_marker(content.get("body"), mark) and _login(content, "creator") == login
-                    and isinstance(node.get("id"), str) and isinstance(content.get("id"), str)):
+            if node.get("type") == "DRAFT_ISSUE" and _own_draft_node(node, mark, login):
                 return node, status
     return None, status
 
@@ -530,7 +531,7 @@ def set_field(cl: Clients, project_title: str, target: str, ref, field_name: str
     Sulla bacheca di progetto del repo (il titolo `boardview.project_title(repo)`, decisione 5: dal titolo, non da
     una prova che l'abbia creata tollgate) prima di tutto il controllo dell'account (`ForeignRepo`, decisione 18),
     poi la riparazione da sé: (a) collegamento al repo e colonne se il Project è stato appena creato o se la voce
-    arriva da un fallimento `transient` (`last_error`, la classe di `Target.last_error`), una volta per svuotamento
+    arriva da un fallimento (`last_error` non nullo, la classe di `Target.last_error`), una volta per svuotamento
     e per bacheca; (b) un campo di `WORK_FIELDS` che manca si crea col suo tipo; (c) un'opzione di `Status` che manca
     fa rifare le colonne e rileggere il campo una volta."""
     if target not in ("issue", "draft"):
@@ -619,18 +620,32 @@ def ensure_columns(cl: Clients, project: dict) -> bool:
     return True
 
 
+def _repo_id(cl: Clients, repo: tuple[str, str]) -> str:
+    """L'`id` del repo da `RepoCounts` (documento visto da GitHub vero, S16; ruling T5-M4), con il `gh` dell'agente,
+    una volta per svuotamento."""
+    key = ("repo_id", *repo)
+    if key not in cl.cache:
+        answer = _gql(cl, "RepoCounts", {"owner": repo[0], "name": repo[1]})
+        found = answer.get("repository", "id")
+        if not isinstance(found, str):
+            raise answer.shape()
+        cl.cache[key] = found
+    return cl.cache[key]
+
+
 def link_repo(cl: Clients, project: dict, repo: tuple[str, str]) -> None:
-    """Il Project collegato al repo (`LinkRepo`, ripetibile: C4b S10), con l'`id` del repo da `RepoCard`."""
-    answer = _gql(cl, "LinkRepo", {"projectId": project["id"], "repositoryId": _repo_card(cl, repo)["id"]})
+    """Il Project collegato al repo (`LinkRepo`, ripetibile: C4b S10), con l'`id` del repo da `RepoCounts`."""
+    answer = _gql(cl, "LinkRepo", {"projectId": project["id"], "repositoryId": _repo_id(cl, repo)})
     if not isinstance(answer.get("linkProjectV2ToRepository", "repository", "id"), str):
         raise answer.shape()
 
 
 def _heal(cl: Clients, project: dict, repo: tuple[str, str], last_error: str | None) -> None:
     """Regola (a) della decisione 5: collegamento e colonne se il Project è stato creato in questo svuotamento o se
-    la voce arriva da un fallimento `transient`; una volta per svuotamento e per bacheca (il segno in `cache`)."""
+    la voce arriva da un fallimento qualunque (`last_error` non nullo, ruling T5-M1: anche un limite di frequenza
+    tra `CreateProject` e `LinkRepo`); una volta per svuotamento e per bacheca (il segno in `cache`)."""
     done = ("healed", project["id"])
-    if done in cl.cache or not (cl.cache.get(("created", project["id"])) or last_error == "transient"):
+    if done in cl.cache or not (cl.cache.get(("created", project["id"])) or last_error is not None):
         return
     link_repo(cl, project, repo)
     ensure_columns(cl, project)
@@ -688,7 +703,8 @@ def _slices(cl: Clients, repo: tuple[str, str]) -> str:
     best = None
     for node in _board_items(cl, board) if board is not None else ():
         content = node.get("content")
-        if not isinstance(content, dict) or content.get("state") != "OPEN" or not _count(content.get("number")):
+        if (not isinstance(content, dict) or content.get("state") != "OPEN"
+                or not boardview.is_count(content.get("number"))):
             continue
         values = _values(node)
         if values.get("Taglia") != boardview.SIZE_LABELS["large"]:
@@ -724,10 +740,7 @@ def update_repo_card(cl: Clients, target: Target, payload: dict) -> dict:
     fields = {name: find_or_create_field(cl, project, name, data_type, None)
               for name, data_type in boardview.MAIN_FIELDS.items()}
     mark, login = marker("repo_card", target.key), viewer(cl, "board").login
-    cards = [node for node in _board_items(cl, project)
-             if isinstance(node.get("content"), dict) and _has_marker(node["content"].get("body"), mark)
-             and _login(node["content"], "creator") == login and isinstance(node.get("id"), str)
-             and isinstance(node["content"].get("id"), str)]
+    cards = [node for node in _board_items(cl, project) if _own_draft_node(node, mark, login)]
     body = _with_marker(f"https://github.com/{target.owner}/{target.name}", mark)
     if cards:
         item_id, content, current = cards[0]["id"], cards[0]["content"], _values(cards[0])
@@ -739,7 +752,8 @@ def update_repo_card(cl: Clients, target: Target, payload: dict) -> dict:
         if not isinstance(item_id, str):
             raise answer.shape()
     seen = _stamp(current.get("Ultima attività"))
-    if seen is None or _stamp(last) > seen:
+    # la stessa ora non è più vecchia (ruling T5-I1): un cambio di fase nello stesso minuto deve partire
+    if seen is None or _stamp(last) >= seen:
         wanted.update({"Fase": phase or boardview.NONE_LABEL, "Ultima attività": last})
     written = []
     for name, data_type in boardview.MAIN_FIELDS.items():

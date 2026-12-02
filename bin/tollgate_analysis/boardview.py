@@ -118,14 +118,15 @@ def column(phase: str, turn: str) -> str:
     return "In corso"
 
 
-def _count(n) -> bool:
+def is_count(n) -> bool:
+    """Un conteggio: intero non negativo, non booleano."""
     return isinstance(n, int) and not isinstance(n, bool) and n >= 0
 
 
 def ratio(done: int, total: int) -> str:
     """`<fatti>/<totali> (<p>%)`, con la percentuale per difetto (99,9% non è 100%); `—` senza totale o con numeri
     che non tornano."""
-    if not (_count(done) and _count(total)) or total == 0 or done > total:
+    if not (is_count(done) and is_count(total)) or total == 0 or done > total:
         return NONE_LABEL
     return f"{done}/{total} ({done * 100 // total}%)"
 
@@ -159,7 +160,7 @@ def review_label(review: tuple[str, int] | None) -> str:
         return "aspetta te"
     if outcome != "needs_fix":
         return NONE_LABEL
-    if not _count(findings):
+    if not is_count(findings):
         return "da correggere"
     return f"da correggere ({findings} {'rilievo' if findings == 1 else 'rilievi'})"
 
@@ -167,7 +168,7 @@ def review_label(review: tuple[str, int] | None) -> str:
 def pr_label(number: int | None, phase: str, closed_reason: str | None) -> str:
     """La PR del lavoro: `—` senza numero, `#<n> unita` se il lavoro si è chiuso col merge, `#<n> chiusa` se si è
     chiuso altrimenti, `#<n> aperta` in ogni altra fase."""
-    if not _count(number):
+    if not is_count(number):
         return NONE_LABEL
     if phase != "closed":
         return f"#{number} aperta"

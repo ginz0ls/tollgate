@@ -1013,11 +1013,20 @@ class HealTest(BoardsCase):
         self.run_op("field_value", self.fv("Taglia", {"text": "medio"}), cl, last_error="transient")
         self.assertEqual((self.names().count("LinkRepo"), self.names().count("SetOptions")), (1, 1))
         self.assertEqual(self.board(WORK_BOARD)["links"], ["R_prova"])
+        self.assertIn("RepoCounts", self.names())               # l'`id` del repo dal documento visto (S16)
+        self.assertNotIn("RepoCard", self.names())
         self.clear_log()
         self.run_op("field_value", self.fv("Fase", {"text": "esecuzione"}))                 # senza `last_error`
-        self.run_op("field_value", self.fv("Fase", {"text": "revisione"}), last_error="rejected")
         self.assertNotIn("LinkRepo", self.names())
         self.assertNotIn("FieldOptions", self.names())
+        # ruling T5-M1: ogni fallimento prima (non solo `transient`) rifà il collegamento, una volta per svuotamento
+        for error in ("rate_limit", "rejected", "auth"):
+            with self.subTest(last_error=error):
+                self.clear_log()
+                cl = self.clients()
+                self.run_op("field_value", self.fv("Fase", {"text": error}), cl, last_error=error)
+                self.run_op("field_value", self.fv("Taglia", {"text": error}), cl, last_error=error)
+                self.assertEqual(self.names().count("LinkRepo"), 1)
         self.assertEqual(ghops.OPS["field_value"].clients, ("board", "agent"))
 
     def test_set_field_heals_renamed_column(self):
@@ -1114,6 +1123,18 @@ class HealTest(BoardsCase):
                 self.assertIn(ghqueries.CLIENT[name], (entry["auth"], "any"))
         self.assertTrue({"FieldOptions", "SetOptions", "LinkRepo", "RepoCard", "BoardItems"} <= seen)
         self.assertEqual(ghops.OPS["repo_card"].clients, ("board", "agent"))
+
+
+class HealSevereTest(HealTest):
+    """I casi di `HealTest` con i dati severi del finto (M6): repo privato e il token della decisione 2 (`project` e
+    `repo`), con cui `AddItem` e `LinkRepo` vedono il repo privato (C4b S6, S10)."""
+
+    def set(self, **extra):
+        repository = {"private": True, **(extra.pop("repository", None) or {})}
+        super().set(**{"board_scopes": "project, repo", **extra, "repository": repository})
+
+    def test_data_is_severe(self):
+        self.assertEqual((self.read()["repository"]["private"], self.read()["board_scopes"]), (True, "project, repo"))
 
 
 class ItemValuesTest(BoardsCase):
@@ -1215,10 +1236,15 @@ class RepoCardTest(BoardsCase):
         self.assertEqual(made["written"], [])
         self.assertEqual((self.card_values()["Fase"], self.card_values()["Ultima attività"]),
                          ("esecuzione", "2026-11-30 15:00"))
-        made = self.run_card(last="2026-11-30 15:00", phase="revisione")             # uguale: non più recente
+        # ruling T5-I1: la stessa ora non è più vecchia; si scrive solo ciò che cambia
+        made = self.run_card(last="2026-11-30 15:00", phase="esecuzione")
+        self.assertEqual(made["written"], [])
+        made = self.run_card(last="2026-11-30 15:00", phase="revisione")             # fase cambiata nello stesso minuto
+        self.assertEqual(made["written"], ["Fase"])
+        made = self.run_card(last="2026-11-30 14:59", phase="piano")                 # più vecchia: niente
         self.assertEqual(made["written"], [])
         made = self.run_card(last="2026-11-30 16:00", phase="revisione")
-        self.assertEqual(made["written"], ["Fase", "Ultima attività"])
+        self.assertEqual(made["written"], ["Ultima attività"])
         self.assertEqual((self.card_values()["Fase"], self.card_values()["Ultima attività"]),
                          ("revisione", "2026-11-30 16:00"))
         # un valore sulla scheda che non è un'ora (scritto a mano) non ferma la scrittura
