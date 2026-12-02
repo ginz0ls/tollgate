@@ -258,6 +258,16 @@ class RefreshTest(BoardsCase):
         self.assertEqual(self.refresh(lab).works, 1)
         self.assertEqual(card(lab.conn)["Ultima attività"], {"text": "2026-10-09 10:40"})
 
+    def test_answered_read_once_per_round(self):
+        # m3: le domande risposte si leggono una volta per giro, non per lavoro.
+        from tollgate_core import snapshot
+        lab = self.lab()
+        other = phases.create_work(lab.conn, repo_key=REPO, issue=3, level="L1", now=T0)
+        sizes.set_by_user(lab.conn, other, "medium", "prova", now=T0)
+        with mock.patch.object(snapshot, "answered_ids", wraps=snapshot.answered_ids) as spy:
+            self.assertEqual(self.refresh(lab).works, 2)
+        self.assertEqual(spy.call_count, 1)
+
     def test_refresh_small_work_has_no_card(self):
         lab = self.lab(size="small")
         result = self.refresh(lab)
@@ -408,6 +418,45 @@ class RefusedTest(BoardsCase):
         self.event(lab)
         self.refresh(lab, repo=repo)        # stesso minuto: payload uguali, nessun `sync` in più
         self.assertEqual(len([s for s in syncs(lab.conn) if s["outcome"] == "skipped"]), 12)
+        # I1: un minuto dopo cambiano `Ultima attività` e `last`, non il campo rifiutato (`project`, `repo`): la
+        # chiave non si ripropone.
+        for minutes in (1, 2, 15):
+            self.event(lab, lab.now + timedelta(minutes=minutes))
+            events.record_event(lab.conn, "cost", {"agent": "a", "tokens": 3000 * minutes, "task": None},
+                                now=lab.now, work=lab.work)
+            self.refresh(lab, repo=repo)
+            self.assertEqual(len([s for s in syncs(lab.conn) if s["outcome"] == "skipped"]), 12)
+        self.assertEqual(len(boards.refused(lab.conn)[repo]), 12)
+
+    def test_submit_card_refused_and_signals(self):
+        # m2: `submit_card` da sola: un campo accettato, uno rifiutato e ricordato, `progress.signals`; il rifiuto si
+        # riprova solo quando cambia il campo rifiutato (I1).
+        lab = self.lab()
+        progress = boards.RefreshProgress()
+
+        def submit(fase):
+            values = {"Status": {"option": "In corso"}, "Fase": {"text": fase}}
+            return boards.submit_card(lab.conn, lab.ts.state, CFG, REPO, 7, 7, values, work=lab.work, now=lab.now,
+                                      progress=progress)
+
+        def skipped():
+            return [s for s in syncs(lab.conn) if s["outcome"] == "skipped"]
+        first = submit("/home/qualcuno/x")
+        self.assertEqual([r.outcome for r in first], ["queued", "skipped"])
+        self.assertEqual(progress.signals, 1)
+        self.assertEqual([(p.field, p.code) for p in first[1].problems], [("value", "abs_path")])
+        self.assertEqual(list(card(lab.conn)), ["Status"])
+        [(key, entry)] = boards.refused(lab.conn)[REPO].items()
+        self.assertEqual((key.split("|")[-1], entry["codes"]), ("Fase", ["abs_path"]))
+        self.assertEqual([r.outcome for r in submit("/home/qualcuno/x")], ["kept"])
+        self.assertEqual((progress.signals, len(skipped())), (1, 1))
+        # cambia il campo rifiutato: si riprova
+        self.assertEqual([r.outcome for r in submit("/tmp/altro")], ["kept", "skipped"])
+        self.assertEqual(len(skipped()), 2)
+        # accettato: la chiave esce dalla memoria
+        self.assertEqual([r.outcome for r in submit("esecuzione")], ["kept", "queued"])
+        self.assertNotIn(REPO, boards.refused(lab.conn))
+        self.assertEqual(progress.signals, 1)
 
     def test_refused_key_same_as_submit_key(self):
         lab = self.lab()
@@ -585,6 +634,21 @@ class HookTest(BoardsCase):
         self.hook(lab, self.session_start(lab, outside))
         self.assertEqual(calls, [REPO])
         self.assertIsNotNone(repo_card(lab.conn)[0])
+
+    def test_no_git_without_token(self):
+        # m1: senza lavoro l'`origin` si legge solo con il token presente (decisione 12).
+        from tollgate_core import git as core_git
+        lab = self.lab(work=False)
+        counts = []
+        for with_token in (True, False):
+            with mock.patch.dict(os.environ), mock.patch.object(core_git, "origin_url",
+                                                                wraps=core_git.origin_url) as spy:
+                if not with_token:
+                    os.environ.pop("TOLLGATE_BOARD_TOKEN_FILE")
+                r = self.hook(lab, self.session_start(lab, lab.main), kick=False)
+                self.assertEqual(r.exit, 0)
+                counts.append(spy.call_count)
+        self.assertEqual(counts, [1, 0])
 
     def test_no_origin_exits_quietly(self):
         lab = self.lab(work=False)

@@ -410,6 +410,14 @@ class FailureTest(QueueCase):
         self.assertEqual(ghqueue.foreign(self.conn), [altro])
         self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later), 0)
 
+    def test_last_done_skips_foreign(self):
+        # m4: «ultima scritta» è l'ora dell'ultima scritta riuscita: una voce chiusa senza invio non conta.
+        _, sent = self.put("assignee", {"issue": 7, "on": "yes"})
+        _, skipped = self.put("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        ghqueue.mark_done(self.conn, self.ident(sent), 1, {"id": "x"}, now=T0)
+        ghqueue.mark_done(self.conn, self.ident(skipped), 1, ghqueue.FOREIGN_RESULT, now=T0 + timedelta(hours=1))
+        self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present")["last_done_at"], clock.fmt(T0))
+
     def test_no_error_text_column(self):
         cols = {r[1]: r[2] for r in self.conn.execute("PRAGMA table_info(gh_queue)")}
         self.assertNotIn("error", cols)

@@ -27,7 +27,7 @@ def _effects(conn, work: int) -> list[dict]:
                                   "AND state = 'requested' ORDER BY id", (work,))]
 
 
-def _answered(conn) -> set:
+def answered_ids(conn) -> set:
     """I `tool_use_id` con una `stop_answered`, di tutto il DB: la scansione si fa una volta."""
     return {load_json(r["data"], "events.data", dict).get("tool_use_id")
             for r in conn.execute("SELECT data FROM events WHERE type = 'stop_answered'")}
@@ -57,7 +57,7 @@ def waiting_items(conn: sqlite3.Connection, work: int, answered: set | None = No
     """Le cose che aspettano una scelta dell'utente: blocchi, effetti, domande, in quest'ordine.
     `answered` (le domande già risposte) si calcola una volta per fotografia, se non è dato."""
     return _blocks(conn, work) + _effects(conn, work) + _questions(
-        conn, work, _answered(conn) if answered is None else answered)
+        conn, work, answered_ids(conn) if answered is None else answered)
 
 
 def _cost(conn, work: int) -> dict:
@@ -81,7 +81,7 @@ def work_summary(conn, row, answered: set | None = None) -> dict:
     """Il riassunto di un lavoro della fotografia (anche per le bacheche, C4b): `answered` (le domande già
     risposte) si calcola qui se non è dato. `last_event_at` è l'ora dell'ultimo evento di qualunque tipo."""
     if answered is None:
-        answered = _answered(conn)
+        answered = answered_ids(conn)
     work = row["id"]
     waiting = waiting_items(conn, work, answered)
     turn = waiting_on(TurnFacts(row["phase"], waiting))
@@ -103,7 +103,7 @@ def work_summary(conn, row, answered: set | None = None) -> dict:
 
 def build(conn: sqlite3.Connection, *, now: datetime, host: str, token: str) -> dict:
     rows = conn.execute("SELECT * FROM work_items WHERE phase <> 'closed' ORDER BY id")
-    answered = _answered(conn)
+    answered = answered_ids(conn)
     return {"v": SNAPSHOT_VERSION, "at": clock.fmt(now), "host": host,
             "works": [work_summary(conn, r, answered) for r in rows.fetchall()],
             "queue": _queue(conn, now, token)}

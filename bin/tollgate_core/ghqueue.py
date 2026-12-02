@@ -435,7 +435,9 @@ def summary(conn, *, now, token: str) -> dict:
     until = None
     counts = dict(conn.execute(
         "SELECT state, count(*) FROM gh_queue WHERE state IN ('pending', 'abandoned') GROUP BY state").fetchall())
-    last_done = conn.execute("SELECT max(updated_at) FROM gh_queue WHERE state = 'done'").fetchone()[0]
+    # L'ultima scritta riuscita: una voce chiusa senza invio (repo di un altro account) non conta.
+    last_done = conn.execute("SELECT max(updated_at) FROM gh_queue WHERE state = 'done' AND result IS NOT ?",
+                             (_dump(FOREIGN_RESULT),)).fetchone()[0]
     if state == "on":
         active = active_block(conn, now=now)
         if active is not None:

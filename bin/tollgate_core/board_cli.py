@@ -252,15 +252,18 @@ def _rejected_line(repo: str, entries: dict) -> str:
     return f"bacheche: {repo}: {n} {what} dal filtro ({', '.join(codes)})"
 
 
-def _duplicate_lines(repo: str, found: tuple[int, int]) -> list[str]:
-    boards_more, cards_more = found
+def _duplicate_lines(doubled: dict[str, tuple[int, int]]) -> list[str]:
+    """I Project «tollgate» in più sono dell'account: una riga sola, con il conto più alto visto
+    da una scheda del repo; le schede del repo in più, una riga per repo."""
     lines = []
+    boards_more = max((found[0] for found in doubled.values()), default=0)
     if boards_more:
         lines.append(f"bacheche: {boards_more} Project «tollgate» in più (doppioni, da cancellare "
                      f"a mano: tollgate usa quello col numero più basso)")
-    if cards_more:
-        lines.append(f"bacheche: {repo}: {cards_more} schede del repo in più sulla bacheca "
-                     f"«tollgate» (doppioni, da cancellare a mano)")
+    for repo, (_, cards_more) in doubled.items():
+        if cards_more:
+            lines.append(f"bacheche: {repo}: {cards_more} schede del repo in più sulla bacheca "
+                         f"«tollgate» (doppioni, da cancellare a mano)")
     return lines
 
 
@@ -296,10 +299,6 @@ def status(state, *, as_json, out) -> int:
     for repo in foreign:
         print(f"bacheche: {repo}: repo di un altro account, niente scritte: se adesso è tuo "
               f"{_board_command('retry')}", file=out)
-    shown = set()
-    for repo, found in doubled.items():
-        for line in _duplicate_lines(repo, found):
-            if line not in shown:       # i Project in più sono dell'account, non del repo
-                shown.add(line)
-                print(line, file=out)
+    for line in _duplicate_lines(doubled):
+        print(line, file=out)
     return 0

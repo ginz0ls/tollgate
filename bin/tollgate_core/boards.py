@@ -116,8 +116,12 @@ def duplicates(conn) -> dict[str, tuple[int, int]]:
     return out
 
 
-def _fingerprint(payload: dict) -> str:
-    text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+def _fingerprint(payload: dict, fields: list[str], machine: tuple) -> str:
+    """L'impronta dei soli campi che il filtro ha rifiutato (un nome non dichiarato, `?` o `payload`, vale come
+    assente) e di ciò che la macchina non lascia uscire (`ghqueue.forbidden_now`): la chiave si riprova quando
+    cambia uno di quei campi o la macchina (un altro nome utente), non quando cambia solo un altro campo."""
+    text = json.dumps({"fields": {name: payload.get(name) for name in fields}, "machine": list(machine)},
+                      ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
@@ -131,14 +135,25 @@ class _Refused:
         self.current = current if isinstance(current, dict) else {}
         self.add: dict[str, dict] = {}
         self.drop: set[str] = set()
+        forbidden = ghqueue.forbidden_now()
+        self.machine = (forbidden.home, forbidden.host, forbidden.user)
 
-    def remembered(self, key: str, fp: str) -> bool:
+    def remembered(self, key: str, payload: dict) -> bool:
+        """Vero se la chiave è stata rifiutata e i campi rifiutati hanno ancora gli stessi valori: un rifiuto dovuto
+        al titolo del Project non si ripropone perché cambia `Ultima attività`."""
         entry = self.add.get(key, self.current.get(key))
-        return isinstance(entry, dict) and entry.get("fp") == fp and key not in self.drop
+        if not isinstance(entry, dict) or key in self.drop:
+            return False
+        fields = entry.get("fields")
+        if not isinstance(fields, list):
+            return False
+        return entry.get("fp") == _fingerprint(payload, fields, self.machine)
 
-    def note(self, key: str, fp: str, result) -> None:
+    def note(self, key: str, payload: dict, result) -> None:
         if result.outcome == "skipped" and result.problems:
-            self.add[key] = {"fp": fp, "codes": sorted({p.code for p in result.problems})}
+            fields = sorted({p.field for p in result.problems})
+            self.add[key] = {"fp": _fingerprint(payload, fields, self.machine), "fields": fields,
+                             "codes": sorted({p.code for p in result.problems})}
             self.drop.discard(key)
         elif result.outcome in _ACCEPTED:
             self.forget(key)
@@ -169,13 +184,13 @@ class _Refused:
 def _submit(conn, state, cfg, kind: str, repo_key: str, issue, payload: dict, memory: _Refused, *, work, now,
             session):
     """`submit` con la memoria dei rifiuti: la chiave si calcola con `item_key` sul payload che si passa (i suoi
-    campi sono titoli e numeri che `normalize` non cambia). `None` se lo stesso payload è già stato rifiutato."""
+    campi sono titoli e numeri che `normalize` non cambia). `None` se la chiave è già stata rifiutata con gli stessi
+    valori nei campi rifiutati."""
     key = ghqueue.item_key(kind, repo_key, issue, payload)
-    fp = _fingerprint(payload)
-    if memory.remembered(key, fp):
+    if memory.remembered(key, payload):
         return None
     result = ghqueue.submit(conn, state, cfg, kind, repo_key, issue, payload, work=work, now=now, session=session)
-    memory.note(key, fp, result)
+    memory.note(key, payload, result)
     return result
 
 
@@ -223,12 +238,12 @@ def _effect_veto(conn, work: int) -> WaitItem | None:
     return None
 
 
-def wait_items(conn, work_row) -> list[WaitItem]:
+def wait_items(conn, work_row, answered: set | None = None) -> list[WaitItem]:
     """Le cose che tengono il lavoro in attesa (decisione 4): i blocchi e le domande di `snapshot.waiting_items`, con
     il `seq` dell'evento che le ha aperte, più l'ultimo veto degli effetti (gli effetti `requested` non contano)."""
     work = work_row["id"]
     items = []
-    for item in snapshot.waiting_items(conn, work):
+    for item in snapshot.waiting_items(conn, work, answered):
         if item["kind"] == "block":
             items.append(WaitItem("block", str(item["id"]), _opened_seq(conn, work, "block_opened", "id", item["id"]),
                                   False))
@@ -248,9 +263,9 @@ def _minute_or_none(at) -> str:
         return boardview.NONE_LABEL
 
 
-def _values(conn, work_row, items: list[WaitItem]) -> dict[str, dict]:
+def _values(conn, work_row, items: list[WaitItem], answered: set | None = None) -> dict[str, dict]:
     work, phase = work_row["id"], work_row["phase"]
-    summary = snapshot.work_summary(conn, work_row)
+    summary = snapshot.work_summary(conn, work_row, answered)
     turn = boardview.shown_turn(phase, items)
     tasks = dict(conn.execute("SELECT state, count(*) FROM tasks WHERE work = ? AND kind = 'plan' GROUP BY state",
                               (work,)).fetchall())
@@ -300,6 +315,8 @@ def _project_title(repo_key: str) -> str | None:
 
 
 def _old(peek, now) -> bool:
+    """La soglia dei campi morbidi si conta da `updated_at` della voce, che anche `mark_done` e `mark_failed`
+    spostano: con tentativi falliti ripetuti il campo può restare indietro più di `SOFT_MIN_S` (costo piccolo)."""
     try:
         return (now - clock.parse(peek.updated_at)).total_seconds() >= SOFT_MIN_S
     except (TypeError, ValueError):
@@ -434,16 +451,19 @@ def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
                              (repo_key,)).fetchall()
     open_issues = {row["issue"] for row in open_rows}
     project_board = cfg.get("board.project_board")
+    # Le domande già risposte di tutto il DB: una scansione per giro, non due per lavoro.
+    answered = snapshot.answered_ids(conn)
     memory = _Refused(conn, repo_key)
     submitted, effect_wait = 0, False
     try:
         # Prima i chiusi, poi gli aperti: un lavoro nuovo sulla stessa issue di uno appena chiuso vince.
         for row, is_open in [(r, False) for r in closed] + [(r, True) for r in open_rows]:
-            items = wait_items(conn, row)
+            items = wait_items(conn, row, answered)
             if is_open:
                 effect_wait = effect_wait or any(i.kind == "effect_veto" and not i.superseded for i in items)
             if project_board and _has_card(conn, repo_key, row):
-                results = _card(conn, state, cfg, repo_key, row["issue"], row["issue"], _values(conn, row, items),
+                values = _values(conn, row, items, answered)
+                results = _card(conn, state, cfg, repo_key, row["issue"], row["issue"], values,
                                 memory, work=row["id"], now=now, progress=progress, session=session)
                 submitted += sum(1 for r in results if r.outcome in _SENT)
             if not is_open and row["issue"] not in open_issues:

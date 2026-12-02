@@ -457,6 +457,23 @@ class QueueCommandsTest(BoardCase):
         self.assertNotIn("altro account", self.run_main("board", "status")[1])
         self.assertEqual(conn.execute("SELECT state FROM gh_queue WHERE id = ?", (card_id,)).fetchone()[0], "done")
 
+    def test_status_one_line_for_duplicate_boards(self):
+        # m7: i Project «tollgate» in più sono dell'account: una riga sola, con il conto più alto.
+        self.set_token()
+        conn = self.open()
+        for repo, (boards_more, cards_more) in (("github.com/prova/uno", (1, 0)), ("github.com/prova/due", (3, 1))):
+            card = ghqueue.submit(conn, self.state, CFG, "repo_card", repo, None,
+                                  {"main": "tollgate", "repo": repo.rsplit("/", 1)[1], "phase": "",
+                                   "last": "2026-11-30 14:00", "tick": 3}, work=None, now=self.now)
+            ident = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (card.key,)).fetchone()["id"]
+            ghqueue.mark_done(conn, ident, 1, {"id": "PVTI_x", "written": [], "duplicates": boards_more,
+                                               "duplicate_cards": cards_more}, now=self.now)
+        out = self.run_main("board", "status")[1]
+        lines = [line for line in out.splitlines() if "Project «tollgate» in più" in line]
+        self.assertEqual(lines, ["bacheche: 3 Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa "
+                                 "quello col numero più basso)"])
+        self.assertIn("bacheche: github.com/prova/due: 1 schede del repo in più", out)
+
     def test_status_plain_words(self):
         # m7: parole semplici, il blocco come nelle righe di `board sync`; niente `on`, `blocked`, `rate_limit`.
         program = paths.program_command(db.BIN_PATH)
