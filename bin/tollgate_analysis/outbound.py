@@ -19,10 +19,11 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from types import MappingProxyType
 from typing import Mapping
 
+from .boardview import PHASE_LABELS
 from .prbody import defuse
 
 TITLE_MAX = 256
@@ -37,8 +38,9 @@ VALUE_KINDS = ("text", "number", "date", "option")
 
 @dataclass(frozen=True)
 class Kind:
-    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `enum:<a>|<b>`, `value`), in sola
-    lettura come il resto del tipo."""
+    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `stamp`, `enum:<a>|<b>`, `value`),
+    in sola lettura come il resto del tipo. `stamp` è un minuto in ora UTC, `AAAA-MM-GG HH:MM` (C4b, decisione 6: la
+    forma di `boardview.minute`)."""
     fields: Mapping[str, str]
     required: frozenset
     key_fields: tuple[str, ...]
@@ -67,6 +69,11 @@ KINDS: dict[str, Kind] = {
     "sub_issue": _kind({"parent": "int", "child": "int"}, ("parent", "child"), "keep"),
     "blocked_by": _kind({"issue": "int", "blocking": "int"}, ("issue", "blocking"), "keep"),
     "comment": _kind({"issue": "int", "body": "text", "slot": "title"}, ("issue", "slot"), "keep"),
+    # C4b (decisione 6): la scheda del repo sulla bacheca principale `main`, una per repo (la chiave porta il
+    # `repo_key`); `phase` è un'etichetta di `boardview.PHASE_LABELS`, vuota senza lavori aperti; `last` l'ultima
+    # attività, `tick` l'ultimo evento che non è `sync`.
+    "repo_card": _kind({"main": "title", "repo": "title", "phase": "enum:" + "|".join(("", *PHASE_LABELS.values())),
+                        "last": "stamp", "tick": "int"}, ("main",), "replace"),
 }
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.
@@ -88,6 +95,7 @@ _ABS_PATH = re.compile(r"~[/A-Za-z]|[A-Za-z]:[\\/]|\\\\[^\W_]|/(?i:" + "|".join(
 # Le forme dei token di GitHub, come `ghcli` (che questo modulo non importa): un test le tiene uguali.
 _TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 _FIELD_NAME = re.compile(r"[a-z_][a-z0-9_]{0,63}")
 _REPO_KEY = re.compile(r"github\.com/([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,100})")
 
@@ -135,6 +143,16 @@ def _date_ok(v) -> bool:
     return True
 
 
+def _stamp_ok(v) -> bool:
+    if not isinstance(v, str) or not _STAMP.fullmatch(v):
+        return False
+    try:
+        datetime.strptime(v, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return False
+    return True
+
+
 def _value_ok(v) -> bool:
     if not isinstance(v, dict) or len(v) != 1:
         return False
@@ -159,6 +177,8 @@ def _type_ok(typ: str, v) -> bool:
         return isinstance(v, str) and _length_ok(v, TEXT_MAX)
     if typ == "date":
         return _date_ok(v)
+    if typ == "stamp":
+        return _stamp_ok(v)
     if typ == "value":
         return _value_ok(v)
     if typ.startswith("enum:"):

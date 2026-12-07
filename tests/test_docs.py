@@ -3,7 +3,7 @@ import re
 import unittest
 
 from tests.helpers import ROOT
-from tollgate_core import events
+from tollgate_core import board_cli, events
 
 SPEC = ROOT / "docs" / "superpowers" / "specs" / "2026-10-08-tollgate-nucleo-design.md"
 USO = ROOT / "docs" / "uso"
@@ -143,7 +143,10 @@ class DocsTest(unittest.TestCase):
                        "sessione legata", "non è una cassaforte", "gh auth login", "scope in più",
                        # S22 e un limite del filtro (m15); m6 e m7
                        "issue doppia", "/data/lavoro/x", "Tokens (classic)", "Generate new token (classic)",
-                       "Non chiedere mai a Claude"):
+                       "Non chiedere mai a Claude",
+                       # C4b, decisione 2: `project` e `repo`, e la conseguenza scritta in chiaro
+                       "gli scope `project` e `repo`", "accesso pieno a tutti i tuoi repo",
+                       "bastano project e repo"):
             with self.subTest(needle=needle):
                 self.assertTrue(needle in flat, needle)
         # Le stesse vie dei limiti provati in `tests/test_check_token_file.py` (`test_declared_limits_pass`).
@@ -169,6 +172,98 @@ class DocsTest(unittest.TestCase):
         for code in ("`symlink`", "`not_file`", "`owner`", "`mode`", "`dir`", "`dir_mode`"):
             with self.subTest(code=code):
                 self.assertTrue(code in flat, code)
+        # C4b-1 (Task 7): le due bacheche, quando si aggiornano, la prima volta e come spegnere (decisioni 16 e 19),
+        # i limiti scritti (decisioni 4, 6, 11, 12) e le parole che `board status` e `board retry` stampano.
+        for needle in ("[board] project_board", "Aspetta te", "Aspettano te", "· tollgate", "vista «Board»",
+                       "rifiutate dal filtro", "ramo predefinito", "lavori già aperti", "board token remove",
+                       "la prima volta", "fino a C4b-2 tollgate non assegna: il numero conta solo le assegnazioni "
+                       "fatte da te", "si scrivono sopra la stessa scheda", "fino al prossimo evento",
+                       "aperti prima sono chiusi",
+                       # le colonne e i campi, con i nomi del codice
+                       "Da fare", "In corso", "In revisione", "Fatto", "A chi tocca", "Token (migliaia)",
+                       "Issue chiuse", "Fette", "Ultima attività", "`CI`",
+                       # carry del Task 7: riparazione, doppioni, terminale, repo col nome utente, prima prova
+                       "dopo le sue cinque", "la prima nell'ordine di GitHub", "al primo hook",
+                       "non ricalcola le schede", "contiene come parola", "30 valori",
+                       "tollgate lo usa solo per le bacheche",
+                       # le righe di `board status` e `board retry` (`bin/tollgate_core/board_cli.py`)
+                       "repo di un altro account, niente scritte: se adesso è tuo",
+                       "non è abbandonata né chiusa per un repo di altri, o non esiste",
+                       # giro 1 (I1): con un lavoro già aperto la riga di `tollgate.toml` non basta
+                       "la riga non basta", "chiudi prima quei lavori",
+                       # giro 1 (M1, M5, M7): valori letti da GitHub, titolo minuscolo, descrizioni riscritte
+                       "alla prossima partenza della scheda del repo", "in minuscolo",
+                       "riscrive le loro descrizioni",
+                       # revisione finale, minore 34: la chiusura di un lavoro e l'effetto approvato eseguito
+                       "e non si chiude un lavoro", "ne eseguono uno che hai approvato"):
+            with self.subTest(c4b=needle):
+                self.assertTrue(needle in flat, needle)
+        for old in ("Per ora c'è solo la base", "lo verificherà C4b", "Il token serve solo per le bacheche",
+                    "Stampa quattro righe ed esce", "non è abbandonata o non esiste"):
+            with self.subTest(old=old):
+                self.assertNotIn(old, flat)
+        self.assertIn("`repo_card`", gestionale)
+        self.assertIn("`foreign`", gestionale)
+        self.assertIn("project_board", comandi)
+        self.assertIn("solo per i lavori che partono dopo", comandi)
+        # Le righe di `board status` com'è il codice (giro 1, M10): il conto al posto di `<n>`, il repo `<repo>`.
+        lines = [board_cli._rejected_line("<repo>", {"a": {"codes": ["<codici>"]}, "b": {}}),
+                 *board_cli._duplicate_lines({"<repo>": (2, 2)})]
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            shown = re.sub(r"(?<=: )2 |(?<=bacheche: )2 ", "<n> ", line)
+            with self.subTest(status_line=shown):
+                self.assertIn(f"`{shown}`", text)
+        # Le forme al singolare, com'è il codice (revisione finale, minori 33 e 34).
+        singular = [(board_cli._rejected_line("<repo>", {"a": {}}), "1 scritta rifiutata dal filtro"),
+                    (board_cli._duplicate_lines({"<repo>": (0, 1)})[0], "1 scheda del repo in più")]
+        for line, short in singular:
+            with self.subTest(singular=short):
+                self.assertIn(f": {short} ", line)
+                self.assertIn(f"(una sola: `{short}`)", text)
+
+    def test_boards_page_effect_wait_subagent(self):
+        """F1 della revisione finale (scelta dell'utente del 07/12/2026): la riga del veto degli effetti in «Quando la
+        scheda resta indietro» dice che un subagente chiude l'attesa anche se serve ancora il sì dell'utente."""
+        text = (USO / "bacheche.md").read_text(encoding="utf-8")
+        rows = [line for line in section(text, "### Quando la scheda resta indietro")
+                if line.startswith("- ") and "fermato in attesa del tuo sì" in line]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("subagente", rows[0])
+
+    def test_boards_page_part1_only(self):
+        """C4b-1: le pagine d'uso non parlano della parte 2 (avvisi su Telegram, allineamento, campo `Macchina`),
+        salvo le frasi «fino a C4b-2 …» della pagina delle bacheche. Il Task 15 toglie questo test."""
+        for path in (USO / "bacheche.md", USO / "comandi.md", USO / "gestionale.md"):
+            text = path.read_text(encoding="utf-8")
+            for needle in ("telegram", "board align", "notify-wait", "board notify"):
+                with self.subTest(file=path.name, needle=needle):
+                    self.assertNotIn(needle, text.casefold())
+            with self.subTest(file=path.name, needle="Macchina"):
+                self.assertNotIn("Macchina", text)
+
+    def test_no_page_promises_project_only(self):
+        """C4b, decisione 2: il token vuole `project` e `repo`. Nessuna pagina d'uso, né il passo del token di
+        `/tollgate:setup`, né i messaggi di `board_cli` e del filtro del file del token promettono ancora la
+        difesa del solo `project`; fa eccezione la nota datata del 30/11/2026 di `bacheche.md`, che racconta
+        il passato."""
+        forbidden = ("solo scope", "il solo `project`", "il solo project", "**solo** `project`", "basta project",
+                     "solo `project`", "solo lo scope")
+        note = "Nota del 30/11/2026"
+        files = [*sorted(USO.glob("*.md")), ROOT / "skills" / "setup" / "SKILL.md",
+                 ROOT / "bin" / "tollgate_core" / "board_cli.py", ROOT / "bin" / "tollgate_checks" / "token_file.py"]
+        notes = 0
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for number, line in enumerate(text.splitlines(), 1):
+                if path.name == "bacheche.md" and line.startswith(note):
+                    notes += 1
+                    continue
+                flat = " ".join(line.split())
+                for phrase in forbidden:
+                    with self.subTest(file=path.name, line=number, phrase=phrase):
+                        self.assertNotIn(phrase, flat)
+        self.assertEqual(notes, 1, "la nota datata di bacheche.md")
 
     def test_update_pins_documented(self):
         text = (USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8")

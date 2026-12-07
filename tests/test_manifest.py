@@ -605,7 +605,8 @@ class ManifestTest(unittest.TestCase):
         flat = " ".join(text.split())
         self.assertIn("<programma> board token status", flat)
         self.assertIn("board token set", flat)
-        for needle in ("mai incollare il token nella chat", "Tokens (classic)", "`project`",
+        for needle in ("mai incollare il token nella chat", "Tokens (classic)",
+                       "gli scope `project` e `repo`", "accesso pieno",
                        "coda ferma: token rifiutato", "Non eseguire altri comandi oltre a "
                        "`board token status`"):
             self.assertIn(needle, flat)

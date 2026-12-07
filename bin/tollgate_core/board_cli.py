@@ -13,8 +13,12 @@ import os
 import sqlite3
 import sys
 
-from . import boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths
+from . import boards, boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths
 
+# Decisione 2 di C4b: con `project` senza `repo` GitHub non aggiunge un'issue di un repo privato né
+# collega la bacheca al repo (C4b S6, S10). Chi prende il file prende l'accesso pieno a tutti i repo.
+REQUIRED_SCOPES = ("project", "repo")
+_SCOPES_TEXT = " e ".join(REQUIRED_SCOPES)
 STATUS_LINES = {"present": "token delle bacheche: presente",
                 "absent": "token delle bacheche: assente"}
 _REFUSALS = {
@@ -22,7 +26,7 @@ _REFUSALS = {
     "spaces": "il token contiene spazi",
     "too_long": f"il token supera {boardtoken.TOKEN_MAX_LEN} caratteri",
     "fine_grained": "è un token a grana fine: i Projects di un utente vogliono un token classico "
-                    "(Tokens (classic)) con il solo scope project",
+                    f"(Tokens (classic)) con gli scope {_SCOPES_TEXT}",
 }
 CONFIRM = ("sì",)               # decisione 4: solo `sì`
 
@@ -89,7 +93,7 @@ def token_set(state, *, stdin, ask, out, err) -> int:
         return 1
     if warning == "not_classic":
         print(f"avviso: il token non comincia con {boardtoken.CLASSIC_PREFIX}: serve un token "
-              f"classico (Tokens (classic)) con il solo scope project", file=out)
+              f"classico (Tokens (classic)) con gli scope {_SCOPES_TEXT}", file=out)
     print("token delle bacheche salvato", file=out)
     _clear_auth_block(state, out, err)
     return 0
@@ -125,12 +129,13 @@ def token_check(state, *, out, err) -> int:
         return 1
     scopes = [s.strip() for s in reply.headers.get("x-oauth-scopes", "").split(",") if s.strip()]
     print(f"scope del token: {', '.join(scopes) if scopes else 'nessuno'}", file=out)
-    extra = [s for s in scopes if s != "project"]
+    extra = [s for s in scopes if s not in REQUIRED_SCOPES]
     if extra:
-        print(f"il token ha scope in più ({', '.join(extra)}): basta project", file=out)
-    if "project" not in scopes:
-        print(f"rifiuto: manca lo scope project: rifai il token classico con il solo scope "
-              f"project e salvalo con {_command('set')}", file=err)
+        print(f"il token ha scope in più ({', '.join(extra)}): bastano {_SCOPES_TEXT}", file=out)
+    missing = [s for s in REQUIRED_SCOPES if s not in scopes]
+    if missing:
+        print(f"rifiuto: {' e '.join(f'manca lo scope {s}' for s in missing)}: rifai il token "
+              f"classico con gli scope {_SCOPES_TEXT} e salvalo con {_command('set')}", file=err)
         return 1
     return 0
 
@@ -212,25 +217,67 @@ def drain_cmd(state) -> int:
 
 
 def retry(state, ident: int | None, *, out) -> int:
-    """`board retry [--id N]`: rimette in attesa la voce abbandonata `N`, o tutte."""
+    """`board retry [--id N]`: rimette in attesa la voce abbandonata `N`, o tutte. Riapre anche le
+    voci chiuse senza invio perché il repo era di un altro account (C4b, decisione 18): senza
+    `--id` toglie il segno di ogni repo di altri e riapre tutte le sue; con `--id` solo quella
+    voce. Il conto stampato le comprende."""
     conn = db.open_db(state)
     try:
-        count = ghqueue.retry(conn, ident, now=clock.now())
+        now = clock.now()
+        count = ghqueue.retry(conn, ident, now=now)
+        if ident is None:
+            for repo in ghqueue.foreign(conn):
+                count += ghqueue.reopen_foreign(conn, repo, now=now)
+        elif count == 0:
+            row = conn.execute("SELECT repo_key FROM gh_queue WHERE id = ?", (ident,)).fetchone()
+            if row is not None:
+                count = ghqueue.reopen_foreign(conn, row["repo_key"], now=now, ident=ident)
     finally:
         conn.close()
     if ident is not None and count == 0:
-        print(f"bacheche: la voce {ident} non è abbandonata o non esiste", file=out)
+        print(f"bacheche: la voce {ident} non è abbandonata né chiusa per un repo di altri, o non "
+              f"esiste", file=out)
         return 1
     what = "voce rimessa" if count == 1 else "voci rimesse"
     print(f"bacheche: {count} {what} in attesa", file=out)
     return 0
 
 
+def _rejected_line(repo: str, entries: dict) -> str:
+    n = len(entries)
+    codes = sorted({c for e in entries.values() if isinstance(e, dict)
+                    for c in (e.get("codes") if isinstance(e.get("codes"), list) else [])
+                    if isinstance(c, str)})
+    what = "scritta rifiutata" if n == 1 else "scritte rifiutate"
+    return f"bacheche: {repo}: {n} {what} dal filtro ({', '.join(codes)})"
+
+
+def _duplicate_lines(doubled: dict[str, tuple[int, int]]) -> list[str]:
+    """I Project «tollgate» in più sono dell'account: una riga sola, con il conto più alto visto
+    da una scheda del repo; le schede del repo in più, una riga per repo."""
+    lines = []
+    boards_more = max((found[0] for found in doubled.values()), default=0)
+    if boards_more:
+        lines.append(f"bacheche: {boards_more} Project «tollgate» in più (doppioni, da cancellare "
+                     f"a mano: tollgate usa quello col numero più basso)")
+    for repo, (_, cards_more) in doubled.items():
+        if cards_more:
+            what = "scheda" if cards_more == 1 else "schede"
+            lines.append(f"bacheche: {repo}: {cards_more} {what} del repo in più sulla bacheca "
+                         f"«tollgate» (doppioni, da cancellare a mano)")
+    return lines
+
+
 def status(state, *, as_json, out) -> int:
-    """`board status [--json]`: lo stato della coda (`ghqueue.summary`, come la fotografia)."""
+    """`board status [--json]`: lo stato della coda (`ghqueue.summary`, come la fotografia). Il
+    testo dice anche, per repo, le scritte rifiutate dal filtro, i repo di altri account e i
+    doppioni (C4b, decisioni 7, 13 e 18); `--json` resta uguale a `ghqueue.summary`."""
     conn = db.open_db(state)
     try:
         summary = ghqueue.summary(conn, now=clock.now(), token=boardtoken.status(state)[0])
+        if not as_json:
+            rejected, foreign, doubled = boards.refused(conn), ghqueue.foreign(conn), \
+                boards.duplicates(conn)
     finally:
         conn.close()
     if as_json:
@@ -247,4 +294,12 @@ def status(state, *, as_json, out) -> int:
     hint = f": per rimetterle in attesa {_board_command('retry')}" if summary["abandoned"] else ""
     print(f"voci abbandonate: {summary['abandoned']}{hint}", file=out)
     print(f"ultima scritta: {summary['last_done_at'] or 'nessuna'}", file=out)
+    for repo, entries in rejected.items():
+        if entries:
+            print(_rejected_line(repo, entries), file=out)
+    for repo in foreign:
+        print(f"bacheche: {repo}: repo di un altro account, niente scritte: se adesso è tuo "
+              f"{_board_command('retry')}", file=out)
+    for line in _duplicate_lines(doubled):
+        print(line, file=out)
     return 0

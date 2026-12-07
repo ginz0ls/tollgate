@@ -152,11 +152,61 @@ class EnqueueTest(QueueCase):
         self.assertEqual(self.put("draft", {"project": "B", "title": "due", "body": ""}, now=later)[0],
                          "replaced")
         r = self.row(key)
-        # Vale l'ultimo valore: riparte subito, senza l'attesa maturata dal payload vecchio.
-        self.assertEqual((r["attempts"], r["error_class"], r["next_at"]), (0, None, clock.fmt(later)))
+        # Vale l'ultimo valore: riparte subito, senza l'attesa maturata dal payload vecchio; la classe `transient`
+        # resta (F4, decisione 10: la prima attesa di una creazione riparte dalla sostituzione).
+        self.assertEqual((r["attempts"], r["error_class"], r["next_at"]), (0, "transient", clock.fmt(later)))
         self.assertEqual([i.key for i in ghqueue.due(self.conn, now=later)], [key])
         # Il payload nuovo ha tutti i suoi tentativi: un 422 non lo abbandona subito.
         self.assertEqual(ghqueue.mark_failed(self.conn, r["id"], "rejected", now=T0), "retry")
+
+    def test_replace_keeps_transient(self):
+        # F4 (decisione 10): dopo un guasto passeggero la sostituzione tiene la classe, così la prima attesa di 60 s
+        # di una creazione (`ghdrain._held_by_first_wait`) resta e riparte dall'ultima sostituzione; con un'altra
+        # classe la sostituzione la azzera.
+        for cls, kept in (("transient", "transient"), ("rejected", None), ("rate_limit", None), ("auth", None)):
+            with self.subTest(error_class=cls):
+                self.conn.execute("DELETE FROM gh_queue")
+                _, key = self.put("draft", {"project": "B", "title": "uno", "body": ""})
+                ghqueue.mark_failed(self.conn, self.ident(key), cls, now=T0)
+                later = T0 + timedelta(seconds=20)
+                self.assertEqual(self.put("draft", {"project": "B", "title": "due", "body": ""}, now=later)[0],
+                                 "replaced")
+                r = self.row(key)
+                self.assertEqual((r["state"], r["rev"], r["attempts"], r["error_class"], r["next_at"],
+                                  r["updated_at"]), ("pending", 2, 0, kept, clock.fmt(later), clock.fmt(later)))
+        # Anche su una voce abbandonata dopo un guasto passeggero.
+        self.conn.execute("DELETE FROM gh_queue")
+        _, key = self.put("draft", {"project": "B", "title": "uno", "body": ""})
+        for _ in range(ghqueue.MAX_ATTEMPTS):
+            ghqueue.mark_failed(self.conn, self.ident(key), "transient", now=T0)
+        self.assertEqual(self.row(key)["state"], "abandoned")
+        self.put("draft", {"project": "B", "title": "due", "body": ""})
+        self.assertEqual((self.row(key)["state"], self.row(key)["error_class"]), ("pending", "transient"))
+
+    def test_peek(self):
+        # La voce per chiave, in qualunque stato: payload (nullo se illeggibile), stato, ultima scrittura e
+        # risultato di GitHub (l'ultimo, anche dopo una sostituzione). Solo `SELECT`.
+        self.assertIsNone(ghqueue.peek(self.conn, "chiave-che-non-c-e"))
+        _, key = self.put("assignee", {"issue": 12, "on": "yes"})
+        self.assertEqual(ghqueue.peek(self.conn, key),
+                         ghqueue.Peek({"issue": 12, "on": "yes"}, "pending", clock.fmt(T0), None))
+        later = T0 + timedelta(minutes=1)
+        self.assertTrue(ghqueue.mark_done(self.conn, self.ident(key), 1, {"number": 12, "assigned": True},
+                                          now=later))
+        done = ghqueue.Peek({"issue": 12, "on": "yes"}, "done", clock.fmt(later), {"number": 12, "assigned": True})
+        self.assertEqual(ghqueue.peek(self.conn, key), done)
+        self.assertEqual(ghqueue.peek(ReadDb(self.conn), key), done)
+        self.put("assignee", {"issue": 12, "on": "no"}, now=later + timedelta(minutes=1))
+        self.assertEqual(ghqueue.peek(self.conn, key),
+                         ghqueue.Peek({"issue": 12, "on": "no"}, "pending",
+                                      clock.fmt(later + timedelta(minutes=1)), {"number": 12, "assigned": True}))
+        self.assertTrue(ghqueue.abandon(self.conn, self.ident(key), now=later))
+        self.assertEqual(ghqueue.peek(self.conn, key).state, "abandoned")
+        self.conn.execute("UPDATE gh_queue SET payload = '{guasto', result = '[1]' WHERE key = ?", (key,))
+        broken = ghqueue.peek(self.conn, key)
+        self.assertEqual((broken.payload, broken.result, broken.state), (None, None, "abandoned"))
+        with self.assertRaises(AttributeError):
+            broken.state = "done"
 
     def test_enqueue_rejects_unknown_upsert(self):
         with self.assertRaises(ValueError):
@@ -331,6 +381,42 @@ class FailureTest(QueueCase):
         self.assertEqual(ghqueue.retry(self.conn, None, now=later), 1)
         self.assertEqual(self.row(k2)["state"], "pending")
         self.assertEqual(ghqueue.retry(self.conn, None, now=later), 0)
+
+    def test_foreign_mark_and_reopen(self):
+        # C4b, decisione 18 (D5, D19): il segno del repo di altri e le voci chiuse senza invio per quel motivo.
+        altro = "github.com/prova/altro"
+        _, k1 = self.put("assignee", {"issue": 7, "on": "yes"})
+        _, k2 = self.put("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        _, sent = self.put("assignee", {"issue": 9, "on": "yes"}, issue=14)
+        _, other = self.put("assignee", {"issue": 7, "on": "yes"}, repo=altro)
+        for key in (k1, k2, other):
+            self.assertTrue(ghqueue.mark_done(self.conn, self.ident(key), 1, ghqueue.FOREIGN_RESULT, now=T0))
+        self.assertTrue(ghqueue.mark_done(self.conn, self.ident(sent), 1, {"id": "x"}, now=T0))
+        self.assertEqual(ghqueue.foreign(self.conn), [])
+        ghqueue.set_foreign(self.conn, REPO, now=T0)
+        ghqueue.set_foreign(self.conn, altro, now=T0)
+        self.assertEqual(ghqueue.foreign(self.conn), sorted([REPO, altro]))
+        later = T0 + timedelta(hours=1)
+        # Con `ident` solo quella voce, e il segno resta.
+        self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later, ident=self.ident(k1)), 1)
+        r = self.row(k1)
+        self.assertEqual((r["state"], r["attempts"], r["error_class"], r["next_at"]),
+                         ("pending", 0, None, clock.fmt(later)))
+        self.assertEqual(self.row(k2)["state"], "done")
+        self.assertIn(REPO, ghqueue.foreign(self.conn))
+        # Senza `ident` tutte quelle del repo, e il segno si toglie; una voce mandata davvero resta chiusa.
+        self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later), 1)
+        self.assertEqual([self.row(k)["state"] for k in (k1, k2, sent, other)], ["pending", "pending", "done", "done"])
+        self.assertEqual(ghqueue.foreign(self.conn), [altro])
+        self.assertEqual(ghqueue.reopen_foreign(self.conn, REPO, now=later), 0)
+
+    def test_last_done_skips_foreign(self):
+        # m4: «ultima scritta» è l'ora dell'ultima scritta riuscita: una voce chiusa senza invio non conta.
+        _, sent = self.put("assignee", {"issue": 7, "on": "yes"})
+        _, skipped = self.put("assignee", {"issue": 8, "on": "yes"}, issue=13)
+        ghqueue.mark_done(self.conn, self.ident(sent), 1, {"id": "x"}, now=T0)
+        ghqueue.mark_done(self.conn, self.ident(skipped), 1, ghqueue.FOREIGN_RESULT, now=T0 + timedelta(hours=1))
+        self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present")["last_done_at"], clock.fmt(T0))
 
     def test_no_error_text_column(self):
         cols = {r[1]: r[2] for r in self.conn.execute("PRAGMA table_info(gh_queue)")}

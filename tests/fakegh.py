@@ -58,15 +58,17 @@ eval, che non ha `spikes/`), di `PROBE_GRAPHQL`; un documento sconosciuto esce c
 HTTP 200 e, per un errore GraphQL, `errors` nel corpo, il primo messaggio su stderr e uscita 1. Dati:
 `viewer` (`{id, login}`), `projects` (Project con `fields`, `items`, `deleted`: dopo
 `C4DeleteProject` un documento con il suo id dà `NOT_FOUND`), `repository` (`{id, default_branch,
-oid}`), `issue_base` e `project_base` (i numeri dopo cui partono issue e Project: 100 e 40 se
-mancano), `board_token` (il valore che `GH_TOKEN` ha per il client `board`), `board_scopes` e
+oid, private, owner, default_branch_rollup}`: `owner`, se c'è, è il solo proprietario che `repository(owner:)`
+risolve, senza maiuscole; `default_branch_rollup` lo `state` di `statusCheckRollup`, nullo se manca),
+`issue_base` e `project_base` (i numeri dopo cui partono issue e Project: 100 e 40 se mancano),
+`board_token` (il valore che `GH_TOKEN` ha per il client `board`), `board_scopes` e
 `agent_scopes` (come `X-OAuth-Scopes`; senza `project` un documento dei Projects dà
 `INSUFFICIENT_SCOPES`, senza `repo` il repo privato non si risolve). Le chiamate REST nella forma di
 `ghcli` (`--include`, corpo solo in `--input`) sui modelli di `ghqueries.REST` e sulle forme di
 `PROBE_REST` della sonda (chiusura di issue e PR, sotto-issue e dipendenze da togliere, ramo, file,
 PR) lavorano su `open_issues` (con `id`, `node_id`, `state`, `user`, `assignees`, `sub_issues`,
 `blocked_by`), sui commenti e su `refs`. Le liste REST paginano come GitHub (`per_page`, 30 se manca e
-al più 100; `page`, 1 se manca); `FindProject` e `ProjectItems` danno 100 nodi per volta con `after` e
+al più 100; `page`, 1 se manca); `FindProject`, `ProjectItems` e `BoardItems` danno 100 nodi per volta con `after` e
 `pageInfo`. `-X` vale come `--method`.
 
 Le forme allineate alla sonda di C4a (`docs/verifiche/2026-11-25-c4-sonda.md`; il numero del fatto è
@@ -77,8 +79,19 @@ messaggi visti (S11, S12); `issues_recent` dà le issue (e le PR) per creazione 
 dato `list_lag` (vero, o il numero di letture) un'issue appena creata non compare nelle prime letture
 (S22). Più severo di prima (revisione del Task 3): una REST su `repos/…` con un client senza `repo`
 negli scope (il token delle bacheche) risponde 404 in un repo privato (`repository.private`, vero se
-manca) e, in uno pubblico, legge ma non scrive; una variabile GraphQL obbligatoria mancante, o una
+manca) e, in uno pubblico, legge ma non scrive. `repository.private` ha due letture (decisione D2 di C4b):
+per le REST manca = vero; per GraphQL la regola di C4b S6 e S10 (`AddItem` e `LinkRepo` con il solo
+`project` danno `NOT_FOUND`) scatta solo con `private` scritto vero nei dati, e manca = i test di C4a, che
+con il solo `project` aggiungono e collegano; una variabile GraphQL obbligatoria mancante, o una
 `String`/`ID` che non è un testo, dà `errors` senza `data`; `issue_create` senza titolo dà 422.
+
+Le forme della sonda di C4b (`docs/verifiche/2026-11-30-c4b-sonda.md`, «C4b S<n>» accanto): `Status` di un
+Project nuovo con le opzioni, i colori e le descrizioni visti (S1); `SetOptions` (e `C4UpdateStatus`) con gli
+`id` delle opzioni tiene i valori delle schede, senza li perde, senza errori (S2); `LinkRepo` (e `C4Link`)
+ripetuto riesce (S10); un input non valido dà `VALIDATION` (S15). I documenti nuovi di C4b (`FieldOptions`,
+`SetOptions`, `LinkRepo`, `RepoCard`, `BoardItems`) non li ha mai visti GitHub vero: `RepoCard` conta le issue
+aperte con il login tra gli `assignees` di `open_issues`; `BoardItems` dà `subIssuesSummary` dalle
+`sub_issues` di `open_issues` e, in `fieldValues`, prima il campo incorporato `Title` (supposto), poi i valori.
 
 I guasti, per ogni `gh api` salvo la forma del gate `api --paginate … pulls`, che risponde prima (la
 chiave `"<METODO> <percorso senza ?query>"`; per GraphQL `"POST graphql <Operazione>"`, guardata per
@@ -403,7 +416,10 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GQL_NAME = re.compile(r"\s*(?:query|mutation)\s+([A-Za-z0-9_]+)")
 DEFAULT_VIEWER = {"id": "U_prova", "login": "prova"}
 DEFAULT_REPOSITORY = {"id": "R_prova", "default_branch": "main", "oid": "c" * 40}
-STATUS_OPTIONS = ("Todo", "In Progress", "Done")
+# C4b S1: le opzioni di `Status` di un Project nuovo, con i colori e le descrizioni visti dalla sonda di C4b
+STATUS_OPTIONS = (("Todo", "GREEN", "This item hasn't been started"),
+                  ("In Progress", "YELLOW", "This is actively being worked on"),
+                  ("Done", "PURPLE", "This has been completed"))
 FIELD_VALUE_KEYS = ("text", "number", "date", "singleSelectOptionId", "iterationId")
 GRAPHQL_PAGE = 100          # `first: 100` nei documenti di `ghqueries` (decisione 15)
 MAX_PER_PAGE = 100          # REST: `per_page` al più 100, come GitHub
@@ -481,17 +497,19 @@ class _GqlError(Exception):
 
 def _not_found(node_id, kind=None):
     """`NOT_FOUND` a HTTP 200 (S7, S9). Con `kind` il messaggio visto dalla sonda per una bozza (S7, S9:
-    «Could not resolve to DraftIssue node with the global id of '<ID>'.»); senza, quello di `node(id:)`, supposto
-    (S15 non registrato)."""
+    «Could not resolve to DraftIssue node with the global id of '<ID>'.»); senza, quello di `node(id:)` visto dalla
+    sonda di C4b (S15 per un id cancellato, S6 per un'issue che il token non vede): «Could not resolve to a node with
+    the global id of '<ID>'.»."""
     if kind:
         return _GqlError(f"Could not resolve to {kind} node with the global id of '{node_id}'.", "NOT_FOUND")
-    return _GqlError(f"Could not resolve to a node with the global id of '{node_id}'", "NOT_FOUND")
+    return _GqlError(f"Could not resolve to a node with the global id of '{node_id}'.", "NOT_FOUND")
 
 
 def _field_missing(g, name):
     """S1: `ProjectV2.field(name:)` per un campo che non c'è dà a HTTP 200 un errore con il messaggio visto,
-    non un campo nullo e basta. Il `type` `NOT_FOUND` è supposto (la sonda non l'ha registrato; lo conferma la
-    sonda di C4b), come il `path` e il campo nullo nei dati (le regole di GraphQL per un campo nullabile)."""
+    non un campo nullo e basta. Il `type` `NOT_FOUND` è supposto (né la sonda di C4a né quella di C4b l'hanno
+    registrato: il rapporto di C4b dice che non è nelle sue fonti), come il `path` e il campo nullo nei dati (le
+    regole di GraphQL per un campo nullabile)."""
     g.errors.append(_GqlError(f"Could not resolve to a Unions::ProjectV2FieldConfiguration with the name {name}",
                               "NOT_FOUND").as_dict(["node", "field"]))
     return None
@@ -525,8 +543,17 @@ class _Gql:
             raise _GqlError("Your token has not been granted the required scopes: project", "INSUFFICIENT_SCOPES")
 
     def need_repo(self, owner, name):
-        if "repo" not in self.scopes:
+        """`repository(owner:, name:)`: senza `repo` il repo non si risolve; con il dato `repository.owner` anche un
+        proprietario diverso (senza maiuscole, C4a S19), con lo stesso errore (supposto)."""
+        known = (self.data.get("repository") or {}).get("owner")
+        if "repo" not in self.scopes or (known is not None and str(owner).lower() != str(known).lower()):
             raise _GqlError(f"Could not resolve to a Repository with the name '{owner}/{name}'.", "NOT_FOUND")
+
+    def hides_private(self):
+        """C4b S6, S10: con il solo `project` il token non vede i nodi di un repo privato. Scatta solo con
+        `repository.private` scritto vero nei dati (decisione D2: per le REST `private` manca = vero, per GraphQL
+        manca = la lettura dei test di C4a, che non nascondono niente)."""
+        return (self.data.get("repository") or {}).get("private") is True and "repo" not in self.scopes
 
     def new_id(self, prefix):
         self.changed = True
@@ -629,8 +656,8 @@ def _g_create_project(g, v):
             raise _not_found(v.get("ownerId"))
         numbers = [p.get("number", 0) for p in g.data.setdefault("projects", [])]
         status = {"id": g.new_id("PVTSSF"), "name": "Status", "dataType": "SINGLE_SELECT",
-                  "options": [{"id": g.new_id("OPT"), "name": n, "color": "GRAY", "description": ""}
-                              for n in STATUS_OPTIONS]}
+                  "options": [{"id": g.new_id("OPT"), "name": n, "color": c, "description": d}
+                              for n, c, d in STATUS_OPTIONS]}
         project = {"id": g.new_id("PVT"), "number": max(numbers + [g.data.get("project_base", 40)]) + 1, "title": v.get("title"),
                    "public": False, "deleted": False, "fields": [status], "items": [], "links": []}
         g.data["projects"].append(project)
@@ -674,7 +701,7 @@ def _g_add_item(g, v):
         g.need_projects(True)
         project = g.project(v.get("projectId"))
         row = _row_by_node(g.data, v.get("contentId"))
-        if row is None:
+        if row is None or g.hides_private():       # C4b S6: con il solo `project` l'issue del repo privato non si vede
             raise _not_found(v.get("contentId"))
         item = next((i for i in project["items"] if i.get("content") == row["node_id"]), None)
         if item is None:        # S6: ripetuto dà lo stesso elemento
@@ -750,8 +777,9 @@ def _g_set_field(g, v):
             raise _GqlError("Argument 'value' must have exactly one of: " + ", ".join(FIELD_VALUE_KEYS))
         key, val = next(iter(value.items()))
         if field["dataType"] == "SINGLE_SELECT":
-            if key != "singleSelectOptionId":
-                raise _GqlError("The field is a single select field: the value must be a singleSelectOptionId")
+            if key != "singleSelectOptionId":       # C4b S15: messaggio e `type` visti dalla sonda
+                raise _GqlError("Did not receive a single select option Id to update a field of type single_select",
+                                "VALIDATION")
             if val not in [o["id"] for o in field["options"]]:
                 raise _not_found(val)
         item.setdefault("values", {})[field["id"]] = {key: val}
@@ -788,6 +816,9 @@ def _g_update_status(g, v):
                 break
         else:
             raise _not_found(v.get("fieldId"))
+        if field["dataType"] != "SINGLE_SELECT":
+            # un campo che non è a scelta singola: un errore GraphQL senza `type` (testo supposto, mai visto)
+            raise _GqlError(f"Field '{field['name']}' is not a single select field")
         field["options"] = _new_options(g, v.get("options"), keep=[o["id"] for o in field["options"]])
         valid = {o["id"] for o in field["options"]}
         for item in project["items"]:
@@ -806,7 +837,9 @@ def _g_link(g, v):
         g.need_projects(True)
         project = g.project(v.get("projectId"))
         repo = _repository(g.data)
-        if v.get("repositoryId") != repo["id"]:
+        # C4b S10: con il solo `project` il repo privato non si vede (`NOT_FOUND`; il messaggio è quello di S6,
+        # supposto); con `project` e `repo` riesce, e ripetuto riesce di nuovo
+        if v.get("repositoryId") != repo["id"] or g.hides_private():
             raise _not_found(v.get("repositoryId"))
         if repo["id"] not in project.setdefault("links", []):
             project["links"].append(repo["id"])
@@ -830,8 +863,11 @@ def _g_checks(g, v):
         g.need_repo(v.get("owner"), v.get("name"))
         repo = _repository(g.data)
         prs = [r for r in g.data.get("open_issues") or [] if r.get("pull_request") and r.get("state") == "open"]
+        # S17: nullo senza CI (visto); la forma non nulla `{state: …}` e i suoi valori sono supposti (dalla pagina)
+        rollup = repo.get("default_branch_rollup")
         return {"defaultBranchRef": {"name": repo["default_branch"],
-                                     "target": {"oid": repo["oid"], "statusCheckRollup": None}},
+                                     "target": {"oid": repo["oid"],
+                                                "statusCheckRollup": {"state": rollup} if rollup else None}},
                 "pullRequests": {"totalCount": len(prs)}}
 
     def node():
@@ -879,6 +915,105 @@ def _g_delete_project(g, v):
     return out
 
 
+def _g_field_options(g, v):
+    def run():
+        g.need_projects(False)
+        project = g.project(v.get("projectId"))
+        field = next((f for f in project.get("fields") or [] if f["name"] == v.get("name")), None)
+        if field is None:
+            return {"field": _field_missing(g, v.get("name"))}          # S1, come `FieldByName`
+        if field["dataType"] != "SINGLE_SELECT":
+            return {"field": {}}            # il frammento non si applica: un oggetto vuoto (regole di GraphQL)
+        return {"field": {"id": field["id"], "options": [dict(o) for o in field["options"]]}}
+    out = {}
+    g.root(out, "node", run)
+    return out
+
+
+def _g_repo_card(g, v):
+    def run():
+        checks = _g_checks(g, v)[0]()       # `need_repo`, poi `defaultBranchRef` e `pullRequests` di `C4RepoChecks`
+        opened, closed = _counts(g.data)    # S16: `issues(states:)` esclude le PR
+        login = str(v.get("login") or "").lower()
+        # `filterBy: {assignee:}`: le issue aperte con `login` tra gli assegnatari (mai visto da GitHub vero); che il
+        # confronto non distingua le maiuscole è supposto
+        assigned = sum(1 for r in g.data.get("open_issues") or [] if not r.get("pull_request")
+                       and (r.get("state") or "open").lower() == "open"
+                       and login in [str(a).lower() for a in r.get("assignees") or []])
+        return {"id": _repository(g.data)["id"], "open": {"totalCount": opened}, "closed": {"totalCount": closed},
+                "assigned": {"totalCount": assigned}, **checks}
+    out = {}
+    g.root(out, "repository", run)
+    out["rateLimit"] = {"cost": 1}          # S16
+    return out
+
+
+def _board_content(g, item):
+    """Il contenuto di un elemento per `BoardItems`: la bozza, l'issue con `subIssuesSummary` (le sotto-issue dei dati e
+    quante sono chiuse; mai visto da GitHub vero), `{}` per una PR (il frammento `Issue` non si applica)."""
+    if item.get("draft"):
+        return _item_content(g, item)
+    row = _row_by_node(g.data, item.get("content"))
+    if row is None:
+        return None
+    if row.get("pull_request"):
+        return {}
+    children = [c for c in (_row_by_id(g.data, i) for i in row.get("sub_issues") or []) if c]
+    return {"id": row["node_id"], "number": row["number"], "state": (row.get("state") or "open").upper(),
+            "subIssuesSummary": {"total": len(children),
+                                 "completed": sum(1 for c in children if (c.get("state") or "open") == "closed")}}
+
+
+def _field_values(g, project, item):
+    """`fieldValues(first: 30)` di un elemento (mai visto da GitHub vero): prima il campo incorporato `Title` (testo,
+    dalla pagina ufficiale, supposto), per un'issue o una PR un `{}` per il repository e uno per gli assegnatari, poi
+    i valori nell'ordine dei campi del Project; un valore di un tipo che il documento non chiede (data, iterazione) è
+    un oggetto vuoto, come per GraphQL."""
+    draft = item.get("draft")
+    row = None if draft else _row_by_node(g.data, item.get("content"))
+    title = draft["title"] if draft else (row or {}).get("title", "")
+    out = [{"text": title, "field": {"name": "Title"}}]
+    if row is not None:
+        # i campi incorporati di un'issue o di una PR che il documento non chiede arrivano come `{}`, senza `field`:
+        # il repository sempre, gli assegnatari se ci sono (supposto dalla pagina ufficiale, mai visto da GitHub vero)
+        out.append({})
+        if row.get("assignees"):
+            out.append({})
+    values = item.get("values") or {}
+    for field in project.get("fields") or []:
+        value = values.get(field["id"])
+        if not value:
+            continue
+        key, val = next(iter(value.items()))
+        named = {"field": {"name": field["name"]}}
+        if key == "text":
+            out.append({"text": val, **named})
+        elif key == "number":
+            out.append({"number": float(val), **named})     # `Float` di GitHub (dalla pagina): `2.0`, non `2`
+        elif key == "singleSelectOptionId":
+            option = next((o for o in field.get("options") or [] if o["id"] == val), None)
+            if option is not None:
+                out.append({"name": option["name"], "optionId": val, **named})
+        else:
+            out.append({})
+    return out[:30]
+
+
+def _g_board_items(g, v):
+    """`BoardItems`. Non applica `hides_private` (C4b S6): con `private` scritto vero e il solo `project` il finto
+    mostra il contenuto delle issue, GitHub vero no; con il token scelto (`project`, `repo`) non capita, e nessun
+    test ci deve contare."""
+    def run():
+        g.need_projects(False)
+        project = g.project(v.get("projectId"))
+        nodes = [{"id": i["id"], "content": _board_content(g, i),
+                  "fieldValues": {"nodes": _field_values(g, project, i)}} for i in project["items"]]
+        return {"items": _connection(nodes, v.get("after"))}
+    out = {}
+    g.root(out, "node", run)
+    return out
+
+
 _GQL_HANDLERS = {
     "Viewer": _g_viewer, "FindProject": _g_find_project, "CreateProject": _g_create_project,
     "FieldByName": _g_field_by_name, "CreateField": _g_create_field, "AddItem": _g_add_item,
@@ -886,6 +1021,9 @@ _GQL_HANDLERS = {
     "SetField": _g_set_field, "RepoCounts": _g_repo_counts, "C4UpdateStatus": _g_update_status,
     "C4Link": _g_link, "C4Aliased": _g_aliased, "C4RepoChecks": _g_repo_checks,
     "C4ProjectChecks": _g_project_checks, "C4DeleteProject": _g_delete_project,
+    # C4b: `SetOptions` e `LinkRepo` sono `C4UpdateStatus` e `C4Link` salvo il nome, con gli stessi gestori
+    "FieldOptions": _g_field_options, "SetOptions": _g_update_status, "LinkRepo": _g_link,
+    "RepoCard": _g_repo_card, "BoardItems": _g_board_items,
 }
 
 
@@ -910,7 +1048,8 @@ def _variable_errors(query, variables):
 
 def _gql_reply(argv, response):
     """La risposta GraphQL come la stampa gh: HTTP 200, il corpo; con `errors` il primo messaggio su stderr e
-    uscita 1 (la forma di uscita di gh 2.46 per un errore a 200 non è stata registrata: S15 non visto)."""
+    uscita 1 (C4b S15: gh 2.46 esce con 1, il JSON su stdout, le intestazioni con `--include`; il testo di stderr
+    non è stato registrato ed è supposto)."""
     text = json.dumps(response, separators=(",", ":"))
     if "--include" in argv:
         sys.stdout.write("HTTP/2.0 200 OK\nContent-Type: application/json; charset=utf-8\r\n\r\n" + text)

@@ -18,7 +18,7 @@ from tollgate_core.config import ConfigError, ConfigNotFound, load_config
 from tollgate_core.phases import TransitionError
 from tollgate_core.tasks import TaskTransitionError
 from tollgate_core.events import record_event
-from tollgate_core.paths import program_command, resolve_state
+from tollgate_core.paths import program_command, repo_key, resolve_state
 
 from . import adapter, apply as applier, registry
 from .context import Ctx, ReadDb
@@ -206,14 +206,28 @@ def _asks_user(stdin_text: str) -> bool:
     return m is not None and m.group(1) == "AskUserQuestion"
 
 
-def _kick(conn, state, now) -> None:
+def _kick(conn, state, now, *, urgent: bool = False) -> None:
     """Lo svuotamento staccato della coda verso GitHub (C4a, decisione 17): non aspetta e non
-    solleva. Importato qui, così un hook senza connessione non carica i moduli della coda."""
+    solleva. Importato qui, così un hook senza connessione non carica i moduli della coda. Con
+    `urgent` (un segnale sulla bacheca appena messo in coda, K2 di C4b) non guarda il timbro."""
     try:
         from tollgate_core import ghdrain
-        ghdrain.kick(conn, state, now=now)
+        ghdrain.kick(conn, state, now=now, urgent=urgent)
     except Exception:
         pass
+
+
+def _board_repo_key(state, work, repo) -> str | None:
+    """Il repo delle bacheche per l'hook (C4b, decisione 12): quello del lavoro o, senza lavoro,
+    quello dell'`origin` del repo, letto solo con il token presente (chi non usa le bacheche
+    non paga la chiamata a `git`). `None` senza `origin`."""
+    if work is not None:
+        return work["repo_key"]
+    from tollgate_core import boardtoken
+    if repo is None or boardtoken.status(state)[0] != "present":
+        return None
+    url = git.origin_url(repo)
+    return repo_key(url) if url else None
 
 
 def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_root=None,
@@ -225,6 +239,7 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
     if alarm:
         _set_alarm(20)
     conn = None
+    progress = None
     try:
         if _off_active(state.root, now):
             return HookResult(0)
@@ -302,6 +317,7 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
                   Path(plugin_root) if plugin_root else PLUGIN_ROOT)
         loaded, broken = checks if checks is not None else registry.load()
         denial, rule, injects, records = None, "", [], []
+        executed = False
         for b in broken:
             if (b.events is None and control) or (b.events and event.kind in b.events):
                 msg = f"controllo «{b.name}» non caricato: {b.reason}"
@@ -338,6 +354,7 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
         for d in records:
             try:
                 applier.apply(conn, state, ctx, d)
+                executed = executed or d.op == "effect_execute"
             except (TransitionError, TaskTransitionError, ActError, ValueError) as e:
                 # una registrazione non più possibile (fase cambiata, atto scaduto) non
                 # annulla le altre né il veto: si riporta e si va avanti
@@ -355,6 +372,20 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
             _log(state.root, now, f"{event.kind}: {inject_text}")
             inject_text = None
         code, out, err = adapter.render(hook_event, denial, inject_text)
+        # Le bacheche (C4b, decisione 12): dopo l'esito, per ogni evento che non è di controllo e
+        # per un controllo che ha negato con la regola degli effetti o eseguito un effetto. Mai
+        # un esito diverso: ogni eccezione va in `board-errors.log`.
+        if not control or (denial and rule == "effects") or executed:
+            try:
+                from tollgate_core import boards
+                progress = boards.RefreshProgress()
+                key = _board_repo_key(state, work, repo)
+                if key is not None:
+                    boards.refresh(conn, state, config, key, now=now,
+                                   session=event.session or None, progress=progress)
+            except (Exception, _Timeout) as e:
+                from tollgate_core import ghdrain
+                ghdrain.log_error(state, e, None, now)
         return HookResult(code, out, err)
     except _Timeout:
         return _fail(control, "controllo oltre la scadenza ([hooks] timeout_s)", state.root)
@@ -375,5 +406,6 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
             signal.alarm(0)
         if conn is not None:
             if kick:
-                _kick(conn, state, now)
+                _kick(conn, state, now,
+                      urgent=progress is not None and progress.signals > 0)
             conn.close()

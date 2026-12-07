@@ -29,7 +29,7 @@ Ogni evento ha la stessa busta, alla versione 1:
 - `stop_asked`: una domanda diretta all'utente. `data`: `tool_use_id`, `questions` (`header`, `question`, `options`).
 - `stop_answered`: la risposta, o il rifiuto. `data`: `tool_use_id`, `answers` (o nullo), `source` (`tool_response`, `tool_input`, `failure`, `none`). Ha la stessa `tool_use_id` della domanda.
 - `cost`: il costo in token di un subagente. `data`: `agent`, `type`, `task`, `tokens`, `by_model` (`input`, `cache_creation`, `cache_read`, `output`), `usd` (sempre nullo: i dollari non si inventano), `source`.
-- `sync` (C4a): l'esito di una scritta verso GitHub. `data`: `item` (il numero della voce nella coda, nullo per una scritta che il filtro ha fermato prima della coda), `kind` (il tipo di scritta), `outcome` (`done`, `retry`, `abandoned`, `skipped`), `attempts`, `error_class` (`transient`, `rate_limit`, `auth`, `rejected`, o nullo), `reason` per `skipped` (`forbidden`, il filtro), `problems` per `forbidden` (lista di `{"field", "code"}`: il nome del campo e il codice, mai il valore). Si scrive per `done`, `abandoned`, `skipped` e per il primo `retry` di una voce, non per ogni tentativo. Un `retry` può avere `attempts` a 0: un limite di frequenza o un accesso negato non contano un tentativo. Mai testo libero, mai il contenuto della scritta.
+- `sync` (C4a): l'esito di una scritta verso GitHub. `data`: `item` (il numero della voce nella coda, nullo per una scritta che il filtro ha fermato prima della coda), `kind` (il tipo di scritta; per le bacheche `field_value`, il valore di un campo di una scheda, e `repo_card`, la scheda del repo sulla bacheca principale), `outcome` (`done`, `retry`, `abandoned`, `skipped`), `attempts`, `error_class` (`transient`, `rate_limit`, `auth`, `rejected`, o nullo), `reason` per `skipped` (`forbidden`, il filtro; `foreign`, un repo di un altro account, per cui non parte niente), `problems` per `forbidden` (lista di `{"field", "code"}`: il nome del campo e il codice, mai il valore). Si scrive per `done`, `abandoned`, `skipped` e per il primo `retry` di una voce, non per ogni tentativo. Un `retry` può avere `attempts` a 0: un limite di frequenza o un accesso negato non contano un tentativo. Mai testo libero, mai il contenuto della scritta.
 
 Il tipo `session_start`, che già esisteva, ora si scrive davvero, con `data.source`.
 
@@ -53,7 +53,7 @@ Un `cost` è cumulativo per agente: un subagente ripreso rilegge tutta la sua tr
 - `until`: fino a quando dura un `rate_limit`, o nullo;
 - `pending`: le voci in attesa, comprese quelle da riprovare; `due`: quante si possono mandare adesso (con la coda ferma può restare sopra zero: non vuol dire che partiranno);
 - `abandoned`: le voci abbandonate, comprese quelle fermate dal filtro;
-- `last_done_at`: l'ora dell'ultima scritta riuscita, o nullo.
+- `last_done_at`: l'ora dell'ultima scritta riuscita, o nullo; una voce chiusa senza invio per un repo di un altro account non conta.
 
 Lo stato del token viene solo dal file, guardato senza aprirlo: `on` non garantisce che GitHub lo accetti. Senza DB `queue` c'è lo stesso, con i contatori a 0. La configurazione `[board] enabled` è di un repo, quindi la fotografia, che è della macchina, non la legge: `off` vuol dire solo senza token o con un token non sicuro.
 

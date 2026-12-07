@@ -117,6 +117,19 @@ class SetTest(BoardCase):
                 self.assertNotIn(value or "\0", self.text())
                 self.assertFalse(self.path.exists())
 
+    def test_messages_name_both_scopes(self):
+        """Decisione 2 di C4b: l'avviso di `set` e il rifiuto del token a grana fine chiedono
+        `project` e `repo`, non il solo `project`."""
+        self.assertEqual(self.set_token(), 0)
+        self.assertIn("avviso:", self.out.getvalue())
+        self.assertIn("con gli scope project e repo", self.out.getvalue())
+        self.reset()
+        self.assertEqual(self.set_token("github" + "_pat_x"), 1)
+        self.assertIn("grana fine", self.err.getvalue())
+        self.assertIn("con gli scope project e repo", self.err.getvalue())
+        for text in board_cli._REFUSALS.values():
+            self.assertNotIn("solo scope", text)
+
     def test_set_interrupted(self):
         for exc in (EOFError(), KeyboardInterrupt()):
             with self.subTest(exc=type(exc).__name__):
@@ -160,23 +173,39 @@ class CheckTest(BoardCase):
 
     def test_check_prints_scopes(self):
         self.assertFalse(self.state.root.exists())
-        self.assertEqual(self.check(scopes="project"), 0, self.text())
-        self.assertEqual(self.out.getvalue(), "scope del token: project\n")
+        self.assertEqual(self.check(scopes="project, repo"), 0, self.text())
+        self.assertEqual(self.out.getvalue(), "scope del token: project, repo\n")
+        self.assertEqual(self.err.getvalue(), "")
         self.assertTrue(self.state.root.is_dir())
         self.assertEqual(stat.S_IMODE((self.state.root / "tmp").stat().st_mode), 0o700)
         self.assertEqual(self.calls(), [["api", "--hostname", "github.com", "--include",
                                          "rate_limit"]])
         self.reset()
+        self.assertEqual(self.check(), 1)
+        self.assertIn("scope del token: nessuno", self.out.getvalue())
+        self.assertIn("manca lo scope project", self.err.getvalue())
+        self.assertIn("manca lo scope repo", self.err.getvalue())
+
+    def test_check_requires_project_and_repo(self):
+        """Decisione 2 di C4b: servono `project` e `repo`; chi manca si nomina, gli altri sono in più."""
+        self.assertEqual(board_cli.REQUIRED_SCOPES, ("project", "repo"))
         self.assertEqual(self.check(scopes="project, repo"), 0, self.text())
-        self.assertEqual(self.out.getvalue(), "scope del token: project, repo\n"
-                                              "il token ha scope in più (repo): basta project\n")
+        self.assertNotIn("in più", self.text())
+        self.reset()
+        self.assertEqual(self.check(scopes="project"), 1)
+        self.assertIn("manca lo scope repo", self.err.getvalue())
+        self.assertNotIn("manca lo scope project", self.err.getvalue())
+        self.assertNotIn("in più", self.text())
         self.reset()
         self.assertEqual(self.check(scopes="repo"), 1)
         self.assertIn("scope del token: repo", self.out.getvalue())
         self.assertIn("manca lo scope project", self.err.getvalue())
+        self.assertNotIn("manca lo scope repo", self.err.getvalue())
         self.reset()
-        self.assertEqual(self.check(), 1)
-        self.assertIn("manca lo scope project", self.err.getvalue())
+        self.assertEqual(self.check(scopes="project, repo, gist"), 0, self.text())
+        self.assertEqual(self.out.getvalue(), "scope del token: project, repo, gist\n"
+                                              "il token ha scope in più (gist): bastano project e repo\n")
+        self.assertEqual(self.err.getvalue(), "")
 
     def test_check_rejected_token(self):
         code = self.check(api_status={"rate_limit": {
@@ -195,7 +224,7 @@ class CheckTest(BoardCase):
         spec = self.tmp / "spec.json"
         envlog = self.tmp / "envlog"
         spec.write_text(json.dumps({"log": str(envlog), "stdout": (
-            "HTTP/2.0 200 OK\nX-Oauth-Scopes: project\r\n\r\n{}")}))
+            "HTTP/2.0 200 OK\nX-Oauth-Scopes: project, repo\r\n\r\n{}")}))
         with mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ENVGH),
                                           "TOLLGATE_ENVGH_SPEC": str(spec)}):
             code = board_cli.token_check(self.state, out=self.out, err=self.err)
@@ -377,12 +406,76 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
                          ("pending", 0))
         code, out, _ = self.run_main("board", "retry", "--id", str(ident))
-        self.assertEqual((code, out), (1, f"bacheche: la voce {ident} non è abbandonata o non esiste\n"))
+        self.assertEqual((code, out), (1, f"bacheche: la voce {ident} non è abbandonata né chiusa per un repo di "
+                                          f"altri, o non esiste\n"))
         self.assertEqual(self.run_main("board", "retry"), (0, "bacheche: 1 voce rimessa in attesa\n", ""))
         status = json.loads(self.run_main("board", "status", "--json")[1])
         self.assertEqual((status["state"], status["pending"], status["abandoned"]), ("on", 2, 0))
         self.path.unlink()
         self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1])["reason"], "no_token")
+
+    def test_retry_reopens_foreign(self):
+        # C4b, decisione 18 (D5): `board retry` toglie il segno dei repo di altri e riapre le loro voci chiuse senza
+        # invio; `board status` li dice, con i doppioni della bacheca principale.
+        self.set_token()
+        conn = self.open()
+        altro = "github.com/altro/flow"
+        idents = []
+        for issue in (7, 8):
+            result = ghqueue.submit(conn, self.state, CFG, "assignee", altro, issue, {"issue": issue, "on": "yes"},
+                                    work=None, now=self.now)
+            ident = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (result.key,)).fetchone()["id"]
+            self.assertTrue(ghqueue.mark_done(conn, ident, 1, ghqueue.FOREIGN_RESULT, now=self.now))
+            idents.append(ident)
+        ghqueue.set_foreign(conn, altro, now=self.now)
+        card = ghqueue.submit(conn, self.state, CFG, "repo_card", REPO_KEY, None,
+                              {"main": "tollgate", "repo": "flow", "phase": "", "last": "2026-11-30 14:00",
+                               "tick": 3}, work=None, now=self.now)
+        card_id = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (card.key,)).fetchone()["id"]
+        ghqueue.mark_done(conn, card_id, 1, {"id": "PVTI_x", "written": [], "duplicates": 1, "duplicate_cards": 2},
+                          now=self.now)
+        program = paths.program_command(db.BIN_PATH)
+        code, out, _ = self.run_main("board", "status")
+        self.assertEqual(code, 0)
+        self.assertIn(f"bacheche: {altro}: repo di un altro account, niente scritte: se adesso è tuo "
+                      f"{program} board retry\n", out)
+        self.assertIn("bacheche: 1 Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa quello "
+                      "col numero più basso)\n", out)
+        self.assertIn(f"bacheche: {REPO_KEY}: 2 schede del repo in più sulla bacheca «tollgate» (doppioni, da "
+                      f"cancellare a mano)\n", out)
+        # `--json` resta uguale a `ghqueue.summary`.
+        self.assertEqual(json.loads(self.run_main("board", "status", "--json")[1]),
+                         ghqueue.summary(conn, now=clock.now(), token="present"))
+        # Con `--id` solo quella voce; il segno resta.
+        self.assertEqual(self.run_main("board", "retry", "--id", str(idents[0])),
+                         (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        self.assertEqual(ghqueue.foreign(conn), [altro])
+        self.assertEqual(self.run_main("board", "retry"), (0, "bacheche: 1 voce rimessa in attesa\n", ""))
+        self.assertEqual([conn.execute("SELECT state FROM gh_queue WHERE id = ?", (i,)).fetchone()[0]
+                          for i in idents], ["pending", "pending"])
+        self.assertEqual(ghqueue.foreign(conn), [])
+        self.assertNotIn("altro account", self.run_main("board", "status")[1])
+        self.assertEqual(conn.execute("SELECT state FROM gh_queue WHERE id = ?", (card_id,)).fetchone()[0], "done")
+
+    def test_status_one_line_for_duplicate_boards(self):
+        # m7: i Project «tollgate» in più sono dell'account: una riga sola, con il conto più alto.
+        self.set_token()
+        conn = self.open()
+        for repo, (boards_more, cards_more) in (("github.com/prova/uno", (1, 0)), ("github.com/prova/due", (3, 1))):
+            card = ghqueue.submit(conn, self.state, CFG, "repo_card", repo, None,
+                                  {"main": "tollgate", "repo": repo.rsplit("/", 1)[1], "phase": "",
+                                   "last": "2026-11-30 14:00", "tick": 3}, work=None, now=self.now)
+            ident = conn.execute("SELECT id FROM gh_queue WHERE key = ?", (card.key,)).fetchone()["id"]
+            ghqueue.mark_done(conn, ident, 1, {"id": "PVTI_x", "written": [], "duplicates": boards_more,
+                                               "duplicate_cards": cards_more}, now=self.now)
+        out = self.run_main("board", "status")[1]
+        lines = [line for line in out.splitlines() if "Project «tollgate» in più" in line]
+        self.assertEqual(lines, ["bacheche: 3 Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa "
+                                 "quello col numero più basso)"])
+        # minore 33 della revisione finale: una sola scheda in più, al singolare.
+        self.assertIn("bacheche: github.com/prova/due: 1 scheda del repo in più sulla bacheca «tollgate» "
+                      "(doppioni, da cancellare a mano)\n", out)
+        self.assertNotIn("1 schede", out)
 
     def test_status_plain_words(self):
         # m7: parole semplici, il blocco come nelle righe di `board sync`; niente `on`, `blocked`, `rate_limit`.

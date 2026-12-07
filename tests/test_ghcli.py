@@ -548,9 +548,23 @@ class ClassifyTest(unittest.TestCase):
                                                     "x-oauth-scopes": "project"}, "", []), "auth")
         self.assertEqual(ghcli.ERROR_CLASSES, ("transient", "rate_limit", "auth", "rejected"))
         self.assertEqual(ghcli.REJECTED_STATUS, (400, 404, 410, 422))
-        self.assertEqual(ghcli.REJECTED_GRAPHQL_TYPES, frozenset({"NOT_FOUND"}))
+        self.assertEqual(ghcli.REJECTED_GRAPHQL_TYPES, frozenset({"NOT_FOUND", "VALIDATION"}))
         self.assertEqual(ghcli.AUTH_GRAPHQL_TYPES, frozenset({"INSUFFICIENT_SCOPES"}))
         self.assertEqual(ghcli.RATE_LIMIT_MIN_S, 60)
+
+    def test_classify_validation_rejected(self):
+        """C4b S15, decisione 3: un input non valido dà `VALIDATION` a HTTP 200, ed è un rifiuto."""
+        validation = {"type": "VALIDATION", "message": "Did not receive a single select option Id"}
+        table = [
+            ((1, 200, {}, "", [validation]), "rejected"),
+            ((1, 200, {}, "", [validation, {"type": "NOT_FOUND"}]), "rejected"),
+            ((1, 200, {}, "", [validation, {"message": "senza type"}]), "transient"),
+            ((1, 200, {}, "", [validation, {"type": "INSUFFICIENT_SCOPES"}]), "auth"),
+            ((0, 200, {"x-ratelimit-remaining": "0"}, "", [validation]), "rate_limit"),
+        ]
+        for args, want in table:
+            with self.subTest(args=args):
+                self.assertEqual(ghcli.classify(*args), want)
 
 
 class CallTest(EnvGhCase):

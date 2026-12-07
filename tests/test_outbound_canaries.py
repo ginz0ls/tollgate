@@ -23,27 +23,30 @@ import socket
 import tempfile
 import unittest
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 from tests.helpers import BIN, ROOT, TempState
 from tests.test_ghops import _row
 from tollgate_analysis import outbound
-from tollgate_core import (board_cli, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups, phases,
-                           reviews, tasks)
+from tollgate_core import (board_cli, boards, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups,
+                           phases, reviews, sizes, tasks)
 from tollgate_flow import ruling_cmd
 
 # I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che importano `ghqueue`, in qualunque forma: ognuno
 # sta in uno dei due elenchi. `COVERED_PRODUCERS` chiamano `submit`, ognuno con il suo caso dei canarini in questo
 # file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). In C4a nessun produttore; i
-# lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10).
-COVERED_PRODUCERS: tuple[str, ...] = ()
+# lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10). In C4b il
+# produttore delle schede (`boards`).
+COVERED_PRODUCERS: tuple[str, ...] = ("tollgate_core/boards.py",)
 QUEUE_READERS: tuple[str, ...] = ("tollgate_checks/session.py", "tollgate_core/board_cli.py",
                                   "tollgate_core/ghdrain.py", "tollgate_core/snapshot.py")
 WRITERS = ("submit", "_enqueue")
 # Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
 GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
-                "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment")
+                "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment", "ensure_columns",
+                "link_repo", "update_repo_card")
 # Una scrittura SQL della tabella della coda: solo in `ghqueue.py`.
 QUEUE_SQL_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b[^;]*\bgh_queue\b")
 T0 = clock.parse("2026-11-29T10:00:00.000000Z")
@@ -63,6 +66,7 @@ CLEAN = {
     "sub_issue": {"parent": 1, "child": 2},
     "blocked_by": {"issue": 1, "blocking": 2},
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
+    "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
 }
 STRING_TYPES = {"title": [lambda v: v], "text": [lambda v: v], "titles": [lambda v: ["a", v]],
                 "value": [lambda v: {"text": v}, lambda v: {"option": v}]}
@@ -138,6 +142,25 @@ def db_text(conn) -> str:
     """Tutte le righe di tutte le tabelle, come testo (per il controllo positivo della fixture)."""
     names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
     return "\n".join(repr(tuple(row)) for n in names for row in conn.execute(f'SELECT * FROM "{n}"'))
+
+
+def bin_sources(root: Path = BIN) -> list[tuple[str, Path]]:
+    """I file Python di `root` per le guardie, come `(percorso relativo, percorso)`: i `*.py` e i file senza
+    estensione che cominciano con una riga `#!` di Python (il punto d'ingresso `bin/tollgate`): un produttore messo lì
+    sfuggirebbe a un `rglob("*.py")`."""
+    found = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or "__pycache__" in path.parts:
+            continue
+        if path.suffix == "":
+            with path.open("rb") as f:
+                first = f.readline()
+            if not (first.startswith(b"#!") and b"python" in first):
+                continue
+        elif path.suffix != ".py":
+            continue
+        found.append((path.relative_to(root).as_posix(), path))
+    return found
 
 
 def _is_queue_module(name: str | None, module: str = "ghqueue") -> bool:
@@ -311,8 +334,7 @@ class CanaryTest(unittest.TestCase):
         # Ogni modulo di `bin/` che importa la coda sta in uno dei due elenchi, e un lettore non scrive.
         self.assertFalse(set(COVERED_PRODUCERS) & set(QUEUE_READERS))
         importers, readers_writing, producers_enqueue = set(), [], []
-        for path in sorted(BIN.rglob("*.py")):
-            rel = path.relative_to(BIN).as_posix()
+        for rel, path in bin_sources():
             if rel == "tollgate_core/ghqueue.py":
                 continue
             source = path.read_text(encoding="utf-8")
@@ -356,8 +378,7 @@ class CanaryTest(unittest.TestCase):
                          ["UPDATE gh_queue SET state = 1", "DELETE FROM gh_queue WHERE id = "])
         self.assertEqual(queue_sql_writes('conn.execute("SELECT updated_at FROM gh_queue")'), [])
         queue_writing, ops_users, sql_writers = [], [], []
-        for path in sorted(BIN.rglob("*.py")):
-            rel = path.relative_to(BIN).as_posix()
+        for rel, path in bin_sources():
             source = path.read_text(encoding="utf-8")
             if rel != "tollgate_core/ghqueue.py" and rel not in COVERED_PRODUCERS and queue_writes(source):
                 queue_writing.append(rel)
@@ -373,6 +394,97 @@ class CanaryTest(unittest.TestCase):
         drainer = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
         self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
         self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
+
+    def test_clean_covers_every_kind(self):
+        # D12: un tipo nuovo senza il suo payload pulito sfuggirebbe ai canarini
+        self.assertEqual(set(CLEAN), set(outbound.KINDS))
+
+    def test_only_drain_calls_new_writes(self):
+        # Le scritture nuove di C4b (decisione 5, 6): solo lo svuotatore, attraverso `OPS`
+        for name in ("ensure_columns", "link_repo", "update_repo_card"):
+            with self.subTest(name=name):
+                self.assertIn(name, GHOPS_WRITES)
+                self.assertTrue(callable(getattr(ghops, name)))
+                self.assertEqual(module_uses(f"from . import ghops\nghops.{name}(1)", "ghops", GHOPS_WRITES), {name})
+                self.assertEqual(module_uses(f"from .ghops import {name}", "ghops", GHOPS_WRITES), {name})
+        # le letture nuove non sono scritture
+        self.assertEqual(module_uses("from . import ghops\nghops.find_project(1)\nghops.item_values(1)", "ghops",
+                                     GHOPS_WRITES), set())
+        users = [rel for rel, path in bin_sources()
+                 if rel not in ("tollgate_core/ghops.py", "tollgate_core/ghdrain.py")
+                 and module_uses(path.read_text(encoding="utf-8"), "ghops", ("ensure_columns", "link_repo",
+                                                                             "update_repo_card"))]
+        self.assertEqual(users, [])
+
+    def test_entry_script_is_checked(self):
+        # Le guardie leggono anche i file senza estensione di `bin/` scritti in Python: un produttore nel punto
+        # d'ingresso (`bin/tollgate`) non sfugge.
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-bin-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "pkg").mkdir()
+        (tmp / "pkg" / "mod.py").write_text("x = 1\n")
+        (tmp / "pkg" / "__pycache__").mkdir()
+        (tmp / "pkg" / "__pycache__" / "mod").write_text("#!/usr/bin/env python3\n")
+        (tmp / "tool").write_text("#!/usr/bin/env python3\nfrom tollgate_core import ghqueue\nghqueue.submit(1)\n")
+        (tmp / "run.sh").write_text("#!/bin/bash\nexit 0\n")
+        (tmp / "script").write_text("#!/bin/sh\nexit 0\n")
+        (tmp / "dati").write_bytes(b"\x00\x01")
+        found = dict(bin_sources(tmp))
+        self.assertEqual(set(found), {"pkg/mod.py", "tool"})
+        self.assertEqual(queue_writes(found["tool"].read_text(encoding="utf-8")), {"submit"})
+        self.assertTrue(imports_queue(found["tool"].read_text(encoding="utf-8")))
+        # Sul `bin/` vero il punto d'ingresso c'è, insieme ai moduli.
+        real = dict(bin_sources())
+        self.assertIn("tollgate", real)
+        self.assertIn("tollgate_core/ghqueue.py", real)
+        self.assertEqual(real["tollgate"], BIN / "tollgate")
+
+    def test_boards_canaries(self):
+        # Il produttore delle schede (C4b, Task 6) sullo stato dei canarini, con in più un blocco, un veto degli
+        # effetti e una domanda con il loro canarino: nessuno esce in un campo, in `meta` o in un evento `sync`.
+        cs = self.cs
+        sizes.set_by_user(cs.conn, cs.work, "medium", "prova", now=cs.now)
+        phases.open_block(cs.conn, cs.state, cs.work, "needs_you", "CANARINO-11: il motivo del blocco", now=cs.now)
+        events.record_event(cs.conn, "veto", {"event": "pre_bash", "rule": "effects",
+                                              "reason": "CANARINO-12: effetto esterno «CANARINO-12 --via»"},
+                            now=cs.now, session="sessione-prova", work=cs.work, host=cs.host)
+        events.record_event(cs.conn, "stop_asked", {"tool_use_id": "toolu_1", "questions": [
+            {"header": "CANARINO-13", "question": "CANARINO-13?", "options": ["CANARINO-13 sì"]}]},
+                            now=cs.now, session="sessione-prova", work=cs.work)
+        canaries = [*cs.canaries.values(), "CANARINO-11", "CANARINO-12", "CANARINO-13", TOKEN]
+        self.assertTrue(all(c in db_text(cs.conn) for c in canaries[-4:-1]))
+        values = boards.card_values(cs.conn, phases.get_work(cs.conn, cs.work), now=cs.now)
+        result = boards.refresh(cs.conn, cs.state, cs.cfg, cs.repo_key, now=cs.now + timedelta(seconds=1),
+                                session="sessione-prova")
+        self.assertEqual((result.off, result.works, result.submitted), (False, 1, 12))
+        self.assertEqual(values["Status"], {"option": "Aspetta te"})
+        shown = json.dumps(values, ensure_ascii=False) + "\n".join(
+            r["payload"] for r in self.rows("SELECT payload FROM gh_queue")) + "\n".join(
+            r["value"] for r in self.rows("SELECT value FROM meta WHERE key LIKE 'board_%'")) + "\n".join(
+            r["data"] for r in self.rows("SELECT data FROM events WHERE type = 'sync'"))
+        self.assertFalse([c for c in canaries if c in shown], "un canarino è uscito verso la coda")
+        self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+
+    def test_submit_forbidden_without_work(self):
+        # F6 (decisione 10): un payload rifiutato con un `work` che non c'è più registra lo `skipped` senza lavoro;
+        # il produttore non cade.
+        cs = self.cs
+        hostile = {**CLEAN["issue"], "title": "vedi /tmp/x"}
+        missing = cs.work + 1000
+        self.assertIsNone(cs.conn.execute("SELECT id FROM work_items WHERE id = ?", (missing,)).fetchone())
+        result = self.submit("issue", hostile, work=missing, session="sessione-prova")
+        self.assertEqual((result.outcome, result.key), ("skipped", None))
+        self.assertEqual([(p.field, p.code) for p in result.problems], [("title", "abs_path")])
+        rows = self.rows("SELECT work, session, data FROM events WHERE type = 'sync' ORDER BY seq")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["work"], rows[0]["session"]), (None, "sessione-prova"))
+        data = json.loads(rows[0]["data"])
+        self.assertEqual((data["outcome"], data["reason"], data["problems"]),
+                         ("skipped", "forbidden", [{"field": "title", "code": "abs_path"}]))
+        # Controllo positivo: con il lavoro che c'è l'evento lo porta.
+        self.submit("issue", hostile, work=cs.work)
+        self.assertEqual(self.rows("SELECT work FROM events WHERE type = 'sync' ORDER BY seq")[-1]["work"], cs.work)
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
 
     def test_canaries_never_reach_github(self):
         cs = self.cs
