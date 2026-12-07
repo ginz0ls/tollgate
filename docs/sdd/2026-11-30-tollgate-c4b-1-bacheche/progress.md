@@ -169,3 +169,7 @@ Nota: trascrizioni: la sessione è partita dalla radice del repo, nessuna cartel
 Nota: memoria: aggiunta la riga «- C4b-1 eseguito» in plugin-workflow-decisioni.md; piano principale aggiornato nel commit d1c9f9b (senza push).
 Chiusura di C4b-1: consegnata
 Fermata aperta: worktree
+CI di main: verde su fd065d4925a83d78646d5d237964363bca3d3ea9
+Nota: fermati rev-t8, final-review, final-fix, final-rereview (subagenti di questa sessione ancora elencati); le altre sessioni elencate non sono di questa sessione e non si toccano.
+Subagenti: nessuno in corso
+Fermata chiusa: worktree — rimuovi worktree e ramo
