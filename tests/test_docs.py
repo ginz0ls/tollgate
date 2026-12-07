@@ -193,7 +193,9 @@ class DocsTest(unittest.TestCase):
                        "la riga non basta", "chiudi prima quei lavori",
                        # giro 1 (M1, M5, M7): valori letti da GitHub, titolo minuscolo, descrizioni riscritte
                        "alla prossima partenza della scheda del repo", "in minuscolo",
-                       "riscrive le loro descrizioni"):
+                       "riscrive le loro descrizioni",
+                       # revisione finale, minore 34: la chiusura di un lavoro e l'effetto approvato eseguito
+                       "e non si chiude un lavoro", "ne eseguono uno che hai approvato"):
             with self.subTest(c4b=needle):
                 self.assertTrue(needle in flat, needle)
         for old in ("Per ora c'è solo la base", "lo verificherà C4b", "Il token serve solo per le bacheche",
@@ -212,6 +214,22 @@ class DocsTest(unittest.TestCase):
             shown = re.sub(r"(?<=: )2 |(?<=bacheche: )2 ", "<n> ", line)
             with self.subTest(status_line=shown):
                 self.assertIn(f"`{shown}`", text)
+        # Le forme al singolare, com'è il codice (revisione finale, minori 33 e 34).
+        singular = [(board_cli._rejected_line("<repo>", {"a": {}}), "1 scritta rifiutata dal filtro"),
+                    (board_cli._duplicate_lines({"<repo>": (0, 1)})[0], "1 scheda del repo in più")]
+        for line, short in singular:
+            with self.subTest(singular=short):
+                self.assertIn(f": {short} ", line)
+                self.assertIn(f"(una sola: `{short}`)", text)
+
+    def test_boards_page_effect_wait_subagent(self):
+        """F1 della revisione finale (scelta dell'utente del 07/12/2026): la riga del veto degli effetti in «Quando la
+        scheda resta indietro» dice che un subagente chiude l'attesa anche se serve ancora il sì dell'utente."""
+        text = (USO / "bacheche.md").read_text(encoding="utf-8")
+        rows = [line for line in section(text, "### Quando la scheda resta indietro")
+                if line.startswith("- ") and "fermato in attesa del tuo sì" in line]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("subagente", rows[0])
 
     def test_boards_page_part1_only(self):
         """C4b-1: le pagine d'uso non parlano della parte 2 (avvisi su Telegram, allineamento, campo `Macchina`),

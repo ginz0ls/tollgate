@@ -472,7 +472,10 @@ class QueueCommandsTest(BoardCase):
         lines = [line for line in out.splitlines() if "Project «tollgate» in più" in line]
         self.assertEqual(lines, ["bacheche: 3 Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa "
                                  "quello col numero più basso)"])
-        self.assertIn("bacheche: github.com/prova/due: 1 schede del repo in più", out)
+        # minore 33 della revisione finale: una sola scheda in più, al singolare.
+        self.assertIn("bacheche: github.com/prova/due: 1 scheda del repo in più sulla bacheca «tollgate» "
+                      "(doppioni, da cancellare a mano)\n", out)
+        self.assertNotIn("1 schede", out)
 
     def test_status_plain_words(self):
         # m7: parole semplici, il blocco come nelle righe di `board sync`; niente `on`, `blocked`, `rate_limit`.

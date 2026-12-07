@@ -90,7 +90,7 @@ def _prefixed(conn, prefix: str) -> dict[str, object]:
 
 
 def refused(conn) -> dict[str, dict]:
-    """Per repo, le chiavi rifiutate dal filtro: `{repo_key: {chiave: {"fp", "codes"}}}`. Solo `SELECT`."""
+    """Per repo, le chiavi rifiutate dal filtro: `{repo_key: {chiave: {"fp", "fields", "codes"}}}`. Solo `SELECT`."""
     return {repo: value for repo, value in _prefixed(conn, REFUSED_PREFIX).items() if isinstance(value, dict)}
 
 

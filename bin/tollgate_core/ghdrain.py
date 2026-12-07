@@ -74,7 +74,7 @@ def log_error(state, error: BaseException, secret, at) -> None:
     text = text[:ERROR_TEXT_MAX]
     try:
         fd = os.open(state.root / ERRORS_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as f:
+        with os.fdopen(fd, "a", encoding="utf-8", errors="backslashreplace") as f:
             f.write(f"{clock.fmt(at)} {type(error).__name__}: {text}\n")
     except OSError:
         pass

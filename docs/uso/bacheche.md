@@ -75,7 +75,7 @@ Un Project intitolato `tollgate`, uno per account. Ha una scheda per ogni repo i
 - `Ultima attività`: `AAAA-MM-GG HH:MM`, in ora UTC: l'ultimo evento di un lavoro del repo, o l'ora dell'hook se il repo non ha ancora lavori. Si scrive solo se è più recente di quella sulla scheda: con due computer vince l'attività più recente.
 - `CI`: `verde`, `rossa`, `in corso` o `nessuna`, lo stato dei controlli dell'ultimo commit del ramo predefinito.
 
-`Issue chiuse`, `Aspettano te` e `CI` si leggono da GitHub quando la scheda parte, `Fette` dalla bacheca del repo; `Fase` e `Ultima attività` vengono dallo stato locale. La scheda del repo parte solo dopo un'attività locale nel repo, e al più ogni 10 minuti se non cambia la `Fase`: una CI diventata rossa su GitHub, o un'issue chiusa dal sito, si vede alla prossima partenza della scheda del repo.
+`Issue chiuse`, `Aspettano te` e `CI` si leggono da GitHub quando la scheda parte, `Fette` dalla bacheca del repo; `Fase` e `Ultima attività` vengono dallo stato locale. La scheda del repo parte solo dopo un'attività locale nel repo, e al più ogni 10 minuti se non cambia la `Fase` e non si chiude un lavoro: una CI diventata rossa su GitHub, o un'issue chiusa dal sito, si vede alla prossima partenza della scheda del repo.
 
 ### La bacheca del repo: `<repo> · tollgate`
 
@@ -119,7 +119,7 @@ Un caso raro: se due computer creano insieme la stessa bacheca, possono cancella
 
 ### Quando si aggiornano
 
-Alla fine degli hook che seguono un'azione in un repo attivo (e di quelli che aprono una domanda o fermano un comando con effetti), con o senza un lavoro e con tollgate acceso, tollgate guarda se dall'ultimo giro c'è un evento nuovo. Se c'è, ricalcola dallo stato locale le schede di quel repo e mette in coda solo i campi cambiati. Il giro non usa la rete e non cambia l'esito dell'hook: un suo errore finisce in `board-errors.log`. Poi lo svuotamento manda la coda a GitHub: al più ogni 30 secondi, ma subito quando cambia una colonna o la `Fase` della scheda del repo.
+Alla fine degli hook che seguono un'azione in un repo attivo (e di quelli che aprono una domanda, fermano un comando con effetti o ne eseguono uno che hai approvato), con o senza un lavoro e con tollgate acceso, tollgate guarda se dall'ultimo giro c'è un evento nuovo. Se c'è, ricalcola dallo stato locale le schede di quel repo e mette in coda solo i campi cambiati. Il giro non usa la rete e non cambia l'esito dell'hook: un suo errore finisce in `board-errors.log`. Poi lo svuotamento manda la coda a GitHub: al più ogni 30 secondi, ma subito quando cambia una colonna o la `Fase` della scheda del repo.
 
 Un comando che lanci tu dal terminale non fa girare hook: dopo un comando dal terminale la scheda si aggiorna al primo hook in quel repo. `board sync` da solo svuota la coda ma non ricalcola le schede.
 
@@ -143,7 +143,7 @@ Una lettura prende al più 30 valori per scheda: bastano ai campi di tollgate e 
 - Una PR chiusa senza merge resta «`#n aperta`» finché il lavoro non riparte o non si chiude.
 - Dopo un merge fatto dal sito di GitHub la scheda resta in `Aspetta te` con «`#n aperta`» finché non gira `sync` di quel lavoro (o `start`, `open-pr`, `finish check`). Il rimedio è lanciare `/tollgate:sync`.
 - Una domanda chiusa con Esc tiene la scheda in `Aspetta te` finché il lavoro non riceve un atto o una sessione nuova, o non si chiude.
-- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché l'agente non fa altro o tu non approvi. Se dopo il veto l'agente fa solo letture, o tu rispondi in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte.
+- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché l'agente non fa altro o tu non approvi. Se dopo il veto l'agente fa solo letture, o tu rispondi in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte. Un limite, fino a C4b-2: se il comando fermato l'ha lanciato un subagente (un agente che Claude fa lavorare per sé), o se un subagente sta ancora lavorando, la scheda torna in `In corso` appena quel subagente fa qualcos'altro o finisce, anche se serve ancora il tuo sì.
 - Con due versioni di tollgate che usano la stessa cartella di stato (per esempio un aggiornamento a metà), lo svuotamento fatto dalla versione più vecchia non manda le voci di un tipo che non conosce, e con loro si fermano anche le voci dopo dello stesso lavoro: partono quando svuota la versione nuova. Una versione di tollgate più vecchia di queste bacheche invece le abbandona: le rimette in attesa `board retry`.
 
 ### Doppioni
@@ -264,7 +264,7 @@ Poi, se ci sono, le righe delle bacheche, spiegate in [Le due bacheche](#le-due-
 - `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)` (una sola: `1 scritta rifiutata dal filtro`);
 - `bacheche: <repo>: repo di un altro account, niente scritte: se adesso è tuo <programma> board retry`;
 - `bacheche: <n> Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa quello col numero più basso)`;
-- `bacheche: <repo>: <n> schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)`.
+- `bacheche: <repo>: <n> schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)` (una sola: `1 scheda del repo in più`).
 
 Con `--json` stampa gli stessi dati della coda in JSON, senza queste righe, gli stessi del campo `queue` della fotografia ([gestionale](gestionale.md)).
 

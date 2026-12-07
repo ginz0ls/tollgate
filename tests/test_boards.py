@@ -757,6 +757,30 @@ class HookTest(BoardsCase):
         self.refresh(lab)
         self.assertEqual(status(), "Aspetta te")
 
+    def test_subagent_hook_ends_effect_wait(self):
+        """F1 della revisione finale (scelta dell'utente del 07/12/2026): il comportamento dichiarato come costo nella
+        pagina e nella spec 12.2. Gli hook di un subagente hanno lo stesso `session_id` del coordinatore, quindi il
+        `SubagentStop` dopo un veto nato nel subagente supera il veto (`session_seen`) anche se serve ancora il sì
+        dell'utente. La parte 2 (C4b-2) cambia la regola: un veto lo supera solo un hook del coordinatore, non un
+        hook con `agent_id` né `SubagentStop`; allora questo test cambia con lei."""
+        lab = self.lab()
+        self.kicked()
+
+        def status():
+            return card(lab.conn)["Status"]["option"]
+        self.hook(lab, self.post_bash(lab))
+        self.assertEqual(status(), "In corso")
+        r = self.hook(lab, sample("PreToolUse-Bash", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
+                                  agent_type="general-purpose", tool_input={"command": "ssh a", "description": "x"}))
+        self.assertEqual(r.exit, 2)
+        self.assertEqual(status(), "Aspetta te")
+        self.assertEqual(card(lab.conn)["A chi tocca"], {"text": "una tua decisione"})
+        self.hook(lab, sample("SubagentStop-none", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
+                              agent_type="general-purpose"))
+        self.assertEqual(status(), "In corso")
+        self.assertEqual(card(lab.conn)["A chi tocca"], {"text": "agente"})
+        self.assertFalse(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
+
     def test_effect_wait_keeps_refresh_running(self):
         lab = self.lab()
         self.hook(lab, self.pre_bash(lab, "ssh a"))

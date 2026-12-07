@@ -262,7 +262,8 @@ def _duplicate_lines(doubled: dict[str, tuple[int, int]]) -> list[str]:
                      f"a mano: tollgate usa quello col numero più basso)")
     for repo, (_, cards_more) in doubled.items():
         if cards_more:
-            lines.append(f"bacheche: {repo}: {cards_more} schede del repo in più sulla bacheca "
+            what = "scheda" if cards_more == 1 else "schede"
+            lines.append(f"bacheche: {repo}: {cards_more} {what} del repo in più sulla bacheca "
                          f"«tollgate» (doppioni, da cancellare a mano)")
     return lines
 

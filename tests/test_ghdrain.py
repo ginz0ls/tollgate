@@ -909,6 +909,13 @@ class DrainRobustnessTest(DrainCase):
         self.assertTrue(message.startswith("a [31mb c "))
         self.assertFalse([c for c in line.rstrip("\n") if ord(c) < 32 or ord(c) == 127])
 
+    def test_errors_log_unencodable_text(self):
+        # F3 della revisione finale: un carattere che `utf-8` non scrive (un surrogato, da un percorso con byte
+        # non validi) non fa sollevare `log_error`, così l'esito dell'hook non cambia (decisione 12).
+        ghdrain.log_error(self.state, ValueError("percorso a\udcffb"), None, clock.now())
+        line = (self.ts.dir / ghdrain.ERRORS_LOG).read_text(encoding="utf-8")
+        self.assertTrue(line.endswith(" ValueError: percorso a\\udcffb\n"), line)
+
 
 class LockAndProcessTest(DrainCase):
     """I test che lanciano `board drain` come processo: tempo vero."""
