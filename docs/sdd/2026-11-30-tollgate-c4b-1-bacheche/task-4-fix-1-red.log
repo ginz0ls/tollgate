@@ -1,0 +1,37 @@
+.F....F.
+======================================================================
+FAIL: test_fakegh_board_items_pages (tests.test_fakegh.C4bFormsTest.test_fakegh_board_items_pages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 689, in test_fakegh_board_items_pages
+    self.assertIsInstance(values["Blocchi"]["number"], float)            # `Float` di GitHub: `2.0`
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 is not an instance of <class 'float'>
+
+======================================================================
+FAIL: test_fakegh_set_options_on_text_field_is_an_error (tests.test_fakegh.C4bFormsTest.test_fakegh_set_options_on_text_field_is_an_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 595, in test_fakegh_set_options_on_text_field_is_an_error
+    self.assertEqual(reply.status, 200)                                   # un errore GraphQL, non un crollo
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 200
+
+----------------------------------------------------------------------
+Ran 8 tests in 4.170s
+
+FAILED (failures=2)
+F
+======================================================================
+FAIL: test_fakegh_board_items_pages (tests.test_fakegh.C4bFormsTest.test_fakegh_board_items_pages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 695, in test_fakegh_board_items_pages
+    self.assertEqual(issue_node["fieldValues"]["nodes"].count({}), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 1 test in 1.240s
+
+FAILED (failures=1)

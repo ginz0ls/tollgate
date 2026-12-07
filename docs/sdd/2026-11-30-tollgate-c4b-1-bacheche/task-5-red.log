@@ -1,0 +1,579 @@
+..............EEE......F.................EEEE.EEEEEE..E.....EEEEEEFEEE.EE...F.EEEEEEEE........EF....EEE.E....EEEEEF
+======================================================================
+ERROR: test_columns_idempotent (tests.test_ghops.ColumnsTest.test_columns_idempotent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 978, in test_columns_idempotent
+    self.assertTrue(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+                    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ensure_columns'
+
+======================================================================
+ERROR: test_columns_keep_ids (tests.test_ghops.ColumnsTest.test_columns_keep_ids)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 946, in test_columns_keep_ids
+    self.assertTrue(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+                    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ensure_columns'
+
+======================================================================
+ERROR: test_columns_keep_user_options (tests.test_ghops.ColumnsTest.test_columns_keep_user_options)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 968, in test_columns_keep_user_options
+    self.assertTrue(ghops.ensure_columns(self.clients(), {"id": "PVT_41"}))
+                    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ensure_columns'
+
+======================================================================
+ERROR: test_foreign_repo_rejected (tests.test_ghops.HealTest.test_foreign_repo_rejected) (kind='field_value', field='Fase')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1089, in test_foreign_repo_rejected
+    with self.assertRaises(ghops.ForeignRepo) as caught:
+                           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ForeignRepo'
+
+======================================================================
+ERROR: test_foreign_repo_rejected (tests.test_ghops.HealTest.test_foreign_repo_rejected) (kind='field_value', field='Status')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1089, in test_foreign_repo_rejected
+    with self.assertRaises(ghops.ForeignRepo) as caught:
+                           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ForeignRepo'
+
+======================================================================
+ERROR: test_foreign_repo_rejected (tests.test_ghops.HealTest.test_foreign_repo_rejected) (kind='repo_card', field=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1089, in test_foreign_repo_rejected
+    with self.assertRaises(ghops.ForeignRepo) as caught:
+                           ^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ForeignRepo'
+
+======================================================================
+ERROR: test_foreign_repo_rejected (tests.test_ghops.HealTest.test_foreign_repo_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1097, in test_foreign_repo_rejected
+    made = self.run_op("repo_card", self.card(), issue=None, owner="PROVA")
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_link_retried_after_transient (tests.test_ghops.HealTest.test_link_retried_after_transient)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1012, in test_link_retried_after_transient
+    self.run_op("field_value", self.fv("Fase", {"text": "piano"}), cl, last_error="transient")
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 582, in _run_field_value
+    return {"id": set_field(cl, project, target, ref, field_name, value, repo=_repo(t))}
+                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 456, in set_field
+    raise CallFailed("transient", "board", status=status, what="FieldByName: campo assente")
+tollgate_core.ghops.CallFailed: FieldByName: campo assente: transient (HTTP 200)
+
+======================================================================
+ERROR: test_new_ops_use_declared_clients (tests.test_ghops.HealTest.test_new_ops_use_declared_clients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1106, in test_new_ops_use_declared_clients
+    self.run_op("field_value", self.fv("Status", {"option": "In corso"}), cl, last_error="transient")
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 582, in _run_field_value
+    return {"id": set_field(cl, project, target, ref, field_name, value, repo=_repo(t))}
+                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 457, in set_field
+    field_value = _field_value(field_info, kind, raw, status)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 433, in _field_value
+    raise CallFailed("transient", "board", status=status, what="SetField: opzione assente")
+tollgate_core.ghops.CallFailed: SetField: opzione assente: transient (HTTP 200)
+
+======================================================================
+ERROR: test_set_field_heals_deleted_board (tests.test_ghops.HealTest.test_set_field_heals_deleted_board)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 990, in test_set_field_heals_deleted_board
+    self.run_op("field_value", self.fv("Fase", {"text": "piano"}), cl)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 582, in _run_field_value
+    return {"id": set_field(cl, project, target, ref, field_name, value, repo=_repo(t))}
+                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 456, in set_field
+    raise CallFailed("transient", "board", status=status, what="FieldByName: campo assente")
+tollgate_core.ghops.CallFailed: FieldByName: campo assente: transient (HTTP 200)
+
+======================================================================
+ERROR: test_set_field_heals_missing_field (tests.test_ghops.HealTest.test_set_field_heals_missing_field)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1048, in test_set_field_heals_missing_field
+    self.run_op("field_value", self.fv(name, value), cl)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 582, in _run_field_value
+    return {"id": set_field(cl, project, target, ref, field_name, value, repo=_repo(t))}
+                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghops.py", line 456, in set_field
+    raise CallFailed("transient", "board", status=status, what="FieldByName: campo assente")
+tollgate_core.ghops.CallFailed: FieldByName: campo assente: transient (HTTP 200)
+
+======================================================================
+ERROR: test_set_field_heals_renamed_column (tests.test_ghops.HealTest.test_set_field_heals_renamed_column)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1025, in test_set_field_heals_renamed_column
+    ghops.ensure_columns(self.clients(), {"id": "PVT_41"})
+    ^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ensure_columns'
+
+======================================================================
+ERROR: test_item_values_by_field_name (tests.test_ghops.ItemValuesTest.test_item_values_by_field_name)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1129, in test_item_values_by_field_name
+    values = ghops.item_values(self.clients(), {"id": "PVT_41"}, item["id"])
+             ^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'item_values'
+
+======================================================================
+ERROR: test_duplicate_boards_pick_lowest (tests.test_ghops.ProjectChoiceTest.test_duplicate_boards_pick_lowest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 931, in test_duplicate_boards_pick_lowest
+    found = ghops.find_project(cl, WORK_BOARD)
+            ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'find_project'
+
+======================================================================
+ERROR: test_repo_card_first_time_creates_board (tests.test_ghops.RepoCardTest.test_repo_card_first_time_creates_board)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1147, in test_repo_card_first_time_creates_board
+    made = self.run_card()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 903, in run_card
+    return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_repo_card_older_activity_does_not_overwrite (tests.test_ghops.RepoCardTest.test_repo_card_older_activity_does_not_overwrite)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1213, in test_repo_card_older_activity_does_not_overwrite
+    self.run_card(last="2026-11-30 15:00", phase="esecuzione")
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 903, in run_card
+    return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_repo_card_reports_duplicates (tests.test_ghops.RepoCardTest.test_repo_card_reports_duplicates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1249, in test_repo_card_reports_duplicates
+    made = self.run_card()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 903, in run_card
+    return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_repo_card_values (tests.test_ghops.RepoCardTest.test_repo_card_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1188, in test_repo_card_values
+    self.run_card()
+    ~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 903, in run_card
+    return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_repo_card_without_project_board (tests.test_ghops.RepoCardTest.test_repo_card_without_project_board)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1231, in test_repo_card_without_project_board
+    made = self.run_card()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 903, in run_card
+    return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_repo_card_writes_only_changes (tests.test_ghops.RepoCardTest.test_repo_card_writes_only_changes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1196, in test_repo_card_writes_only_changes
+    self.run_card()
+    ~~~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 903, in run_card
+    return self.run_op("repo_card", self.card(**extra), cl, issue=None)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_ops_use_declared_client (tests.test_ghops.TableTest.test_ops_use_declared_client) (kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 163, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_ops_use_only_ghqueries (tests.test_ghops.TableTest.test_ops_use_only_ghqueries) (kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 163, in run_all
+    self.assertIsInstance(self.run_op(kind, payload, cl, **target), dict)
+                          ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_titles_only_in_input_file (tests.test_ghops.TableTest.test_titles_only_in_input_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 214, in test_titles_only_in_input_file
+    self.run_op("repo_card", {"main": boardview.MAIN_TITLE, "repo": texts["card"], "phase": "esecuzione",
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                              "last": "2026-11-30 14:00", "tick": 5}, cl, issue=None)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 96, in run_op
+    return ghops.OPS[kind].run(cl or self.clients(), self.target(kind, **target), payload)
+           ~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_field_types (tests.test_outbound.FieldsTest.test_field_types) (kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 125, in test_field_types
+    self.assertEqual(outbound.check(kind, payload, F), [])
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_required_fields (tests.test_outbound.FieldsTest.test_required_fields)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 160, in test_required_fields
+    for name in outbound.KINDS[kind].required:
+                ~~~~~~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 53, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F), [])
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='esecuzione')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 53, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F), [])
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='PR aperta')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 53, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F), [])
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='approvazione del piano')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 53, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F), [])
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='Esecuzione')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 56, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F),
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='esecuzione ')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 56, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F),
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='una fase qualunque')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 56, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F),
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_repo_card_phase_is_closed_list (tests.test_outbound.KindsTest.test_repo_card_phase_is_closed_list) (phase='|')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 56, in test_repo_card_phase_is_closed_list
+    self.assertEqual(outbound.check("repo_card", {**GOOD["repo_card"], "phase": phase}, F),
+                     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 277, in check
+    spec = _kind_of(kind)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_analysis/outbound.py", line 252, in _kind_of
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_canaries_never_reach_github (tests.test_outbound_canaries.CanaryTest.test_canaries_never_reach_github)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 480, in test_canaries_never_reach_github
+    self.assertEqual(self.submit(kind, clean).outcome, "queued", kind)
+                     ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 257, in submit
+    return ghqueue.submit(cs.conn, cs.state, cs.cfg, kind, repo_key, issue, payload, now=cs.now, **kw)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghqueue.py", line 158, in submit
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_only_drain_calls_new_writes (tests.test_outbound_canaries.CanaryTest.test_only_drain_calls_new_writes) (name='ensure_columns')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 405, in test_only_drain_calls_new_writes
+    self.assertTrue(callable(getattr(ghops, name)))
+                             ~~~~~~~^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'ensure_columns'
+
+======================================================================
+ERROR: test_only_drain_calls_new_writes (tests.test_outbound_canaries.CanaryTest.test_only_drain_calls_new_writes) (name='link_repo')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 405, in test_only_drain_calls_new_writes
+    self.assertTrue(callable(getattr(ghops, name)))
+                             ~~~~~~~^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'link_repo'
+
+======================================================================
+ERROR: test_only_drain_calls_new_writes (tests.test_outbound_canaries.CanaryTest.test_only_drain_calls_new_writes) (name='update_repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 405, in test_only_drain_calls_new_writes
+    self.assertTrue(callable(getattr(ghops, name)))
+                             ~~~~~~~^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.ghops' has no attribute 'update_repo_card'
+
+======================================================================
+ERROR: test_structural_canaries_refused (tests.test_outbound_canaries.CanaryTest.test_structural_canaries_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 281, in test_structural_canaries_refused
+    for name, typ in outbound.KINDS[kind].fields.items():
+                     ~~~~~~~~~~~~~~^^^^^^
+KeyError: 'repo_card'
+
+======================================================================
+ERROR: test_submit_off (tests.test_outbound_canaries.CanaryTest.test_submit_off) (case='enabled = false', kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 537, in all_off
+    result = ghqueue.submit(cs.conn, cs.state, cfg, kind, REPO, 12, clean, work=cs.work, now=cs.now)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghqueue.py", line 158, in submit
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_submit_off (tests.test_outbound_canaries.CanaryTest.test_submit_off) (case='token non sicuro', kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 537, in all_off
+    result = ghqueue.submit(cs.conn, cs.state, cfg, kind, REPO, 12, clean, work=cs.work, now=cs.now)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghqueue.py", line 158, in submit
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_submit_off (tests.test_outbound_canaries.CanaryTest.test_submit_off) (case='senza token', kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 537, in all_off
+    result = ghqueue.submit(cs.conn, cs.state, cfg, kind, REPO, 12, clean, work=cs.work, now=cs.now)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghqueue.py", line 158, in submit
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_submit_off (tests.test_outbound_canaries.CanaryTest.test_submit_off) (case='senza la variabile', kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 537, in all_off
+    result = ghqueue.submit(cs.conn, cs.state, cfg, kind, REPO, 12, clean, work=cs.work, now=cs.now)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghqueue.py", line 158, in submit
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+ERROR: test_submit_queues_clean_payload (tests.test_outbound_canaries.CanaryTest.test_submit_queues_clean_payload) (kind='repo_card')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 561, in test_submit_queues_clean_payload
+    result = self.submit(kind, clean)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 257, in submit
+    return ghqueue.submit(cs.conn, cs.state, cs.cfg, kind, repo_key, issue, payload, now=cs.now, **kw)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghqueue.py", line 158, in submit
+    raise ValueError(f"tipo di voce sconosciuto: {kind}")
+ValueError: tipo di voce sconosciuto: repo_card
+
+======================================================================
+FAIL: test_draft_body_normalized_compare (tests.test_ghops.DraftBodyTest.test_draft_body_normalized_compare)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1263, in test_draft_body_normalized_compare
+    self.assertNotIn("UpdateDraft", self.names())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'UpdateDraft' unexpectedly found in ['FindProject', 'Viewer', 'ProjectItems', 'UpdateDraft']
+
+======================================================================
+FAIL: test_ops_cover_table (tests.test_ghops.TableTest.test_ops_cover_table)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 166, in test_ops_cover_table
+    self.assertEqual(set(ghops.OPS), set(TABLE))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'repo_card'
+
+======================================================================
+FAIL: test_kinds_match_ops (tests.test_outbound.KindsTest.test_kinds_match_ops)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound.py", line 46, in test_kinds_match_ops
+    self.assertEqual({k: v.upsert for k, v in outbound.KINDS.items()}, UPSERT)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'pro[156 chars]blocked_by': 'keep', 'comment': 'keep'} != {'pro[156 chars]blocked_by': 'keep', 'comment': 'keep', 'repo_card': 'replace'}
+  {'assignee': 'replace',
+   'blocked_by': 'keep',
+   'comment': 'keep',
+   'draft': 'replace',
+   'field': 'keep',
+   'field_value': 'replace',
+   'issue': 'keep',
+   'item': 'keep',
+   'project': 'keep',
++  'repo_card': 'replace',
+   'sub_issue': 'keep'}
+
+======================================================================
+FAIL: test_clean_covers_every_kind (tests.test_outbound_canaries.CanaryTest.test_clean_covers_every_kind)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 398, in test_clean_covers_every_kind
+    self.assertEqual(set(CLEAN), set(outbound.KINDS))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the first set but not the second:
+'repo_card'
+
+======================================================================
+FAIL: test_submit_queues_clean_payload (tests.test_outbound_canaries.CanaryTest.test_submit_queues_clean_payload)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_outbound_canaries.py", line 572, in test_submit_queues_clean_payload
+    self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], len(CLEAN))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 10 != 11
+
+----------------------------------------------------------------------
+Ran 99 tests in 37.992s
+
+FAILED (failures=5, errors=43)

@@ -1,0 +1,7 @@
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_ghdrain.DrainRobustnessTest tests.test_board_cli tests.test_docs tests.test_boards
+..................................................................................
+----------------------------------------------------------------------
+Ran 82 tests in 15.319s
+
+OK
+exit 0

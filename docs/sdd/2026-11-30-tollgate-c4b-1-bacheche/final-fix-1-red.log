@@ -1,0 +1,70 @@
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_ghdrain.DrainRobustnessTest.test_errors_log_unencodable_text tests.test_board_cli.QueueCommandsTest.test_status_one_line_for_duplicate_boards tests.test_docs.DocsTest.test_boards_page tests.test_docs.DocsTest.test_boards_page_effect_wait_subagent tests.test_boards.HookTest.test_subagent_hook_ends_effect_wait
+EFFFFF.
+======================================================================
+ERROR: test_errors_log_unencodable_text (tests.test_ghdrain.DrainRobustnessTest.test_errors_log_unencodable_text)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghdrain.py", line 915, in test_errors_log_unencodable_text
+    ghdrain.log_error(self.state, ValueError("percorso a\udcffb"), None, clock.now())
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/bin/tollgate_core/ghdrain.py", line 78, in log_error
+    f.write(f"{clock.fmt(at)} {type(error).__name__}: {text}\n")
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'utf-8' codec can't encode character '\udcff' in position 50: surrogates not allowed
+
+======================================================================
+FAIL: test_status_one_line_for_duplicate_boards (tests.test_board_cli.QueueCommandsTest.test_status_one_line_for_duplicate_boards)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_board_cli.py", line 476, in test_status_one_line_for_duplicate_boards
+    self.assertIn("bacheche: github.com/prova/due: 1 scheda del repo in più sulla bacheca «tollgate» "
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  "(doppioni, da cancellare a mano)\n", out)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'bacheche: github.com/prova/due: 1 scheda del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)\n' not found in 'bacheche: coda attiva\nvoci in attesa: 0 (da mandare adesso: 0)\nvoci abbandonate: 0\nultima scritta: 2026-12-07T11:36:48.840730Z\nbacheche: 3 Project «tollgate» in più (doppioni, da cancellare a mano: tollgate usa quello col numero più basso)\nbacheche: github.com/prova/due: 1 schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)\n'
+
+======================================================================
+FAIL: test_boards_page (tests.test_docs.DocsTest.test_boards_page) (c4b='e non si chiude un lavoro')
+La pagina delle bacheche (C4a, decisione 22): token, coda, comandi, cosa esce, e in chiaro che cosa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_docs.py", line 200, in test_boards_page
+    self.assertTrue(needle in flat, needle)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : e non si chiude un lavoro
+
+======================================================================
+FAIL: test_boards_page (tests.test_docs.DocsTest.test_boards_page) (c4b='ne eseguono uno che hai approvato')
+La pagina delle bacheche (C4a, decisione 22): token, coda, comandi, cosa esce, e in chiaro che cosa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_docs.py", line 200, in test_boards_page
+    self.assertTrue(needle in flat, needle)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : ne eseguono uno che hai approvato
+
+======================================================================
+FAIL: test_boards_page (tests.test_docs.DocsTest.test_boards_page) (singular='1 scheda del repo in più')
+La pagina delle bacheche (C4a, decisione 22): token, coda, comandi, cosa esce, e in chiaro che cosa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_docs.py", line 222, in test_boards_page
+    self.assertIn(f": {short} ", line)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ': 1 scheda del repo in più ' not found in 'bacheche: <repo>: 1 schede del repo in più sulla bacheca «tollgate» (doppioni, da cancellare a mano)'
+
+======================================================================
+FAIL: test_boards_page_effect_wait_subagent (tests.test_docs.DocsTest.test_boards_page_effect_wait_subagent)
+F1 della revisione finale (scelta dell'utente del 07/12/2026): la riga del veto degli effetti in «Quando la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_docs.py", line 232, in test_boards_page_effect_wait_subagent
+    self.assertIn("subagente", rows[0])
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'subagente' not found in "- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché l'agente non fa altro o tu non approvi. Se dopo il veto l'agente fa solo letture, o tu rispondi in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte."
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.318s
+
+FAILED (failures=5, errors=1)
+exit 1

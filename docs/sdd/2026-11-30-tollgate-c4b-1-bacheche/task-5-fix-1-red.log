@@ -1,0 +1,39 @@
+..F.......F.....F....
+======================================================================
+FAIL: test_link_retried_after_transient (tests.test_ghops.HealTest.test_link_retried_after_transient)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1016, in test_link_retried_after_transient
+    self.assertIn("RepoCounts", self.names())               # l'`id` del repo dal documento visto (S16)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'RepoCounts' not found in ['Viewer', 'issue_get', 'FindProject', 'RepoCard', 'LinkRepo', 'FieldOptions', 'SetOptions', 'FieldByName', 'CreateField', 'AddItem', 'SetField', 'FieldByName', 'CreateField', 'SetField']
+
+======================================================================
+FAIL: test_link_retried_after_transient (tests.test_ghops.HealSevereTest.test_link_retried_after_transient)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1016, in test_link_retried_after_transient
+    self.assertIn("RepoCounts", self.names())               # l'`id` del repo dal documento visto (S16)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'RepoCounts' not found in ['Viewer', 'issue_get', 'FindProject', 'RepoCard', 'LinkRepo', 'FieldOptions', 'SetOptions', 'FieldByName', 'CreateField', 'AddItem', 'SetField', 'FieldByName', 'CreateField', 'SetField']
+
+======================================================================
+FAIL: test_repo_card_older_activity_does_not_overwrite (tests.test_ghops.RepoCardTest.test_repo_card_older_activity_does_not_overwrite)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_ghops.py", line 1243, in test_repo_card_older_activity_does_not_overwrite
+    self.assertEqual(made["written"], ["Fase"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['Fase']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'Fase'
+
+- []
++ ['Fase']
+
+----------------------------------------------------------------------
+Ran 21 tests in 126.629s
+
+FAILED (failures=3)

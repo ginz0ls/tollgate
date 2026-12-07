@@ -1,0 +1,169 @@
+FEEEEEEEFFFF...E............
+======================================================================
+ERROR: test_fakegh_board_items_pages (tests.test_fakegh.C4bFormsTest.test_fakegh_board_items_pages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 663, in test_fakegh_board_items_pages
+    status = self.status(project)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 528, in status
+    reply = self.gql("FieldOptions", {"projectId": project["id"], "name": "Status"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 80, in gql
+    return ghcli.graphql(self.ts.state, ghqueries.GRAPHQL[name], variables, token=self.secret(board),
+                                        ~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'FieldOptions'
+
+======================================================================
+ERROR: test_fakegh_default_status_like_probe (tests.test_fakegh.C4bFormsTest.test_fakegh_default_status_like_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 550, in test_fakegh_default_status_like_probe
+    field = self.status(self.project())
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 528, in status
+    reply = self.gql("FieldOptions", {"projectId": project["id"], "name": "Status"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 80, in gql
+    return ghcli.graphql(self.ts.state, ghqueries.GRAPHQL[name], variables, token=self.secret(board),
+                                        ~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'FieldOptions'
+
+======================================================================
+ERROR: test_fakegh_link_repeat_ok (tests.test_fakegh.C4bFormsTest.test_fakegh_link_repeat_ok)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 592, in test_fakegh_link_repeat_ok
+    reply = self.gql("LinkRepo", {"projectId": project["id"], "repositoryId": "R_prova"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 80, in gql
+    return ghcli.graphql(self.ts.state, ghqueries.GRAPHQL[name], variables, token=self.secret(board),
+                                        ~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'LinkRepo'
+
+======================================================================
+ERROR: test_fakegh_repo_card (tests.test_fakegh.C4bFormsTest.test_fakegh_repo_card)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 630, in test_fakegh_repo_card
+    reply = self.gql("RepoCard", {"owner": OWNER, "name": NAME, "login": "prova"}, board=False)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 80, in gql
+    return ghcli.graphql(self.ts.state, ghqueries.GRAPHQL[name], variables, token=self.secret(board),
+                                        ~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'RepoCard'
+
+======================================================================
+ERROR: test_fakegh_set_options_keeps_values_with_ids (tests.test_fakegh.C4bFormsTest.test_fakegh_set_options_keeps_values_with_ids)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 561, in test_fakegh_set_options_keeps_values_with_ids
+    item, field = self.item_with_status(project, "In Progress")
+                  ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 536, in item_with_status
+    field = self.status(project)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 528, in status
+    reply = self.gql("FieldOptions", {"projectId": project["id"], "name": "Status"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 80, in gql
+    return ghcli.graphql(self.ts.state, ghqueries.GRAPHQL[name], variables, token=self.secret(board),
+                                        ~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'FieldOptions'
+
+======================================================================
+ERROR: test_fakegh_set_options_without_ids_loses_values (tests.test_fakegh.C4bFormsTest.test_fakegh_set_options_without_ids_loses_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 575, in test_fakegh_set_options_without_ids_loses_values
+    item, field = self.item_with_status(project, "Todo")
+                  ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 536, in item_with_status
+    field = self.status(project)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 528, in status
+    reply = self.gql("FieldOptions", {"projectId": project["id"], "name": "Status"})
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 80, in gql
+    return ghcli.graphql(self.ts.state, ghqueries.GRAPHQL[name], variables, token=self.secret(board),
+                                        ~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'FieldOptions'
+
+======================================================================
+ERROR: test_new_documents_follow_probe (tests.test_c4_probe.C4bDocumentsTest.test_new_documents_follow_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_c4_probe.py", line 572, in test_new_documents_follow_probe
+    self.assertEqual(product["SetOptions"], probe_docs["C4UpdateStatus"].replace("C4UpdateStatus", "SetOptions"))
+                     ~~~~~~~^^^^^^^^^^^^^^
+KeyError: 'SetOptions'
+
+======================================================================
+ERROR: test_c4_every_id_registered (tests.test_p4_ghguard.C4ProfileTest.test_c4_every_id_registered)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_p4_ghguard.py", line 1184, in test_c4_every_id_registered
+    self.no4(*self.gql(name, replaced(variables, path, "X_non_registrato")))
+              ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_p4_ghguard.py", line 1144, in gql
+    doc = self.queries.C4_DOCUMENTS[name] if query is None else query
+          ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+KeyError: 'FieldOptions'
+
+======================================================================
+FAIL: test_fakegh_add_item_private_without_repo (tests.test_fakegh.C4bFormsTest.test_fakegh_add_item_private_without_repo)
+C4b S6, S10: con il solo `project` un repo privato (`private` scritto vero nei dati) non si vede, con
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_fakegh.py", line 607, in test_fakegh_add_item_private_without_repo
+    self.assertEqual((added.status, added.error_class), (200, "rejected"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (200, None) != (200, 'rejected')
+
+First differing element 1:
+None
+'rejected'
+
+- (200, None)
++ (200, 'rejected')
+
+======================================================================
+FAIL: test_new_documents_registered (tests.test_c4_probe.C4bDocumentsTest.test_new_documents_registered)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_c4_probe.py", line 561, in test_new_documents_registered
+    self.assertLessEqual(UNPROBED_C4B, set(ghqueries.GRAPHQL))
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: frozenset({'SetOptions', 'BoardItems', 'FieldOptions', 'RepoCard', 'LinkRepo'}) not less than or equal to {'CreateField', 'AddDraft', 'CreateProject', 'ProjectItems', 'UpdateDraft', 'FieldByName', 'FindProject', 'Viewer', 'AddItem', 'RepoCounts', 'SetField'}
+
+======================================================================
+FAIL: test_probe_queries_still_import (tests.test_c4_probe.C4bDocumentsTest.test_probe_queries_still_import)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_c4_probe.py", line 606, in test_probe_queries_still_import
+    self.assertLessEqual(UNPROBED_C4B, set(module.C4_DOCUMENTS))
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: frozenset({'SetOptions', 'BoardItems', 'FieldOptions', 'RepoCard', 'LinkRepo'}) not less than or equal to {'AddDraft', 'C4RepoChecks', 'CreateProject', 'FieldByName', 'C4ProjectChecks', 'Viewer', 'AddItem', 'C4DeleteProject', 'CreateField', 'ProjectItems', 'UpdateDraft', 'FindProject', 'C4Aliased', 'C4UpdateStatus', 'RepoCounts', 'C4Link', 'SetField'}
+
+======================================================================
+FAIL: test_probe_uses_product_documents (tests.test_c4_probe.ControllaTest.test_probe_uses_product_documents)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_c4_probe.py", line 171, in test_probe_uses_product_documents
+    self.assertEqual(product - called, set(probe.NOT_PROBED) | UNPROBED_C4B)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'FieldOptions'
+'SetOptions'
+'BoardItems'
+'RepoCard'
+'LinkRepo'
+
+======================================================================
+FAIL: test_c4_allows_product_documents (tests.test_p4_ghguard.C4ProfileTest.test_c4_allows_product_documents)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b/tests/test_p4_ghguard.py", line 1160, in test_c4_allows_product_documents
+    self.assertEqual(set(C4_SAMPLES), set(self.queries.C4_DOCUMENTS))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the first set but not the second:
+'FieldOptions'
+'SetOptions'
+'BoardItems'
+'RepoCard'
+'LinkRepo'
+
+----------------------------------------------------------------------
+Ran 28 tests in 27.510s
+
+FAILED (failures=5, errors=8)

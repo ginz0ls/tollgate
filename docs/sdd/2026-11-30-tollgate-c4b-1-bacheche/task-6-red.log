@@ -1,0 +1,32 @@
+ERROR: test_boards (unittest.loader._FailedTest.test_boards)
+ImportError: Failed to import test module: test_boards
+ImportError: cannot import name 'boards' from 'tollgate_core' (/tmp/tollgate-red-rm5HwY/bin/tollgate_core/__init__.py)
+ERROR: test_project_board_key (tests.test_config.LoadTextTest.test_project_board_key)
+ERROR: test_retry_reopens_foreign (tests.test_board_cli.QueueCommandsTest.test_retry_reopens_foreign)
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'FOREIGN_RESULT'
+ERROR: test_foreign_mark_and_reopen (tests.test_ghqueue.FailureTest.test_foreign_mark_and_reopen)
+AttributeError: module 'tollgate_core.ghqueue' has no attribute 'FOREIGN_RESULT'
+ERROR: test_outbound_canaries (unittest.loader._FailedTest.test_outbound_canaries)
+ImportError: Failed to import test module: test_outbound_canaries
+ImportError: cannot import name 'boards' from 'tollgate_core' (/tmp/tollgate-red-rm5HwY/bin/tollgate_core/__init__.py)
+FAIL: test_retry_and_status_json (tests.test_board_cli.QueueCommandsTest.test_retry_and_status_json)
+FAIL: test_foreign_marks_repo (tests.test_ghdrain.ForeignTest.test_foreign_marks_repo)
+FAIL: test_unknown_kind_held_not_abandoned (tests.test_ghdrain.QueueRulesTest.test_unknown_kind_held_not_abandoned)
+Ran 156 tests in 67.148s
+FAILED (failures=3, errors=5)
+== mutazione 1: senza try attorno a refresh in run_hook
+ERROR: test_urgent_after_refresh_exception (tests.test_boards.HookTest.test_urgent_after_refresh_exception)
+FAIL: test_refresh_never_breaks_hook (tests.test_boards.HookOutcomeTest.test_refresh_never_breaks_hook) (error='RuntimeError')
+FAIL: test_refresh_never_breaks_hook (tests.test_boards.HookOutcomeTest.test_refresh_never_breaks_hook) (error='_Timeout')
+FAIL: test_refresh_sqlite_error_keeps_outcome (tests.test_boards.HookOutcomeTest.test_refresh_sqlite_error_keeps_outcome)
+Ran 3 tests in 0.544s
+FAILED (failures=3, errors=1)
+== mutazione 2: senza memoria dei rifiuti
+FAIL: test_word_in_repo_name_refuses_every_key (tests.test_boards.RefusedTest.test_word_in_repo_name_refuses_every_key)
+Ran 5 tests in 0.377s
+FAILED (failures=1)
+== mutazione 3: soglia della scheda del repo spenta
+FAIL: test_repo_card_throttled (tests.test_boards.RefreshTest.test_repo_card_throttled)
+FAIL: test_repo_card_two_open_works (tests.test_boards.RefreshTest.test_repo_card_two_open_works)
+Ran 2 tests in 0.172s
+FAILED (failures=2)

@@ -1,0 +1,24 @@
+corsa 1:
+== Python 3.11.16
+Ran 4984 tests in 3917.270s
+OK (skipped=16)
+== Python 3.13.5
+Ran 4984 tests in 2936.536s
+OK (skipped=14)
+exit 0
+corsa 2:
+== Python 3.11.16
+Ran 4984 tests in 3058.017s
+OK (skipped=16)
+== Python 3.13.5
+Ran 4984 tests in 2354.757s
+OK (skipped=14)
+exit 0
+corsa 3:
+== Python 3.11.16
+Ran 4984 tests in 4437.095s
+OK (skipped=16)
+== Python 3.13.5
+Ran 4984 tests in 2675.858s
+OK (skipped=14)
+exit 0

@@ -1,0 +1,8 @@
+FAIL: test_word_in_repo_name_refuses_every_key (tests.test_boards.RefusedTest.test_word_in_repo_name_refuses_every_key)
+AssertionError: 14 != 12
+FAIL: test_last_done_skips_foreign (tests.test_ghqueue.FailureTest.test_last_done_skips_foreign)
+AssertionError: '2026-11-29T11:00:00.000000Z' != '2026-11-29T10:00:00.000000Z'
+FAIL: test_status_one_line_for_duplicate_boards (tests.test_board_cli.QueueCommandsTest.test_status_one_line_for_duplicate_boards)
+AssertionError: Lists differ: ['bac[105 chars]sso)', 'bacheche: 1 Project «tollgate» in più [71 chars]so)'] != ['bac[105 chars]sso)']
+Ran 9 tests in 2.919s
+FAILED (failures=3)
