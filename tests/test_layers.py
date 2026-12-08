@@ -140,6 +140,22 @@ class LayersTest(unittest.TestCase):
                            timeout=60)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "False"), r.stderr)
 
+    def test_hook_import_does_not_load_network_modules(self):
+        """C4b, decisione 28: gli hook importano `ghdrain` e `boards`; il client Telegram importa
+        `urllib.request` (e con lui `ssl` e `http.client`) solo dentro le funzioni."""
+        modules = ["tollgate_core.telegram", "tollgate_core.ghdrain", "tollgate_core.boards",
+                   "tollgate_hooks.runner"]
+        code = (
+            "import importlib, sys\n"
+            f"sys.path.insert(0, {str(BIN)!r})\n"
+            f"for m in {modules!r}:\n"
+            "    importlib.import_module(m)\n"
+            "print(sorted(m for m in ('urllib.request', 'ssl', 'http.client') "
+            "if m in sys.modules))\n")
+        r = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "[]"), r.stderr)
+
     def test_flow_may_import_gate(self):
         self.assertEqual([n for n in imported("from tollgate_gate import l2tree")
                           if n in FLOW_FORBIDDEN], [])

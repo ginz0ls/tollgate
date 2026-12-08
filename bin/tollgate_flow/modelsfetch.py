@@ -1,9 +1,10 @@
 """Client HTTP stretto per gli elenchi dei modelli dei fornitori, e cache di 24 ore.
 
-È l'unico modulo del plugin che esce in rete (B3-bis, decisioni 5, 7 e 9). Gli hook non lo
-importano mai. La chiave va solo in un'intestazione e non esce da qui: gli errori diventano
-`FetchError` con un testo fisso, sollevata fuori da ogni `except`, così nessuna eccezione
-originale (che può contenere URL o intestazioni) resta in `__context__` o `__cause__`."""
+Con `tollgate_core.telegram` (C4b, decisione 28) è uno dei due moduli del plugin che escono in
+rete da sé (B3-bis, decisioni 5, 7 e 9); GitHub passa da `gh`. Gli hook non lo importano mai. La
+chiave va solo in un'intestazione e non esce da qui: gli errori diventano `FetchError` con un
+testo fisso, sollevata fuori da ogni `except`, così nessuna eccezione originale (che può contenere
+URL o intestazioni) resta in `__context__` o `__cause__`."""
 from __future__ import annotations
 
 import json

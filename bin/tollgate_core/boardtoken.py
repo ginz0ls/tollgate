@@ -37,10 +37,13 @@ TEMP_PREFIX = TOKEN_NAME + "."
 CLASSIC_PREFIX = "ghp_"
 FINE_GRAINED_PREFIX = "github_pat_"
 _READ_MAX = 4 * TOKEN_MAX_LEN + 2
-# La chiave del bot: `<cifre>:<lettere, cifre, _ o ->` (la forma che dà @BotFather), solo ASCII.
-_BOT_KEY = re.compile(r"[0-9]+:[A-Za-z0-9_-]+")
-# La chat: l'`id` numerico di Telegram (negativo per i gruppi), al più 20 cifre.
-_CHAT = re.compile(r"-?[0-9]{1,20}")
+# La chiave del bot: `<cifre>:<lettere, cifre, _ o ->` (la forma che dà @BotFather), solo ASCII,
+# con almeno 5 cifre e 30 caratteri dopo i due punti: ogni chiave salvabile ha la forma che la
+# redazione riconosce (`ghcli._TOKEN_SHAPE`).
+_BOT_KEY = re.compile(r"[0-9]{5,}:[A-Za-z0-9_-]{30,}")
+# La chat: l'`id` numerico di una chat privata di Telegram (positivo: la decisione 27 lega solo la
+# chat privata), al più 20 cifre.
+_CHAT = re.compile(r"[0-9]{1,20}")
 
 
 class TokenPathError(Exception):
@@ -63,7 +66,8 @@ def check_value(value: str) -> tuple[str | None, str | None]:
 
 def check_bot_key(value: str) -> tuple[str | None, None]:
     """`(rifiuto, None)`: rifiuto `empty`, `too_long` (oltre `TOKEN_MAX_LEN`), `shape` (tutto ciò
-    che non è `<cifre>:<lettere, cifre, _ o ->`: spazi, `/`, `?`, `#`, lettere accentate)."""
+    che non è `<cifre>:<lettere, cifre, _ o ->`: spazi, `/`, `?`, `#`, lettere accentate, meno di
+    5 cifre o meno di 30 caratteri dopo i due punti)."""
     if not value:
         return "empty", None
     if len(value) > TOKEN_MAX_LEN:
@@ -72,7 +76,8 @@ def check_bot_key(value: str) -> tuple[str | None, None]:
 
 
 def check_chat(value: str) -> tuple[str | None, None]:
-    """`(rifiuto, None)` per l'`id` della chat: rifiuto `empty`, `too_long`, `shape`."""
+    """`(rifiuto, None)` per l'`id` della chat privata: rifiuto `empty`, `too_long`, `shape`
+    (anche un `id` negativo, di un gruppo o di un canale)."""
     if not value:
         return "empty", None
     if len(value) > TOKEN_MAX_LEN:

@@ -106,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     bgp = bdsub.add_parser("telegram", help="gli avvisi su Telegram: chiave del bot e chat")
     bgsub = bgp.add_subparsers(dest="board_telegram_cmd", required=True)
     bgsub.add_parser("set", help="salva la chiave del bot (solo da terminale, non compare)")
+    bgsub.add_parser("chat", help="lega gli avvisi alla tua chat privata con il bot (solo da "
+                                  "terminale, rete)")
     bgsub.add_parser("status", help="dice se chiave e chat ci sono e sono sicure, senza leggerle")
     bgsub.add_parser("remove", help="cancella chiave e chat (solo da terminale, con conferma)")
     bdsub.add_parser("sync", help="manda adesso le scritture in coda (rete)")
@@ -304,6 +306,9 @@ def _board(state, args) -> int:
         if sub == "set":
             return board_cli.telegram_set(state, stdin=sys.stdin, ask=getpass.getpass,
                                           out=sys.stdout, err=sys.stderr)
+        if sub == "chat":
+            return board_cli.telegram_chat(state, stdin=sys.stdin, ask=input, out=sys.stdout,
+                                           err=sys.stderr)
         if sub == "status":
             return board_cli.telegram_status(state, out=sys.stdout)
         return board_cli.telegram_remove(state, stdin=sys.stdin, ask=input, out=sys.stdout,

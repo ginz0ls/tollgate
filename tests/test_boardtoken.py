@@ -467,12 +467,15 @@ class TelegramSpecsTest(HomeCase):
     def test_bot_key_checks(self):
         key = bot_key()
         self.assertEqual(boardtoken.check_bot_key(key), (None, None))
-        self.assertEqual(boardtoken.check_bot_key("1" + ":" + "a-_9"), (None, None))
+        # il minimo che la redazione riconosce: 5 cifre, 30 caratteri dopo i due punti
+        self.assertEqual(boardtoken.check_bot_key("12345" + ":" + "a-_9" * 7 + "zz"), (None, None))
         cases = [("", "empty"), (" " + key, "shape"), (key + " ", "shape"),
                  (key.replace("A", " ", 1), "shape"), (key + "/x", "shape"), (key + "?x", "shape"),
                  (key + "#x", "shape"), (key + "è", "shape"), (key.replace(":", ""), "shape"),
                  ("ab" + key, "shape"), (":" + "A" * 34, "shape"), ("123456:", "shape"),
                  (key + "\n", "shape"), ("١٢" + ":" + "A" * 34, "shape"),
+                 ("1" + ":" + "a-_9", "shape"), ("1234" + ":" + "A" * 34, "shape"),
+                 ("123456" + ":" + "A" * 29, "shape"),
                  ("123456" + ":" + "A" * 249, "too_long")]
         self.assertEqual(len("123456" + ":" + "A" * 248), boardtoken.TOKEN_MAX_LEN)
         self.assertEqual(boardtoken.check_bot_key("123456" + ":" + "A" * 248), (None, None))
@@ -481,12 +484,14 @@ class TelegramSpecsTest(HomeCase):
                 self.assertEqual(boardtoken.check_bot_key(value), (refusal, None))
 
     def test_chat_checks(self):
-        for good in (CHAT, "-1001234", "7"):
+        for good in (CHAT, "7", "1" * 20):
             with self.subTest(good=good):
                 self.assertEqual(boardtoken.check_chat(good), (None, None))
         for value, refusal in (("", "empty"), ("abc", "shape"), ("42 42", "shape"),
                                ("4.2", "shape"), ("-", "shape"), ("٤٢", "shape"),
-                               ("1" * 21, "shape"), ("1" * 300, "too_long")):
+                               ("1" * 21, "shape"), ("1" * 300, "too_long"),
+                               ("-" + "1001234", "shape"), ("-" + CHAT, "shape"),
+                               ("+" + CHAT, "shape")):
             with self.subTest(refusal=refusal, value=value[:8]):
                 self.assertEqual(boardtoken.check_chat(value), (refusal, None))
 

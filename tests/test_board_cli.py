@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -715,6 +716,17 @@ class TelegramTest(TelegramCase):
         self.assertFalse(self.chat_path.exists())
         self.assertEqual(self.out.getvalue(), "chat cancellata\n")
         self.assertFalse(self.state.db_path.exists())
+        # senza le due variabili: due righe di rifiuto, uscita 1, niente cancellato altrove
+        self.assertEqual(self.set_key(), 0)
+        os.environ.pop(boardtoken.TG_BOT.env)
+        os.environ.pop(boardtoken.TG_CHAT.env)
+        self.reset()
+        self.assertEqual(self.remove("sì"), 1)
+        refusals = self.err.getvalue().splitlines()
+        self.assertEqual(len(refusals), 2, self.err.getvalue())
+        self.assertTrue(all(x.startswith("rifiuto: ") for x in refusals))
+        self.assertEqual(self.out.getvalue(), "")
+        self.assertTrue(self.key_path.exists())
 
     def test_telegram_outputs_never_contain_key(self):
         key = bot_key()
@@ -742,6 +754,159 @@ class TelegramTest(TelegramCase):
         self.assertFalse(CHAT in self.text(), "la chat è comparsa in un'uscita")
 
 
+def _update(uid, chat_id=int(CHAT), text="ciao", kind="private", **chat):
+    return {"update_id": uid, "message": {"message_id": uid, "date": 1, "text": text,
+                                          "chat": {"id": chat_id, "type": kind, **chat}}}
+
+
+class TelegramChatTest(TelegramCase):
+    """`board telegram chat` (C4b, decisione 27): l'unica chat privata di `getUpdates`, mostrata
+    solo sul terminale, salvata dopo `sì`, poi il messaggio di prova. Telegram è il finto a file."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = self.tmp / "telegram.json"
+        env = mock.patch.dict(os.environ, {"TOLLGATE_TG_FAKE": str(self.fake)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def use_fake(self, updates):
+        self.fake.write_text(json.dumps({"bot": bot_key(), "updates": updates}))
+
+    def fake_calls(self):
+        return json.loads(self.fake.read_text()).get("calls", [])
+
+    def chat(self, *answers, tty=True):
+        return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+                                       out=self.out, err=self.err)
+
+    def test_chat_saves_and_sends_test(self):
+        self.assertEqual(self.set_key(), 0)
+        name = "\x1b[2J\x1b]0;titolo\x07Ada"
+        last = "Lovelace\x1b[31m\r\n" + "‮" + "N" * 5000
+        username = "ada_" + "u" * 5000
+        text = "\x1b[1;1H\x08ultimo " + "T" * 5000
+        self.use_fake([_update(1, text="vecchio", first_name="Ada"),
+                       _update(2, text=text, first_name=name, last_name=last, username=username)])
+        # un'altra risposta: non salva e non manda niente
+        for answer in ("no", "", "si", EOFError(), KeyboardInterrupt()):
+            with self.subTest(answer=answer):
+                self.reset()
+                self.assertEqual(self.chat(answer), 1)
+                self.assertIn("annullato", self.out.getvalue())
+                self.assertFalse(self.chat_path.exists())
+                self.assertEqual([c["method"] for c in self.fake_calls()
+                                  if c["method"] != "getUpdates"], [])
+        self.reset()
+        self.assertEqual(self.chat("sì"), 0, self.text())
+        self.assertTrue(self.chat_path.read_text() == CHAT, "chat salvata diversa")
+        self.assertEqual(stat.S_IMODE(self.chat_path.stat().st_mode), 0o600)
+        sent = [c for c in self.fake_calls() if c["method"] == "sendMessage"]
+        self.assertEqual([(c["body"], c["bot_ok"]) for c in sent],
+                         [({"chat_id": int(CHAT), "text": "tollgate: avvisi attivi"}, True)])
+        shown = self.text()
+        lines = self.out.getvalue().splitlines()
+        values = {}
+        for prefix in ("chat: ", "utente: ", "ultimo messaggio: "):
+            values[prefix] = next(x for x in lines if x.startswith(prefix))[len(prefix):]
+        # nome, utente e ultimo messaggio, senza caratteri di controllo né di formato, al più 80
+        # caratteri ciascuno
+        self.assertIn("Ada Lovelace", values["chat: "])
+        self.assertTrue(values["utente: "].startswith("@ada_u"), values["utente: "][:20])
+        self.assertIn("ultimo T", values["ultimo messaggio: "])
+        self.assertEqual({k: len(v) for k, v in values.items()},
+                         {"chat: ": 80, "utente: ": 80, "ultimo messaggio: ": 80})
+        self.assertNotIn("vecchio", shown)
+        self.assertFalse(any(unicodedata.category(c) in ("Cc", "Cf") for c in shown if c != "\n"),
+                         "carattere di controllo in un'uscita")
+        self.assertIn("chat salvata", shown)
+        self.assertIn("tollgate: avvisi attivi", shown)
+        self.assertFalse(CHAT in shown, "l'id della chat è in un'uscita")
+        self.assertFalse(bot_key() in shown, "la chiave è in un'uscita")
+        # il nome non finisce in nessun file (salvo i dati del finto, scritti dal test)
+        for root in (self.ts.dir, self.tmp, self.home):
+            for f in root.rglob("*"):
+                if f.is_file() and f != self.fake:
+                    data = f.read_bytes()
+                    self.assertFalse(b"NNNN" in data or b"Lovelace" in data or b"ada_u" in data,
+                                     f"nome della chat in {f.name}")
+        self.assertFalse((self.ts.dir / ghdrain.ERRORS_LOG).exists())
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_chat_send_failure_after_save(self):
+        self.assertEqual(self.set_key(), 0)
+        data = {"bot": bot_key(), "updates": [_update(1)], "fail": [None, 500]}
+        self.fake.write_text(json.dumps(data))
+        self.assertEqual(self.chat("sì"), 1)
+        self.assertTrue(self.chat_path.read_text() == CHAT, "chat non salvata")
+        self.assertIn("messaggio di prova non mandato", self.err.getvalue())
+        self.assertIn("board telegram chat", self.err.getvalue())
+
+    def test_chat_none_asks_to_write(self):
+        self.assertEqual(self.set_key(), 0)
+        for updates in ([], [_update(1, chat_id=-100123, kind="group")],
+                        [{"update_id": 1,
+                          "channel_post": {"chat": {"id": -1, "type": "channel"}}}]):
+            with self.subTest(n=len(updates)):
+                self.use_fake(updates)
+                self.reset()
+                self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+                err = self.err.getvalue()
+                self.assertIn("scrivi un messaggio al tuo bot e rilancia", err)
+                self.assertIn("altro programma", err)
+                self.assertIn("crea un bot nuovo solo per tollgate", err)
+                self.assertFalse(self.chat_path.exists())
+
+    def test_chat_refuses_two_private_chats(self):
+        self.assertEqual(self.set_key(), 0)
+        self.use_fake([_update(1, first_name="Ada"), _update(2, chat_id=31337, first_name="Eve"),
+                       _update(3, first_name="Ada")])
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        err = self.err.getvalue()
+        self.assertIn("al bot ha scritto anche qualcun altro", err)
+        self.assertIn("crea con @BotFather un bot nuovo solo per tollgate", err)
+        self.assertNotIn("Eve", self.text())
+        self.assertNotIn("31337", self.text())
+        self.assertFalse(self.chat_path.exists())
+        self.assertEqual([c["method"] for c in self.fake_calls()], ["getUpdates"])
+
+    def test_chat_needs_tty_and_key(self):
+        self.use_fake([_update(1)])
+        # senza terminale: niente chiamate
+        self.assertEqual(self.chat(AssertionError("ask chiamato"), tty=False), 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board telegram chat", self.err.getvalue())
+        self.assertEqual(self.fake_calls(), [])
+        # senza chiave del bot: il rimedio è `board telegram set`
+        self.reset()
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        self.assertIn("board telegram set", self.err.getvalue())
+        self.assertEqual(self.fake_calls(), [])
+        # chiave non sicura: come assente
+        self.assertEqual(self.set_key(), 0)
+        os.chmod(self.key_path, 0o644)
+        self.reset()
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        self.assertIn("board telegram status", self.err.getvalue())
+        self.assertEqual(self.fake_calls(), [])
+        os.chmod(self.key_path, 0o600)
+        # Telegram che non risponde: rifiuto con la classe, senza URL né chiave
+        self.fake.write_text(json.dumps({"bot": bot_key(), "updates": [], "fail": [401]}))
+        self.reset()
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        self.assertIn("rejected", self.err.getvalue())
+        self.assertNotIn("api.telegram.org", self.text())
+        self.assertFalse(bot_key() in self.text(), "la chiave è in un'uscita")
+        # senza la variabile del file della chat: rifiuto prima di salvare
+        self.use_fake([_update(1)])
+        os.environ.pop(boardtoken.TG_CHAT.env)
+        self.reset()
+        self.assertEqual(self.chat("sì"), 1)
+        self.assertIn("rifiuto", self.err.getvalue())
+        self.assertEqual([c["method"] for c in self.fake_calls()], ["getUpdates"])
+        self.assertFalse(self.state.db_path.exists())
+
+
 class TelegramCliTest(TelegramCase):
     run_main = CliWiringTest.run_main
 
@@ -749,7 +914,7 @@ class TelegramCliTest(TelegramCase):
         """D12: il ramo `telegram` di `cli._board` viene prima dell'apertura del DB."""
         self.assertEqual(self.run_main("board", "telegram", "status"),
                          (1, "avvisi Telegram: spenti (manca la chiave del bot)\n", ""))
-        for sub in ("set", "remove"):
+        for sub in ("set", "remove", "chat"):
             with self.subTest(sub=sub):
                 code, out, err = self.run_main("board", "telegram", sub)
                 self.assertEqual((code, out), (1, ""))

@@ -1,20 +1,21 @@
 """`board token set|status|check|remove` (C4a, decisione 4), `board sync|drain|retry|status`
-(Task 9, decisioni 14 e 17) e `board telegram set|status|remove` (C4b, decisione 27: la chiave del
-bot e la chat, nei loro file accanto al token; come il token, mai nel DB né in un'uscita).
+(Task 9, decisioni 14 e 17) e `board telegram set|chat|status|remove` (C4b, decisione 27: la chiave
+del bot e la chat, nei loro file accanto al token; come il token, mai nel DB né in un'uscita).
 
 I comandi del token non aprono il DB con `db.open_db`, che migra: `set` e `remove` tolgono il blocco
 `auth` solo da un DB che c'è già, con una connessione che non migra (D16). `set` e `remove` vogliono
 un terminale (il modello non ne ha uno). Parlano con GitHub solo `token check`, `sync` e `drain`
-(`drain` è lo svuotatore staccato che avvia `ghdrain.kick`). Nessuna uscita contiene il valore del
-token."""
+(`drain` è lo svuotatore staccato che avvia `ghdrain.kick`), con Telegram solo `telegram chat`.
+Nessuna uscita contiene il valore del token, della chiave del bot o della chat."""
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
 import sys
+import unicodedata
 
-from . import boards, boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths
+from . import boards, boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths, telegram
 
 # Decisione 2 di C4b: con `project` senza `repo` GitHub non aggiunge un'issue di un repo privato né
 # collega la bacheca al repo (C4b S6, S10). Chi prende il file prende l'accesso pieno a tutti i repo.
@@ -195,6 +196,79 @@ def telegram_set(state, *, stdin, ask, out, err) -> int:
         print(f"rifiuto: chiave non salvata: {e}", file=err)
         return 1
     print("chiave del bot salvata", file=out)
+    return 0
+
+
+# Il nome e l'ultimo messaggio della chat, sul terminale: al più tanti caratteri ciascuno.
+CHAT_SHOWN_MAX = 80
+CHAT_TEST_TEXT = "tollgate: avvisi attivi"
+
+
+def _shown(value) -> str:
+    """Un campo di Telegram da mostrare: senza caratteri di controllo né di formato (sequenze di
+    escape del terminale, inversioni di direzione), spazi uniti, al più `CHAT_SHOWN_MAX`."""
+    if not isinstance(value, str):
+        return ""
+    text = "".join(" " if unicodedata.category(c) in ("Cc", "Cf") else c for c in value)
+    return " ".join(text.split())[:CHAT_SHOWN_MAX]
+
+
+def telegram_chat(state, *, stdin, ask, out, err, opener=None) -> int:
+    """`board telegram chat`: lega gli avvisi all'unica chat privata che ha scritto al bot
+    (`getUpdates`). Mostra a chi sta per legarsi (nome, utente e ultimo messaggio, solo sul
+    terminale, mai in un file o in un log), chiede `sì`, salva l'`id` senza stamparlo e manda
+    `CHAT_TEST_TEXT`. `opener` solo per i test (decisione 28)."""
+    if not stdin.isatty():
+        print(_no_tty("board telegram chat"), file=err)
+        return 1
+    bot = boardtoken.read(state, boardtoken.TG_BOT)
+    if bot is None:
+        print(f"rifiuto: chiave del bot assente o non sicura ({_board_command('telegram status')}"
+              f"): salvala con {_board_command('telegram set')} in un terminale", file=err)
+        return 1
+    try:
+        chats = telegram.private_messages(
+            telegram.call(state, bot, "getUpdates", {}, opener=opener))
+    except telegram.TelegramError as e:
+        print(f"rifiuto: chat non letta: {e}", file=err)
+        return 1
+    if not chats:
+        print("rifiuto: nessuna chat privata con il bot: scrivi un messaggio al tuo bot e "
+              "rilancia; se il bot lo usa anche un altro programma, crea un bot nuovo solo per "
+              "tollgate", file=err)
+        return 1
+    if len(chats) > 1:
+        print("rifiuto: al bot ha scritto anche qualcun altro: crea con @BotFather un bot nuovo "
+              "solo per tollgate", file=err)
+        return 1
+    ((chat_id, message),) = chats.items()
+    chat = message.get("chat", {})
+    name = " ".join(x for x in (chat.get("first_name"), chat.get("last_name"))
+                    if isinstance(x, str))
+    print(f"chat: {_shown(name) or '(senza nome)'}", file=out)
+    if isinstance(chat.get("username"), str):
+        print(f"utente: {_shown('@' + chat['username'])}", file=out)
+    print(f"ultimo messaggio: {_shown(message.get('text')) or '(senza testo)'}", file=out)
+    try:
+        answer = ask("legare gli avvisi di tollgate a questa chat? Scrivi sì per confermare: ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer.strip().lower() not in CONFIRM:
+        print("annullato: chat non salvata", file=out)
+        return 1
+    try:
+        boardtoken.write(state, str(chat_id), boardtoken.TG_CHAT)
+    except (boardtoken.TokenPathError, OSError, ValueError) as e:
+        print(f"rifiuto: chat non salvata: {e}", file=err)
+        return 1
+    print("chat salvata", file=out)
+    try:
+        telegram.send(state, bot, chat_id, CHAT_TEST_TEXT, opener=opener)
+    except telegram.TelegramError as e:
+        print(f"avviso: messaggio di prova non mandato: {e}; per riprovare "
+              f"{_board_command('telegram chat')}", file=err)
+        return 1
+    print(f"messaggio di prova mandato: {CHAT_TEST_TEXT}", file=out)
     return 0
 
 
