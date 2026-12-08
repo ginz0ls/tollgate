@@ -16,7 +16,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import BIN, ROOT, TempState
+from tests.helpers import BIN, ROOT, TempState, no_network
 from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue, paths
 from tollgate_core.paths import State
 
@@ -586,11 +586,13 @@ CHAT = "424242"
 
 
 class TelegramCase(BoardCase):
-    """`board telegram set|status|remove` (C4b, decisione 27): i due file solo nelle variabili
-    di test, in una cartella temporanea."""
+    """`board telegram set|chat|status|remove` (C4b, decisione 27): i due file solo nelle
+    variabili di test, in una cartella temporanea. Sotto `no_network()` (vincoli globali): anche
+    se mancassero il modo di test o il finto, `telegram.call` non raggiungerebbe la rete."""
 
     def setUp(self):
         super().setUp()
+        self.enterContext(no_network())
         self.key_path = self.tmp / "conf" / boardtoken.TG_BOT.name
         self.chat_path = self.tmp / "conf" / boardtoken.TG_CHAT.name
         env = mock.patch.dict(os.environ, {boardtoken.TG_BOT.env: str(self.key_path),
