@@ -342,8 +342,8 @@ class QueueCommandsTest(BoardCase):
         self.addCleanup(sleep.stop)
         self.data.write_text(json.dumps({
             "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
-            "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8)], "projects": [],
-            "api_rate_limit": {"POST repos/prova/flow/issues/99/assignees": {"status": 422}}}))
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8), _issue(99)],
+            "projects": [], "api_rate_limit": {"POST repos/prova/flow/issues/99/assignees": {"status": 422}}}))
         self.now = clock.parse(clock.fmt(clock.now() - timedelta(hours=1)))
 
     def open(self):

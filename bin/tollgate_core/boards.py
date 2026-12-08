@@ -10,7 +10,8 @@ giro dopo, e un giro interrotto si rifà. Guarda i lavori del repo non chiusi e 
 `phase_change` verso `closed` con `seq` più alto), prima i chiusi. La scheda del lavoro (bacheca di progetto,
 `[board] project_board`) la ricevono i lavori `medium` e `large` e quelli che ne hanno già una; la scheda del repo
 (bacheca principale) parte al più ogni `REPO_CARD_MIN_S` se cambiano solo `last` e `tick`, subito per un cambio di
-`phase` o una chiusura.
+`phase` o una chiusura. Per ogni lavoro guardato, anche senza scheda, il segnale d'attesa (`wait_signals`, decisioni
+20 e 21): l'issue assegnata al login dell'agente finché il turno mostrato aspetta l'utente.
 
 Nei campi solo valori da elenchi chiusi (`boardview`), numeri, ore `AAAA-MM-GG HH:MM` e `#<n>`: mai titoli di task,
 rilievi, ruling, note, veti, motivi dei blocchi, percorsi. Un payload rifiutato dal filtro si ricorda per chiave
@@ -34,6 +35,15 @@ SEEN_PREFIX = "board_seen:"
 REFUSED_PREFIX = "board_refused:"
 FOREIGN_PREFIX = ghqueue.FOREIGN_PREFIX
 CARD_AT_PREFIX = "board_card_at:"
+# D1 (F1 della parte 1, scelta dell'utente del 07/12/2026): l'ora dell'ultimo hook del coordinatore della sessione.
+LEAD_SEEN_PREFIX = "board_lead_seen:"
+# Decisione 25: le differenze da segnalare per lavoro (`{"<id del lavoro>": [codici]}`); `other_machine` = ceduto.
+REPORTED_KEY = "board_reported"
+# D1: i tipi di evento del lavoro che superano un veto degli effetti, quelli che un subagente non può produrre:
+# l'atto dell'utente, l'avvio di una sessione, i cambi di fase e gli eventi dei soli comandi del coordinatore
+# (`sync` e `finish`, `cli_calls._COORDINATOR_ONLY`). Gli eventi nati dagli hook (`commit`, `receipt`, `cost`,
+# `subagent_stop`…) non lo superano: un subagente li produce con lo stesso `session_id` del coordinatore.
+LEAD_EVENTS = ("act", "session_start", "phase_change", "base_realigned", "finish_check")
 # Le taglie che hanno la scheda sulla bacheca di progetto (decisione 9); un lavoro sceso più giù la tiene.
 CARD_SIZES = ("medium", "large")
 _ACCEPTED = ("queued", "kept", "replaced")
@@ -53,8 +63,8 @@ class RefreshResult:
 
 @dataclass
 class RefreshProgress:
-    """Il conto dei segnali (voci di `Status` e `repo_card` con `phase` cambiata, messe in coda come `queued` o
-    `replaced`): lo tiene chi chiama, che lo legge anche se `refresh` finisce con un'eccezione (K2)."""
+    """Il conto dei segnali (voci di `Status`, `repo_card` con `phase` cambiata e `assignee`, messe in coda come
+    `queued` o `replaced`): lo tiene chi chiama, che lo legge anche se `refresh` finisce con un'eccezione (K2)."""
     signals: int = 0
 
 
@@ -215,10 +225,17 @@ def _opened_seq(conn, work: int, type_: str, field: str, ident) -> int:
     return 0
 
 
+def lead_seen(conn, session: str, *, now) -> None:
+    """L'ora di un hook del coordinatore della sessione (D1): la chiama `run_hook` accanto a `sessions.touch`, solo
+    per un hook senza `agent_id` che non è `SubagentStop`, e solo con il token delle bacheche presente."""
+    _set_meta(conn, LEAD_SEEN_PREFIX + session, {"at": clock.fmt(now)})
+
+
 def _effect_veto(conn, work: int) -> WaitItem | None:
     """L'ultimo veto degli effetti del lavoro (`veto` con `rule` `effects`, anche nato da un controllo che non si
-    carica o va in errore), superato da un evento del lavoro dopo di lui che non è `sync` o da un hook della stessa
-    sessione dopo la sua ora (`session_seen`)."""
+    carica o va in errore), superato (D1) da un evento del lavoro dopo di lui di un tipo di `LEAD_EVENTS` o da un hook
+    del coordinatore della stessa sessione dopo la sua ora (`board_lead_seen:`). Un hook di un subagente, o un
+    evento che nasce da lui, non lo supera."""
     for row in conn.execute("SELECT seq, at, session, data FROM events WHERE work = ? AND type = 'veto' "
                             "ORDER BY seq DESC", (work,)).fetchall():
         try:
@@ -227,13 +244,12 @@ def _effect_veto(conn, work: int) -> WaitItem | None:
             continue
         if data.get("rule") != "effects":
             continue
-        later = conn.execute("SELECT 1 FROM events WHERE work = ? AND seq > ? AND type <> 'sync' LIMIT 1",
-                             (work, row["seq"])).fetchone()
-        seen = None
-        if row["session"]:
-            seen = conn.execute("SELECT last_seen FROM session_seen WHERE session = ?",
-                                (row["session"],)).fetchone()
-        superseded = later is not None or (seen is not None and seen["last_seen"] > row["at"])
+        later = conn.execute(f"SELECT 1 FROM events WHERE work = ? AND seq > ? AND type IN "
+                             f"({', '.join('?' * len(LEAD_EVENTS))}) LIMIT 1",
+                             (work, row["seq"], *LEAD_EVENTS)).fetchone()
+        seen = _meta(conn, LEAD_SEEN_PREFIX + row["session"]) if row["session"] else None
+        seen_at = seen.get("at") if isinstance(seen, dict) else None
+        superseded = later is not None or (isinstance(seen_at, str) and seen_at > row["at"])
         return WaitItem("effect_veto", str(row["seq"]), row["seq"], superseded)
     return None
 
@@ -366,6 +382,56 @@ def submit_card(conn, state, cfg, repo_key: str, work_issue: int, target_issue: 
         memory.flush()
 
 
+def _ceded(conn, work: int) -> bool:
+    """Un lavoro ceduto a un'altra macchina (decisione 25): `other_machine` tra le sue differenze in
+    `board_reported`."""
+    reported = _meta(conn, REPORTED_KEY)
+    codes = reported.get(str(work)) if isinstance(reported, dict) else None
+    return isinstance(codes, list) and "other_machine" in codes
+
+
+def wait_signals(conn, state, cfg, repo_key: str, work_row, *, now, progress=None, session: str | None = None,
+                 answered: set | None = None, memory: _Refused | None = None) -> list:
+    """Il segnale d'attesa del lavoro (decisioni 20 e 21): l'issue assegnata al login dell'agente mentre il turno
+    mostrato (`boardview.shown_turn`) aspetta l'utente. La memoria è la voce `assignee` del lavoro (`ghqueue.peek`):
+    con un'attesa e un episodio (`boardview.wait_episode`) maggiore di quello della voce, o senza voce, o con la voce
+    a `no`, comincia un'attesa nuova (`yes` con l'episodio, anche se il turno non è mai tornato all'agente); con un
+    episodio uguale o minore (la cosa più nuova si è chiusa e ne resta una già segnalata) niente; con il turno
+    dell'agente (anche un lavoro chiuso) e la voce a `yes`, `no` con l'episodio della voce. Niente per un lavoro ceduto.
+    `answered` e `memory` sono quelli del giro di `refresh`, se c'è; `progress` conta le voci messe in coda. Dà i
+    risultati di `submit`."""
+    if _ceded(conn, work_row["id"]):
+        return []
+    work, phase, issue = work_row["id"], work_row["phase"], work_row["issue"]
+    items = wait_items(conn, work_row, answered)
+    key = ghqueue.item_key("assignee", repo_key, issue, {"issue": issue})
+    peek = ghqueue.peek(conn, key)
+    current = peek.payload if peek is not None and isinstance(peek.payload, dict) else {}
+    episode = current.get("episode") if boardview.is_count(current.get("episode")) else None
+    waiting = boardview.wait_episode(phase, items, _opened_seq(conn, work, "phase_change", "to", phase))
+    if waiting is not None:
+        if current.get("on") == "yes" and episode is not None and waiting <= episode:
+            return []
+        payload = {"issue": issue, "on": "yes", "episode": waiting}
+    elif current.get("on") == "yes":
+        payload = {"issue": issue, "on": "no", **({"episode": episode} if episode is not None else {})}
+    else:
+        return []
+    own = memory is None
+    memory = memory if memory is not None else _Refused(conn, repo_key)
+    try:
+        result = _submit(conn, state, cfg, "assignee", repo_key, issue, payload, memory, work=work, now=now,
+                         session=session)
+    finally:
+        if own:
+            memory.flush()
+    if result is None:
+        return []
+    if result.outcome in _SENT and progress is not None:
+        progress.signals += 1
+    return [result]
+
+
 def _card_keys(repo_key: str, issue: int) -> list[str]:
     title = _project_title(repo_key)
     return [ghqueue.item_key("field_value", repo_key, issue, _card_payload(title, issue, name, {}))
@@ -432,19 +498,8 @@ def _repo_card(conn, state, cfg, repo_key: str, open_rows: list, closing: bool, 
     return 1
 
 
-def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
-            progress: RefreshProgress | None = None) -> RefreshResult:
-    """Un giro del produttore sul repo (decisione 12): le schede dei lavori guardati, poi la scheda del repo, poi
-    `board_seen:`. Un'eccezione lascia `board_seen:` com'era: l'hook dopo rifà il giro."""
-    progress = progress if progress is not None else RefreshProgress()
-    if boardtoken.status(state)[0] != "present" or not cfg.get("board.enabled") \
-            or outbound.repo_slug(repo_key) is None or repo_key in ghqueue.foreign(conn):
-        return RefreshResult(0, 0, True, progress.signals)
-    seq = last_event_seq(conn)
-    seen = _meta(conn, SEEN_PREFIX + repo_key)
-    seen = seen if isinstance(seen, dict) and boardview.is_count(seen.get("seq")) else None
-    if seen is not None and seen["seq"] == seq and not seen.get("effect_wait"):
-        return RefreshResult(0, 0, False, progress.signals)
+def _round(conn, state, cfg, repo_key: str, seen: dict | None, *, now, session, progress) -> tuple[int, int, bool]:
+    """Un giro sui lavori guardati: `(lavori, voci messe in coda, attesa per un effetto aperta)`."""
     # Senza un giro prima (prima volta, bacheche appena accese) i chiusi non si guardano: sono del recupero (C6).
     closed = _closed_since(conn, repo_key, seen["seq"]) if seen is not None else []
     open_rows = conn.execute("SELECT * FROM work_items WHERE repo_key = ? AND phase <> 'closed' ORDER BY issue, id",
@@ -460,12 +515,16 @@ def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
         for row, is_open in [(r, False) for r in closed] + [(r, True) for r in open_rows]:
             items = wait_items(conn, row, answered)
             if is_open:
+                # Anche per un lavoro senza scheda: il segnale d'attesa (`assignee`) vale per tutti (F4).
                 effect_wait = effect_wait or any(i.kind == "effect_veto" and not i.superseded for i in items)
             if project_board and _has_card(conn, repo_key, row):
                 values = _values(conn, row, items, answered)
                 results = _card(conn, state, cfg, repo_key, row["issue"], row["issue"], values,
                                 memory, work=row["id"], now=now, progress=progress, session=session)
                 submitted += sum(1 for r in results if r.outcome in _SENT)
+            signals = wait_signals(conn, state, cfg, repo_key, row, now=now, progress=progress, session=session,
+                                   answered=answered, memory=memory)
+            submitted += sum(1 for r in signals if r.outcome in _SENT)
             if not is_open and row["issue"] not in open_issues:
                 for key in _card_keys(repo_key, row["issue"]):
                     memory.forget(key)
@@ -473,5 +532,30 @@ def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
                                 progress=progress, session=session)
     finally:
         memory.flush()
+    return len(closed) + len(open_rows), submitted, effect_wait
+
+
+def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
+            progress: RefreshProgress | None = None) -> RefreshResult:
+    """Un giro del produttore sul repo (decisione 12): le schede e i segnali d'attesa dei lavori guardati, poi la
+    scheda del repo, poi `board_seen:`. Se durante il giro è nato un evento (un altro hook insieme: F2 della parte 1)
+    il giro si rifà una volta, con il `seq` nuovo: i valori calcolati prima dell'evento non restano in coda.
+    Un'eccezione lascia `board_seen:` com'era: l'hook dopo rifà il giro."""
+    progress = progress if progress is not None else RefreshProgress()
+    if boardtoken.status(state)[0] != "present" or not cfg.get("board.enabled") \
+            or outbound.repo_slug(repo_key) is None or repo_key in ghqueue.foreign(conn):
+        return RefreshResult(0, 0, True, progress.signals)
+    seq = last_event_seq(conn)
+    seen = _meta(conn, SEEN_PREFIX + repo_key)
+    seen = seen if isinstance(seen, dict) and boardview.is_count(seen.get("seq")) else None
+    if seen is not None and seen["seq"] == seq and not seen.get("effect_wait"):
+        return RefreshResult(0, 0, False, progress.signals)
+    works, submitted, effect_wait = _round(conn, state, cfg, repo_key, seen, now=now, session=session,
+                                           progress=progress)
+    if last_event_seq(conn) != seq:
+        seq = last_event_seq(conn)
+        works, more, effect_wait = _round(conn, state, cfg, repo_key, seen, now=now, session=session,
+                                          progress=progress)
+        submitted += more
     _set_meta(conn, SEEN_PREFIX + repo_key, {"seq": seq, "effect_wait": effect_wait})
-    return RefreshResult(len(closed) + len(open_rows), submitted, False, progress.signals)
+    return RefreshResult(works, submitted, False, progress.signals)

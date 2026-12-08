@@ -773,16 +773,46 @@ def update_repo_card(cl: Clients, target: Target, payload: dict) -> dict:
             "duplicate_cards": max(len(cards) - 1, 0)}
 
 
-def set_assignee(cl: Clients, repo: tuple[str, str], issue: int, on: bool) -> dict:
-    """Assegna o toglie il login dell'agente. `POST assignees` ignora in silenzio chi non si può assegnare (201
-    senza il login): con `on` la lista della risposta deve contenerlo, altrimenti `rejected`."""
+def _assignees(cl: Clients, repo: tuple[str, str], issue: int) -> list[str]:
+    """I login assegnati all'issue, letti ogni volta (`issue_get`): mai in `Clients.cache`, così un `no` nello stesso
+    svuotamento di un `yes` li rilegge (decisione 21 di C4b)."""
+    answer = _rest(cl, "issue_get", owner=repo[0], name=repo[1], number=issue)
+    assigned = answer.get("assignees")
+    if not isinstance(assigned, list):
+        raise answer.shape()
+    return [a.get("login") for a in assigned if isinstance(a, dict)]
+
+
+def assignee_prepare(cl: Clients, target: Target, payload: dict) -> dict | None:
+    """Il «prima» di una voce `assignee` (decisione 21 di C4b): con `on = yes` se il login dell'agente era già tra gli
+    assegnati (`{"was_present"}`), letto prima di scrivere; con `on = no` niente. Prima di tutto il controllo
+    dell'account (decisione 18)."""
+    issue, on = _args(payload, "assignee", "issue", "on")
+    _own_repo(cl, target)
+    if on != "yes":
+        return None
+    return {"was_present": viewer(cl, "agent").login in _assignees(cl, _repo(target), issue)}
+
+
+def set_assignee(cl: Clients, repo: tuple[str, str], issue: int, on: bool, *, prepared: dict | None = None) -> dict:
+    """Assegna o toglie il login dell'agente, guardando prima gli assegnati (decisione 21 di C4b). Con `on` lo aggiunge
+    solo se manca: `POST assignees` ignora in silenzio chi non si può assegnare (201 senza il login), quindi la lista
+    della risposta deve contenerlo, altrimenti `rejected`. Senza `on` lo toglie solo se tollgate l'aveva messo (un
+    «prima» con `was_present` falso) e c'è ancora: senza «prima», o con il login già assegnato prima dell'attesa,
+    nessuna chiamata."""
     login = viewer(cl, "agent").login
-    op = "assignees_add" if on else "assignees_remove"
-    answer = _rest(cl, op, body={"assignees": [login]}, owner=repo[0], name=repo[1], number=issue)
     if on:
-        assigned = answer.get("assignees")
-        if not isinstance(assigned, list) or login not in [a.get("login") for a in assigned if isinstance(a, dict)]:
-            raise CallFailed("rejected", "agent", status=answer.status, what=f"{op}: assegnazione ignorata")
+        if login not in _assignees(cl, repo, issue):
+            answer = _rest(cl, "assignees_add", body={"assignees": [login]}, owner=repo[0], name=repo[1],
+                           number=issue)
+            assigned = answer.get("assignees")
+            if not isinstance(assigned, list) or login not in [a.get("login") for a in assigned
+                                                               if isinstance(a, dict)]:
+                raise CallFailed("rejected", "agent", status=answer.status,
+                                 what="assignees_add: assegnazione ignorata")
+    elif isinstance(prepared, dict) and prepared.get("was_present") is False \
+            and login in _assignees(cl, repo, issue):
+        _rest(cl, "assignees_remove", body={"assignees": [login]}, owner=repo[0], name=repo[1], number=issue)
     return {"number": issue, "assigned": on}
 
 
@@ -891,7 +921,8 @@ def _run_assignee(cl, t, p):
     issue, on = _args(p, "assignee", "issue", "on")
     if on not in ("yes", "no"):
         raise CallFailed("rejected", "agent", what="assignee: `on` non è yes né no")
-    return set_assignee(cl, _repo(t), issue, on == "yes")
+    _own_repo(cl, t)                # decisione 18: prima di ogni lettura e scrittura dell'issue
+    return set_assignee(cl, _repo(t), issue, on == "yes", prepared=t.prepared)
 
 
 def _run_issue(cl, t, p):
@@ -928,7 +959,7 @@ OPS: dict[str, Op] = {
     "item": Op(_run_item, "board", "safe", ("board", "agent")),
     "draft": Op(_run_draft, "board", "check_first"),
     "field_value": Op(_run_field_value, "board", "safe", ("board", "agent")),
-    "assignee": Op(_run_assignee, "agent", "safe"),
+    "assignee": Op(_run_assignee, "agent", "safe", prepare=assignee_prepare),
     "issue": Op(_run_issue, "agent", "check_first"),
     "sub_issue": Op(_run_sub_issue, "agent", "read_first"),
     "blocked_by": Op(_run_blocked_by, "agent", "read_first"),

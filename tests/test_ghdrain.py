@@ -19,6 +19,7 @@ import tempfile
 import time
 import unittest
 import warnings
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -26,7 +27,7 @@ from unittest import mock
 from tests.helpers import BIN, ROOT, TempState, make_origin_repo
 from tests.hookkit import Lab, sample
 from tests.test_ghops import _GQL_NAME, REST_RE, _row
-from tollgate_analysis import outbound
+from tollgate_analysis import boardview, outbound
 from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue
 from tollgate_hooks import runner
 
@@ -215,8 +216,10 @@ class DrainTest(DrainCase):
         second = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
         result = self.drain()
         self.assertEqual((result.done, result.retry, result.abandoned, result.skipped), (2, 0, 0, 0))
-        # Nell'ordine di `id`, non dei numeri; il `Viewer` dell'agente si legge una volta (un solo `Clients`).
-        self.assertEqual(self.names(), ["Viewer", "assignees_add", "assignees_add"])
+        # Nell'ordine di `id`, non dei numeri; il `Viewer` dell'agente si legge una volta (un solo `Clients`). Ogni
+        # `assignee` legge gli assegnati prima di scrivere: in `prepare` (il «prima») e in `run` (decisione 21).
+        self.assertEqual(self.names(), ["Viewer", "issue_get", "issue_get", "assignees_add",
+                                        "issue_get", "issue_get", "assignees_add"])
         self.assertEqual(self.paths_of("assignees_add"),
                          ["repos/prova/flow/issues/8/assignees", "repos/prova/flow/issues/7/assignees"])
         # Tra le due scritture il tempo finto avanza di `WRITE_GAP_S`: l'attesa c'è stata, una volta.
@@ -224,7 +227,9 @@ class DrainTest(DrainCase):
         self.assertEqual([self.item(i)["state"] for i in (first, second)], ["done", "done"])
 
     def test_drain_stops_group_after_failure(self):
-        self.update(api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
+        # L'issue 99 c'è (gli assegnati si leggono prima di scrivere): rifiuta solo il `POST`.
+        self.update(open_issues=[_row(7), _row(8), _row(9), _row(99)],
+                    api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
         a1 = self.queue("assignee", {"issue": 99, "on": "yes"}, issue=12)
         a2 = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
         b = self.queue("assignee", {"issue": 8, "on": "yes"}, issue=13)
@@ -425,7 +430,7 @@ class DrainTest(DrainCase):
         # Un tipo che questa versione non conosce si tiene (decisione 11).
         self.assertEqual((self.item(unknown)["state"], self.item(unknown)["attempts"]), ("pending", 0))
         # Nessuna chiamata per le voci fermate; la voce dopo, nello stesso gruppo, parte.
-        self.assertEqual(self.names(), ["Viewer", "assignees_add"])
+        self.assertEqual(self.names(), ["Viewer", "issue_get", "issue_get", "assignees_add"])
         self.assertEqual(self.item(after)["state"], "done")
         by_item = {s["item"]: s for s in self.syncs()}
         self.assertEqual(by_item[hostile], {"item": hostile, "kind": "issue", "outcome": "skipped", "attempts": 0,
@@ -496,7 +501,7 @@ class DrainTest(DrainCase):
         self.assertEqual(self.drain().done, 1)
         self.assertEqual(self.item(ident)["state"], "done")
         calls = self.calls()
-        self.assertEqual([c["auth"] for c in calls], ["agent", "agent"])
+        self.assertEqual([c["auth"] for c in calls], ["agent"] * 4)       # `Viewer`, due `issue_get`, il `POST`
         for call in calls:
             self.assertEqual(call["argv"][:3], ["api", "--hostname", "github.com"])
 
@@ -664,7 +669,8 @@ class PassesTest(DrainCase):
         self.reset()
         added.clear()
         calls.clear()
-        self.update(api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
+        self.update(open_issues=[_row(7), _row(8), _row(9), _row(99)],
+                    api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
         head = self.queue("assignee", {"issue": 99, "on": "yes"}, issue=20)
         behind = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=20)
         self.queue("assignee", {"issue": 8, "on": "yes"}, issue=21)
@@ -688,7 +694,8 @@ class PassesTest(DrainCase):
     def test_passes_stop_when_nothing_sent(self):
         calls = self.count_due()
         # Sotto `force`: la testa fallita è ancora scaduta, la voce dietro non provata ma ferma.
-        self.update(api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
+        self.update(open_issues=[_row(7), _row(8), _row(9), _row(99)],
+                    api_rate_limit={"POST repos/prova/flow/issues/99/assignees": {"status": 422}})
         head = self.queue("assignee", {"issue": 99, "on": "yes"}, issue=12)
         behind = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
         start = self.t[0]
@@ -963,7 +970,10 @@ class OrderRulesTest(DrainCase):
         self.assertEqual(result.done, 2)
         self.assertEqual(calls, [1, 1, 0, 0])
         self.assertEqual(sent, [("prova", 7, None)])
-        self.assertEqual(self.paths_of("assignees_add"), ["repos/prova/flow/issues/7/assignees"])
+        # Riaperta e mandata: con il «prima» già salvato rilegge solo gli assegnati, e il login c'è già (decisione
+        # 21): nessun `POST` in più.
+        self.assertEqual(self.paths_of("issue_get"), ["repos/prova/flow/issues/7"])
+        self.assertEqual(self.paths_of("assignees_add"), [])
         r = self.item(first)
         self.assertEqual((r["state"], r["rev"], r["attempts"]), ("done", 2, 0))
         self.assertEqual(self.item(trigger)["state"], "done")
@@ -1047,11 +1057,314 @@ class OrderRulesTest(DrainCase):
         with mock.patch.object(ghqueue, "due", due):
             result = self.drain()
         self.assertEqual(result.done, 2)
-        self.assertEqual(self.names(), ["Viewer", "assignees_remove", "assignees_add"])
+        # Il `no` senza un «prima» non chiama niente (decisione 21); il `yes` legge, salva e aggiunge.
+        self.assertEqual(self.names(), ["Viewer", "issue_get", "issue_get", "assignees_add"])
         self.assertEqual(self.paths_of("assignees_add"), ["repos/prova/flow/issues/7/assignees"])
         r = self.item(ident)
         self.assertEqual((r["state"], r["rev"], json.loads(r["payload"])["on"]), ("done", 2, "yes"))
         self.assertEqual(calls, [1, 0, 1, 1, 0])
+
+
+class AssigneeTest(DrainCase):
+    """Decisione 21 (una riga della tabella per test): «torna com'era», ricordato prima di scrivere. Il login è quello
+    dell'agente (`prova`); «utente» = già assegnato da sé prima dell'attesa. Decisioni 18 e 22: il repo dell'account e
+    la scheda del repo riaperta dopo l'assegnazione."""
+
+    POST = "POST repos/prova/flow/issues/7/assignees"
+    DELETE = "DELETE repos/prova/flow/issues/7/assignees"
+
+    def assigned(self):
+        return json.loads(self.data.read_text())["open_issues"][0]["assignees"]
+
+    def set_assigned(self, logins):
+        data = json.loads(self.data.read_text())
+        data["open_issues"][0]["assignees"] = list(logins)
+        self.data.write_text(json.dumps(data))
+
+    def key(self):
+        return ghqueue.item_key("assignee", REPO_KEY, 12, {"issue": 7})
+
+    def yes(self, **kw):
+        return self.queue("assignee", {"issue": 7, "on": "yes", "episode": kw.pop("episode", 1)}, **kw)
+
+    def no(self, **kw):
+        return self.queue("assignee", {"issue": 7, "on": "no", "episode": kw.pop("episode", 1)}, **kw)
+
+    def writes(self):
+        return [n for n in self.names() if n in ("assignees_add", "assignees_remove")]
+
+    def test_assignee_foreign_repo_not_sent(self):
+        # Il proprietario del repo non è il login dell'agente: nessuna lettura né scrittura dell'issue.
+        self.update(viewer={"id": "U_altro", "login": "altro"})
+        ident = self.yes()
+        result = self.drain()
+        self.assertEqual((result.done, result.retry, result.abandoned), (0, 0, 0))
+        self.assertEqual(self.names(), ["Viewer"])
+        r = self.item(ident)
+        self.assertEqual((r["state"], json.loads(r["result"])), ("done", ghqueue.FOREIGN_RESULT))
+        self.assertEqual(self.syncs()[-1]["reason"], "foreign")
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+        self.assertEqual(ghqueue.foreign(self.conn), [REPO_KEY])
+
+    def test_assign_never_sent_then_no(self):
+        for before in ([], ["prova"]):
+            with self.subTest(before=before):
+                self.conn.execute("DELETE FROM gh_queue")
+                self.set_assigned(before)
+                self.clear_log()
+                self.yes()
+                self.no()                                   # sostituisce il `yes` prima di ogni invio
+                self.assertEqual(self.drain().done, 1)
+                self.assertEqual(self.names(), ["Viewer"])  # nessuna lettura, nessuna scrittura
+                self.assertEqual(self.assigned(), before)
+                self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def test_assign_prepare_failed_then_no(self):
+        self.update(api_rate_limit={"GET repos/prova/flow/issues/7": {"status": 502}})
+        ident = self.yes()
+        self.assertEqual(self.drain().retry, 1)
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+        self.assertEqual(self.writes(), [])
+        self.update(api_rate_limit={})
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=60)).done, 1)
+        self.assertEqual(self.names(), ["Viewer"])          # senza «prima» nessuna lettura né scrittura
+        self.assertEqual(self.item(ident)["state"], "done")
+        self.assertEqual(self.assigned(), [])
+
+    def test_assign_prepared_post_not_sent_then_no(self):
+        # Il «prima» è salvato, il `POST` non parte davvero (un 500 rifiutato, niente applicato).
+        self.update(api_rate_limit={self.POST: {"status": 500}})
+        self.yes()
+        self.assertEqual(self.drain().retry, 1)
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        self.assertEqual(self.assigned(), [])
+        self.update(api_rate_limit={})
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=60)).done, 1)
+        self.assertEqual(self.writes(), [])                 # login assente: nessuna chiamata
+        self.assertEqual(self.assigned(), [])
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def test_assign_applied_then_500_replaced_by_no(self):
+        # S18: il `POST` è applicato ma la risposta è un 500 a corpo vuoto.
+        self.update(api_500_after={self.POST: 1})
+        self.yes()
+        self.assertEqual(self.drain().retry, 1)
+        self.assertEqual(self.assigned(), ["prova"])
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        self.no()                                           # prima del ritentativo
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 1)
+        self.assertEqual(self.writes(), ["assignees_remove"])
+        self.assertNotIn("prova", self.assigned())
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def patch_applied_then_fails(self):
+        """`run` di `assignee` che scrive davvero e poi fallisce come un 500 senza risposta, la prima volta."""
+        real, failed = ghops.OPS["assignee"], []
+
+        def run(cl, target, payload):
+            result = real.run(cl, target, payload)
+            if not failed:
+                failed.append(target.prepared)
+                raise ghops.CallFailed("transient", "agent", status=500, what="assignees_add")
+            return result
+        patch = mock.patch.dict(ghops.OPS, {"assignee": replace(real, run=run)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return failed
+
+    def test_assign_applied_then_500_user_was_present(self):
+        self.set_assigned(["prova"])
+        failed = self.patch_applied_then_fails()
+        self.yes()
+        self.assertEqual(self.drain().retry, 1)
+        self.assertEqual(failed, [{"was_present": True}])
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 1)
+        self.assertEqual(self.names(), ["Viewer"])          # `was_present` vero: nessuna chiamata
+        self.assertEqual(self.assigned(), ["prova"])
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def test_assign_ok_then_no(self):
+        self.yes()
+        self.assertEqual(self.drain().done, 1)
+        self.assertEqual(self.assigned(), ["prova"])
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 1)
+        self.assertEqual(self.names(), ["Viewer", "issue_get", "assignees_remove"])
+        self.assertEqual(self.assigned(), [])
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def test_assign_keeps_user_assignment(self):
+        self.set_assigned(["altro", "prova"])
+        self.yes()
+        self.assertEqual(self.drain().done, 1)
+        self.assertEqual(self.writes(), [])                 # c'era già: niente da aggiungere
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": True})
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 1)
+        self.assertEqual(self.names(), ["Viewer"])
+        self.assertEqual(self.assigned(), ["altro", "prova"])
+
+    def test_assign_retried_keeps_first_prep(self):
+        self.update(api_rate_limit={self.POST: {"status": 500}})
+        ident = self.yes()
+        self.assertEqual(self.drain().retry, 1)
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        # Prima del ritentativo il login compare (per esempio il `POST` era arrivato): il «prima» non si rilegge.
+        self.update(api_rate_limit={})
+        self.set_assigned(["prova"])
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=60)).done, 1)
+        self.assertEqual(self.names(), ["Viewer", "issue_get"])     # solo la lettura di `run`, nessun `prepare`
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        self.assertEqual(self.item(ident)["state"], "done")
+        self.no()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=61)).done, 1)
+        self.assertEqual(self.assigned(), [])
+
+    def test_assign_abandoned_keeps_prep(self):
+        self.update(api_rate_limit={self.POST: {"status": 422}})
+        ident = self.yes()
+        at = self.t0
+        for delay in ghqueue.RETRY_DELAYS_S[:ghqueue.MAX_REJECTED]:
+            self.drain(at)
+            at += timedelta(seconds=delay)
+        self.assertEqual(self.item(ident)["state"], "abandoned")
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        # Il `POST` non applicato: il `no` trova il login assente e non chiama.
+        self.update(api_rate_limit={})
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(at).done, 1)
+        self.assertEqual(self.writes(), [])
+        # Applicato (un tentativo arrivato senza risposta): il «prima» tenuto lo toglie.
+        self.conn.execute("DELETE FROM gh_queue")
+        self.update(api_rate_limit={self.POST: {"status": 422}})
+        ident = self.yes()
+        for delay in ghqueue.RETRY_DELAYS_S[:ghqueue.MAX_REJECTED]:
+            self.drain(at)
+            at += timedelta(seconds=delay)
+        self.assertEqual(self.item(ident)["state"], "abandoned")
+        self.update(api_rate_limit={})
+        self.set_assigned(["prova"])
+        self.no()
+        self.assertEqual(self.drain(at).done, 1)
+        self.assertEqual(self.assigned(), [])
+
+    def test_unassign_applied_then_500_retry(self):
+        self.yes()
+        self.drain()
+        self.update(api_500_after={self.DELETE: 1})
+        ident = self.no()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).retry, 1)
+        self.assertEqual(self.assigned(), [])               # applicato senza risposta
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=61)).done, 1)
+        self.assertEqual(self.names(), ["Viewer", "issue_get"])     # login già assente: nessuna chiamata
+        self.assertEqual(self.item(ident)["state"], "done")
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def test_yes_then_no_same_drain_rereads(self):
+        real = ghops.OPS["assignee"]
+        ident = self.yes()
+
+        def run(cl, target, payload):
+            result = real.run(cl, target, payload)
+            if payload["on"] == "yes":
+                self.no()                                   # l'attesa finisce durante lo svuotamento
+            return result
+        with mock.patch.dict(ghops.OPS, {"assignee": replace(real, run=run)}):
+            result = self.drain()
+        # Il `yes` è stato sostituito durante la sua chiamata: conta solo il `no`, mandato al giro dopo.
+        self.assertEqual(result.done, 1)
+        r = self.item(ident)
+        self.assertEqual((r["state"], json.loads(r["payload"])["on"]), ("done", "no"))
+        # Il `no` rilegge gli assegnati (non stanno nella cache) e toglie il login.
+        self.assertEqual(self.names(), ["Viewer", "issue_get", "issue_get", "assignees_add", "issue_get",
+                                        "assignees_remove"])
+        self.assertEqual(self.assigned(), [])
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def test_no_abandoned_retry_unassigns(self):
+        self.yes()
+        self.drain()
+        self.update(api_rate_limit={self.DELETE: {"status": 422}})
+        ident = self.no()
+        at = self.t0 + timedelta(seconds=1)
+        for delay in ghqueue.RETRY_DELAYS_S[:ghqueue.MAX_REJECTED]:
+            self.drain(at)
+            at += timedelta(seconds=delay)
+        self.assertEqual(self.item(ident)["state"], "abandoned")
+        self.assertEqual(self.assigned(), ["prova"])        # resta assegnata fino a `board retry`
+        self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+        self.update(api_rate_limit={})
+        self.assertEqual(ghqueue.retry(self.conn, ident, now=at), 1)
+        self.assertEqual(self.drain(at).done, 1)
+        self.assertEqual(self.assigned(), [])
+        self.assertIsNone(ghqueue.prep(self.conn, self.key()))
+
+    def card(self):
+        payload = {"main": boardview.MAIN_TITLE, "repo": "flow", "phase": "esecuzione", "last": "2026-10-09 10:00",
+                   "tick": 1}
+        return self.queue("repo_card", payload, issue=None)
+
+    def test_repo_card_after_assignment_existing_row(self):
+        card = self.card()
+        self.assertEqual(self.drain().done, 1)
+        self.assertLess(card, self.yes())                   # la scheda ha l'`id` più basso, ed è `done`
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 2)
+        names = self.names()
+        self.assertLess(names.index("assignees_add"), names.index("RepoCard"))
+        self.assertEqual((self.item(card)["state"], self.item(card)["rev"]), ("done", 2))
+        # Anche alla fine dell'attesa.
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=2)).done, 2)
+        names = self.names()
+        self.assertLess(names.index("assignees_remove"), names.index("RepoCard"))
+        self.assertEqual(self.item(card)["rev"], 3)
+
+    def test_after_done_raising(self):
+        """M2 della revisione del Task 9: una funzione di `AFTER_DONE` che solleva annulla la chiusura della voce
+        (stessa transazione): la voce fallisce come un guasto passeggero e si ritenta, il gruppo si ferma, l'errore
+        va in `ERRORS_LOG`. Per questo `AFTER_DONE` fa solo letture e `item_key`."""
+        def broken(conn, item):
+            raise RuntimeError("guasto di prova")
+        ident = self.yes()
+        behind = self.queue("assignee", {"issue": 8, "on": "yes"}, issue=12, now=self.t0)
+        with mock.patch.dict(ghdrain.AFTER_DONE, {"assignee": broken}):
+            result = self.drain()
+        self.assertEqual((result.done, result.retry), (0, 1))
+        r = self.item(ident)
+        self.assertEqual((r["state"], r["attempts"], r["error_class"]), ("pending", 1, "transient"))
+        self.assertEqual([s["outcome"] for s in self.syncs()], ["retry"])
+        self.assertIn("RuntimeError: guasto di prova", (self.ts.dir / ghdrain.ERRORS_LOG).read_text())
+        self.assertEqual(self.item(behind)["state"], "pending")
+        # La funzione vera non solleva: dà solo chiavi, anche per un repo senza scheda.
+        item = ghqueue.due(self.conn, now=self.t0 + timedelta(days=1), force=True)[0]
+        self.assertEqual(ghdrain.AFTER_DONE["assignee"](self.conn, item),
+                         [ghqueue.item_key("repo_card", REPO_KEY, None, {"main": boardview.MAIN_TITLE})])
+
+    def test_after_done_has_no_chains(self):
+        """M3 della revisione del Task 9: nessun tipo riaperto da `AFTER_DONE` è a sua volta una chiave di
+        `AFTER_DONE`."""
+        self.assertEqual(set(ghdrain.AFTER_DONE), {"assignee"})
+        for kind, after in ghdrain.AFTER_DONE.items():
+            payload = {"issue": 7, "on": "yes"}
+            item = ghqueue.QueueItem(1, kind, ghqueue.item_key(kind, REPO_KEY, 12, payload), REPO_KEY, 12, None,
+                                     payload, 1, "done", 0, clock.fmt(self.t0), None)
+            for key in after(self.conn, item):
+                self.assertNotIn(key.split("|", 1)[0], ghdrain.AFTER_DONE, (kind, key))
 
 
 class ForeignTest(DrainCase):
@@ -1432,8 +1745,9 @@ class HookDoesNotWaitTest(DrainCase):
     fake_time = False
 
     def test_hook_does_not_wait_for_drain(self):
-        # Una voce `assignee` scaduta: `Viewer` e `assignees_add`, 10 s ciascuna (sotto `CALL_TIMEOUT_S`).
-        self.update(sleep_s=10)
+        # Una voce `assignee` scaduta: `Viewer`, due `issue_get` e `assignees_add`, 7 s ciascuna (sotto
+        # `CALL_TIMEOUT_S`; il hook deve finire in meno di 8 s, lo svuotatore entro i 40 s dell'attesa).
+        self.update(sleep_s=7)
         ident = self.queue("assignee", {"issue": 7, "on": "yes"})
         toml = 'schema_version = 1\n[gate]\nmode = "protected"\n'
         repo, _, _ = make_origin_repo(self.tmp / "r", {"a.txt": "a\n"}, toml)

@@ -217,6 +217,22 @@ def _kick(conn, state, now, *, urgent: bool = False) -> None:
         pass
 
 
+def _lead_seen(conn, state, event, hook_event: str, now) -> None:
+    """L'ora di un hook del coordinatore (C4b-2, D1): solo un hook senza `agent_id` che non è
+    `SubagentStop` supera un veto degli effetti sulle bacheche. Solo con il token presente (un
+    `lstat`): chi non usa le bacheche non paga la scrittura. Come per `refresh`, un errore va in
+    `board-errors.log` e l'esito dell'hook non cambia."""
+    if event.agent_id or hook_event == "SubagentStop":
+        return
+    try:
+        from tollgate_core import boards, boardtoken
+        if boardtoken.status(state)[0] == "present":
+            boards.lead_seen(conn, event.session, now=now)
+    except Exception as e:
+        from tollgate_core import ghdrain
+        ghdrain.log_error(state, e, None, now)
+
+
 def _board_repo_key(state, work, repo) -> str | None:
     """Il repo delle bacheche per l'hook (C4b, decisione 12): quello del lavoro o, senza lavoro,
     quello dell'`origin` del repo, letto solo con il token presente (chi non usa le bacheche
@@ -285,6 +301,7 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
         offlog.import_log(conn, state)
         if event.session:
             sessions.touch(conn, event.session, now=now)
+            _lead_seen(conn, state, event, hook_event, now)
         if event.agent_id and subagents.get(conn, event.agent_id) is not None:
             subagents.touch(conn, event.agent_id, now=now)
         bound = sessions.bound_work(conn, event.session) if event.session else None

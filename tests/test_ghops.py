@@ -9,6 +9,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -555,12 +556,21 @@ class ReadFirstTest(GhOpsCase):
         self.assertEqual((failed.error_class, failed.client, failed.status), ("rejected", "agent", 201))
 
     def test_assignee_on_and_off(self):
+        # Il login è quello del `Viewer` dell'agente, non del client delle bacheche (un altro account qui).
+        self.update(board_viewer=BOARD_VIEWER, assignable=["prova", "bacheca"])
         cl = self.clients()
         self.assertEqual(self.run_op("assignee", {"issue": 7, "on": "yes"}, cl), {"number": 7, "assigned": True})
-        self.run_op("assignee", {"issue": 7, "on": "yes"}, cl)
+        self.run_op("assignee", {"issue": 7, "on": "yes"}, cl)             # c'è già: nessun `POST` in più
         self.assertEqual(self.read()["open_issues"][0]["assignees"], ["prova"])
-        self.assertEqual(self.run_op("assignee", {"issue": 7, "on": "no"}, cl), {"number": 7, "assigned": False})
+        self.assertEqual(self.names().count("assignees_add"), 1)
+        self.assertEqual([json.loads(e["inputs"][0]) for e in self.calls() if self.name(e) == "assignees_add"],
+                         [{"assignees": ["prova"]}])
+        # Decisione 21: il `no` toglie solo un'assegnazione di tollgate, quindi riceve il «prima» salvato.
+        off = ghops.OPS["assignee"].run(cl, replace(self.target("assignee"), prepared={"was_present": False}),
+                                        {"issue": 7, "on": "no"})
+        self.assertEqual(off, {"number": 7, "assigned": False})
         self.assertEqual(self.read()["open_issues"][0]["assignees"], [])
+        self.assertTrue(all(e["auth"] == "agent" for e in self.calls()))
 
     def test_cache_avoids_second_lookup(self):
         self.run_op("field", {"project": BOARD, "name": "Nota", "data_type": "TEXT"})

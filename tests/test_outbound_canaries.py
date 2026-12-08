@@ -456,7 +456,9 @@ class CanaryTest(unittest.TestCase):
         values = boards.card_values(cs.conn, phases.get_work(cs.conn, cs.work), now=cs.now)
         result = boards.refresh(cs.conn, cs.state, cs.cfg, cs.repo_key, now=cs.now + timedelta(seconds=1),
                                 session="sessione-prova")
-        self.assertEqual((result.off, result.works, result.submitted), (False, 1, 12))
+        # Undici campi, la scheda del repo e, dalla parte 2, il segnale d'attesa (`assignee`, solo numeri).
+        self.assertEqual((result.off, result.works, result.submitted), (False, 1, 13))
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue WHERE kind = 'assignee'")[0][0], 1)
         self.assertEqual(values["Status"], {"option": "Aspetta te"})
         shown = json.dumps(values, ensure_ascii=False) + "\n".join(
             r["payload"] for r in self.rows("SELECT payload FROM gh_queue")) + "\n".join(

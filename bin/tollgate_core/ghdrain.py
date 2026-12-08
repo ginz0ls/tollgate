@@ -33,7 +33,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Callable
 
-from tollgate_analysis import outbound
+from tollgate_analysis import boardview, outbound
 
 from . import boardtoken, clock, db, ghcli, ghops, ghqueue, paths
 from .db import tx
@@ -55,9 +55,19 @@ _FD_LIMIT = 65536
 
 _clock = time.monotonic          # sostituito nei test, come `ghops._clock`
 
-# O1 (decisione 22): tipo -> le chiavi da riaprire quando una sua voce va `done`. Lo riempie il Task 10
-# (`assignee` -> la `repo_card` del repo); C5 vi aggiunge le sue dipendenze.
-AFTER_DONE: dict[str, Callable[[object, ghqueue.QueueItem], list[str]]] = {}
+
+def _repo_card_after(conn, item: ghqueue.QueueItem) -> list[str]:
+    """La scheda del repo della voce (`Aspettano te` conta le issue assegnate): solo `item_key`, mai un errore."""
+    return [ghqueue.item_key("repo_card", item.repo_key, None, {"main": boardview.MAIN_TITLE})]
+
+
+# O1 (decisione 22): tipo -> le chiavi da riaprire quando una sua voce va `done`, nella transazione di `mark_done`:
+# una funzione che solleva annulla anche la chiusura della voce, quindi qui solo letture e `item_key`. Nessun tipo
+# riaperto è a sua volta una chiave (niente catene). C5 vi aggiunge le sue dipendenze.
+AFTER_DONE: dict[str, Callable[[object, ghqueue.QueueItem], list[str]]] = {"assignee": _repo_card_after}
+# Decisione 21: i tipi il cui «prima» (`ghqueue.prep`) si cancella quando una loro voce va `done`, e per quale
+# payload. Un abbandono non lo cancella: `board retry` di un `no` abbandonato toglie ancora l'assegnazione.
+CLEARS_PREP: dict[str, Callable[[dict], bool]] = {"assignee": lambda payload: payload.get("on") == "no"}
 
 
 @dataclass(frozen=True)
@@ -337,6 +347,9 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
         if not ghqueue.mark_done(conn, item.id, item.rev, result, now=at()):
             return None, REPLACED, False        # sostituita durante la chiamata: ripassa con il payload nuovo
         _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at())
+        clears = CLEARS_PREP.get(item.kind)
+        if clears is not None and clears(item.payload):
+            ghqueue.clear_prep(conn, item.key)
         # O1: le voci da riaprire dopo questo successo, nella stessa transazione; un'abbandonata resta ferma.
         after = AFTER_DONE.get(item.kind)
         for key in after(conn, item) if after is not None else ():

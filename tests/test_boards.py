@@ -22,12 +22,13 @@ from tests.flowkit import SESSION as FLOW_SESSION, FlowLab
 from tests.helpers import ROOT, board_token, git as run_git
 from tests.hookkit import SESSION, T0, Lab, sample
 from tests.test_check_effects import approve, mcp
-from tests.test_check_stops import post as question_post, pre as question_pre
+from tests.test_check_stops import TUID, post as question_post, pre as question_pre
+from tests.test_ghops import _row as gh_issue
 from tests.test_openpr import pr
 from tests.test_sync import SyncCase
 from tollgate_analysis import boardview, outbound
-from tollgate_core import (acts, board_cli, boards, clock, config, db, events, ghdrain, ghqueue, paths, phases,
-                           reviews, sizes, tasks)
+from tollgate_core import (acts, board_cli, boards, clock, config, db, events, ghcli, ghdrain, ghops, ghqueue,
+                           paths, phases, reviews, sizes, tasks)
 from tollgate_hooks import runner
 
 ORIGIN = "https://github.com/prova/flow.git"
@@ -78,6 +79,31 @@ def repo_card(conn, repo_key=REPO):
 
 def syncs(conn) -> list[dict]:
     return [json.loads(r["data"]) for r in conn.execute("SELECT data FROM events WHERE type = 'sync' ORDER BY seq")]
+
+
+def assignee(conn, issue=7):
+    """La voce `assignee` del lavoro: `(payload, stato, rev)`, o `None`."""
+    row = conn.execute("SELECT payload, state, rev FROM gh_queue WHERE kind = 'assignee' AND issue = ?",
+                       (issue,)).fetchone()
+    return None if row is None else (json.loads(row["payload"]), row["state"], row["rev"])
+
+
+def seq_of(conn, type_, work=None) -> int:
+    """Il `seq` dell'ultimo evento `type_` (del lavoro, se dato)."""
+    return conn.execute("SELECT max(seq) FROM events WHERE type = ? AND (? IS NULL OR work = ?)",
+                        (type_, work, work)).fetchone()[0]
+
+
+def post_bash(lab, command="ls", cwd=None):
+    """Un `PostToolUse` di Bash del coordinatore (senza `agent_id`)."""
+    return sample("PostToolUse-Bash", session_id=lab.session, cwd=str(cwd or lab.wt),
+                  tool_input={"command": command, "description": "x"},
+                  tool_response={"stdout": "", "stderr": "", "interrupted": False})
+
+
+def pre_bash(lab, command="ls", cwd=None):
+    return sample("PreToolUse-Bash", session_id=lab.session, cwd=str(cwd or lab.wt),
+                  tool_input={"command": command, "description": "x"})
 
 
 def meta(conn, key):
@@ -143,6 +169,49 @@ class BoardsCase(unittest.TestCase):
     def session_start(self, lab, cwd=None):
         return sample("SessionStart-none", session_id=lab.session, cwd=str(cwd or lab.wt))
 
+    def fake_github(self, *, assignees=()):
+        """GitHub finto (`tests/fakegh.py`) per uno svuotamento nel processo del test: il repo `prova/flow` con
+        l'issue 7 (`assignees` i login già assegnati), il `Viewer` `prova`, nessun Project. Dà il file dei dati e
+        quello del registro."""
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-boards-gh-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        data, log = tmp / "data.json", tmp / "log.jsonl"
+        data.write_text(json.dumps({"viewer": {"id": "U_prova", "login": "prova"}, "board_token": "PROVA-123",
+                                    "board_scopes": "project", "agent_scopes": "repo", "projects": [],
+                                    "open_issues": [gh_issue(7, assignees=list(assignees))]}))
+        patch = mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
+                                             "TOLLGATE_FAKEGH_DATA": str(data), "TOLLGATE_FAKEGH_LOG": str(log)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda seconds: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        return data, log
+
+    def drain(self, lab):
+        """Uno svuotamento in primo piano, come `board sync` (`force`), all'ora del banco."""
+        return ghdrain.drain(lab.ts.state, budget=ghdrain.SYNC_BUDGET_S, force=True, now=lab.now)
+
+    @staticmethod
+    def gh_names(log) -> list[str]:
+        """Le chiamate del registro di `fakegh`: il documento GraphQL o `<METODO> <percorso>`."""
+        out = []
+        for line in log.read_text().splitlines() if log.exists() else ():
+            argv = json.loads(line)["argv"]
+            if argv[-1] == "graphql":
+                query = json.loads(json.loads(line)["inputs"][0])["query"]
+                out.append(re.match(r"\s*(?:query|mutation)\s+([A-Za-z0-9_]+)", query).group(1))
+            else:
+                method = argv[argv.index("--method") + 1] if "--method" in argv else "GET"
+                out.append(f"{method} {argv[-1]}")
+        return out
+
+    @staticmethod
+    def assigned(data) -> list[str]:
+        return json.loads(data.read_text())["open_issues"][0]["assignees"]
+
 
 class CardValuesTest(BoardsCase):
     def test_card_values_only_safe_values(self):
@@ -195,17 +264,40 @@ class CardValuesTest(BoardsCase):
         row = phases.get_work(conn, lab.work)
         self.assertEqual(boards.wait_items(conn, row), [boardview.WaitItem("effect_veto", str(veto), veto, False)])
         self.assertEqual(boardview.shown_turn(row["phase"], boards.wait_items(conn, row)), "decision")
-        # (b) un hook della stessa sessione dopo l'ora del veto
+        # (b) un hook del coordinatore della stessa sessione dopo l'ora del veto (D1: `board_lead_seen:`, non
+        # `session_seen`, che aggiornano anche gli hook dei subagenti)
         conn.execute("INSERT OR REPLACE INTO session_seen (session, last_seen) VALUES (?, ?)",
                      (SESSION, clock.fmt(lab.now + timedelta(seconds=1))))
-        self.assertTrue(boards.wait_items(conn, row)[0].superseded)
-        conn.execute("UPDATE session_seen SET last_seen = ?", (clock.fmt(lab.now),))
         self.assertFalse(boards.wait_items(conn, row)[0].superseded)
-        # (a) un evento del lavoro dopo il veto che non è `sync`
-        events.record_event(conn, "sync", {"item": 1}, now=lab.now, work=lab.work)
-        self.assertFalse(boards.wait_items(conn, row)[0].superseded)
-        self.event(lab)
+        boards.lead_seen(conn, SESSION, now=lab.now + timedelta(seconds=1))
         self.assertTrue(boards.wait_items(conn, row)[0].superseded)
+        boards.lead_seen(conn, SESSION, now=lab.now)
+        self.assertFalse(boards.wait_items(conn, row)[0].superseded)
+        boards.lead_seen(conn, "altra-sessione", now=lab.now + timedelta(seconds=1))
+        self.assertFalse(boards.wait_items(conn, row)[0].superseded)
+        # (a) un evento del lavoro dopo il veto di un tipo che un subagente non produce; `sync` e gli eventi nati
+        # dagli hook (anche di un subagente) no
+        for type_ in ("sync", "commit", "receipt", "cost", "subagent_stop", "task_change", "effect_requested"):
+            self.event(lab, type_=type_)
+            self.assertFalse(boards.wait_items(conn, row)[0].superseded, type_)
+        self.event(lab, type_="act")
+        self.assertTrue(boards.wait_items(conn, row)[0].superseded)
+
+    def test_lead_events_closed(self):
+        """D1: la tupla chiusa dei tipi che superano un veto, e ognuno lo supera."""
+        self.assertEqual(boards.LEAD_EVENTS,
+                         ("act", "session_start", "phase_change", "base_realigned", "finish_check"))
+        self.assertTrue(set(boards.LEAD_EVENTS) <= events.EVENT_TYPES)
+        for type_ in boards.LEAD_EVENTS:
+            with self.subTest(type_=type_):
+                lab = self.lab()
+                conn = lab.conn
+                events.record_event(conn, "veto", {"event": "pre_bash", "rule": "effects", "reason": "x"},
+                                    now=lab.now, session=SESSION, work=lab.work)
+                row = phases.get_work(conn, lab.work)
+                self.assertFalse(boards.wait_items(conn, row)[0].superseded)
+                self.event(lab, type_=type_)
+                self.assertTrue(boards.wait_items(conn, row)[0].superseded)
 
 
 class RefreshTest(BoardsCase):
@@ -757,29 +849,64 @@ class HookTest(BoardsCase):
         self.refresh(lab)
         self.assertEqual(status(), "Aspetta te")
 
-    def test_subagent_hook_ends_effect_wait(self):
-        """F1 della revisione finale (scelta dell'utente del 07/12/2026): il comportamento dichiarato come costo nella
-        pagina e nella spec 12.2. Gli hook di un subagente hanno lo stesso `session_id` del coordinatore, quindi il
-        `SubagentStop` dopo un veto nato nel subagente supera il veto (`session_seen`) anche se serve ancora il sì
-        dell'utente. La parte 2 (C4b-2) cambia la regola: un veto lo supera solo un hook del coordinatore, non un
-        hook con `agent_id` né `SubagentStop`; allora questo test cambia con lei."""
-        lab = self.lab()
-        self.kicked()
-
-        def status():
-            return card(lab.conn)["Status"]["option"]
+    def subagent_veto(self, lab):
+        """Un veto degli effetti nato in un subagente (stesso `session_id` del coordinatore)."""
         self.hook(lab, self.post_bash(lab))
-        self.assertEqual(status(), "In corso")
+        self.assertEqual(card(lab.conn)["Status"]["option"], "In corso")
         r = self.hook(lab, sample("PreToolUse-Bash", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
                                   agent_type="general-purpose", tool_input={"command": "ssh a", "description": "x"}))
         self.assertEqual(r.exit, 2)
-        self.assertEqual(status(), "Aspetta te")
+        self.assertEqual(card(lab.conn)["Status"]["option"], "Aspetta te")
         self.assertEqual(card(lab.conn)["A chi tocca"], {"text": "una tua decisione"})
+
+    def test_subagent_hook_keeps_effect_wait(self):
+        """D1 (F1 della parte 1, scelta dell'utente del 07/12/2026): gli hook di un subagente hanno lo stesso
+        `session_id` del coordinatore, ma non superano il veto: né un hook con `agent_id`, né `SubagentStop` (e i suoi
+        eventi `subagent_stop` e `cost`). L'attesa resta finché il coordinatore non fa un hook."""
+        lab = self.lab()
+        self.kicked()
+        self.subagent_veto(lab)
+        lead = meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session)
+        r = self.hook(lab, sample("PostToolUse-Bash", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
+                                  agent_type="general-purpose", tool_input={"command": "ls", "description": "x"},
+                                  tool_response={"stdout": "", "stderr": "", "interrupted": False}))
+        self.assertEqual(r.exit, 0)
         self.hook(lab, sample("SubagentStop-none", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
                               agent_type="general-purpose"))
-        self.assertEqual(status(), "In corso")
+        self.assertEqual(card(lab.conn)["Status"]["option"], "Aspetta te")
+        self.assertEqual(card(lab.conn)["A chi tocca"], {"text": "una tua decisione"})
+        self.assertTrue(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
+        # L'ora del coordinatore è ancora quella del suo ultimo hook, prima del veto.
+        self.assertEqual(meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session), lead)
+
+    def test_lead_hook_ends_effect_wait(self):
+        """D1: un hook del coordinatore dopo il veto (senza eventi nuovi) lo supera, con il token presente."""
+        lab = self.lab()
+        self.kicked()
+        self.subagent_veto(lab)
+        seq = boards.last_event_seq(lab.conn)
+        self.hook(lab, self.post_bash(lab))
+        self.assertEqual(boards.last_event_seq(lab.conn), seq)
+        self.assertEqual(meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session), {"at": clock.fmt(lab.now)})
+        self.assertEqual(card(lab.conn)["Status"]["option"], "In corso")
         self.assertEqual(card(lab.conn)["A chi tocca"], {"text": "agente"})
         self.assertFalse(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
+        # Senza il token l'ora non si scrive (chi non usa le bacheche non paga la scrittura).
+        other = self.lab()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TOLLGATE_BOARD_TOKEN_FILE")
+            self.hook(other, self.post_bash(other))
+        self.assertIsNone(meta(other.conn, boards.LEAD_SEEN_PREFIX + other.session))
+
+    def test_lead_seen_error_keeps_hook(self):
+        """D1: un errore nello scrivere l'ora del coordinatore non cambia l'esito dell'hook (come `refresh`)."""
+        lab = self.lab()
+        self.kicked()
+        with mock.patch.object(boards, "lead_seen", side_effect=RuntimeError("guasto")):
+            r = self.hook(lab, self.post_bash(lab))
+        self.assertEqual((r.exit, r.stdout, r.stderr), (0, "", ""))
+        self.assertIn("RuntimeError: guasto", (lab.ts.dir / ghdrain.ERRORS_LOG).read_text())
+        self.assertEqual(card(lab.conn)["Status"], {"option": "In corso"})
 
     def test_effect_wait_keeps_refresh_running(self):
         lab = self.lab()
@@ -792,6 +919,219 @@ class HookTest(BoardsCase):
         self.hook(lab, self.post_bash(lab))
         self.assertFalse(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
         self.assertEqual(self.refresh(lab), boards.RefreshResult(0, 0, False, 0))
+
+
+class SignalTest(BoardsCase):
+    """Il segnale d'attesa (decisioni 20-22): l'issue assegnata al login dell'agente mentre il turno mostrato aspetta
+    l'utente, con l'episodio come memoria; il via subito (K2) e il giro rifatto (F2)."""
+
+    def test_wait_start_assigns(self):
+        lab = self.lab()
+        self.refresh(lab)
+        self.assertIsNone(assignee(lab.conn))
+        self.hook(lab, question_pre(lab), kick=False)
+        asked = seq_of(lab.conn, "stop_asked")
+        self.assertEqual(assignee(lab.conn), ({"issue": 7, "on": "yes", "episode": asked}, "pending", 1))
+        # Una fase dell'utente senza cose in attesa: l'episodio è il passaggio di fase.
+        other = self.lab()
+        advance(other, "review", other.now)
+        advance(other, "pr_open", other.now)
+        result = self.refresh(other)
+        changed = seq_of(other.conn, "phase_change", other.work)
+        self.assertEqual(assignee(other.conn)[0], {"issue": 7, "on": "yes", "episode": changed})
+        self.assertGreaterEqual(result.signals, 1)
+
+    def test_wait_end_unassigns(self):
+        lab = self.lab()
+        self.hook(lab, question_pre(lab), kick=False)
+        asked = seq_of(lab.conn, "stop_asked")
+        self.hook(lab, question_post(lab), kick=False)
+        self.assertEqual(assignee(lab.conn), ({"issue": 7, "on": "no", "episode": asked}, "pending", 2))
+        # Il turno resta all'agente: niente di nuovo.
+        self.hook(lab, post_bash(lab), kick=False)
+        self.assertEqual(assignee(lab.conn)[2], 2)
+
+    def test_no_signal_while_wait_stays(self):
+        lab = self.lab()
+        kicks = self.kicked()
+        self.hook(lab, question_pre(lab))
+        first = assignee(lab.conn)
+        self.assertEqual(first[:2], ({"issue": 7, "on": "yes", "episode": seq_of(lab.conn, "stop_asked")}, "pending"))
+        self.assertEqual(kicks[-1], True)
+        # Altri eventi mentre la domanda resta aperta (un commit, un hook del coordinatore): la voce non cambia e
+        # non c'è un segnale.
+        self.event(lab)
+        self.hook(lab, post_bash(lab))
+        self.hook(lab, post_bash(lab))
+        self.assertEqual(assignee(lab.conn), first)
+        self.assertEqual(kicks[-2:], [False, False])
+
+    def test_new_episode_without_agent_turn(self):
+        lab = self.lab(size="small")
+        data, log = self.fake_github()
+        block = phases.open_block(lab.conn, lab.ts.state, lab.work, "needs_you", "motivo", now=lab.now)
+        self.refresh(lab)
+        opened = seq_of(lab.conn, "block_opened")
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": opened})
+        self.assertEqual(self.drain(lab).done, 2)                     # la scheda del repo e l'assegnazione
+        self.assertEqual(self.assigned(data), ["prova"])
+        # Una domanda mentre il blocco resta: episodio nuovo, senza che il turno torni all'agente.
+        self.hook(lab, question_pre(lab), kick=False)
+        asked = seq_of(lab.conn, "stop_asked")
+        self.assertGreater(asked, opened)
+        self.assertEqual(assignee(lab.conn)[:2], ({"issue": 7, "on": "yes", "episode": asked}, "pending"))
+        self.drain(lab)
+        self.assertEqual(assignee(lab.conn)[1], "done")
+        # Nessun `POST` in più su GitHub: l'issue era già assegnata da tollgate.
+        self.assertEqual(self.gh_names(log).count("POST repos/prova/flow/issues/7/assignees"), 1)
+        self.assertEqual(self.assigned(data), ["prova"])
+        # La domanda si chiude e resta il blocco: l'episodio scende, niente di nuovo (né `no` né un altro `yes`).
+        self.hook(lab, question_post(lab), kick=False)
+        self.assertEqual(assignee(lab.conn)[:2], ({"issue": 7, "on": "yes", "episode": asked}, "done"))
+        # Chiuso il blocco il turno torna all'agente: `no`, e lo svuotamento toglie l'assegnazione di tollgate.
+        phases.close_block(lab.conn, lab.ts.state, block, "fatto", now=lab.now)
+        self.refresh(lab)
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "no", "episode": asked})
+        self.drain(lab)
+        self.assertEqual(self.assigned(data), [])
+
+    def test_effect_request_assigns(self):
+        lab = self.lab()
+        self.kicked()
+        self.hook(lab, post_bash(lab))
+        r = self.hook(lab, pre_bash(lab, "ssh a"))
+        self.assertEqual(r.exit, 2)
+        veto = seq_of(lab.conn, "veto")
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": veto})
+        eid = EID.search(r.stderr).group(1)
+        # L'atto `approve effect`: `no` subito, senza aspettare l'esecuzione.
+        self.hook(lab, sample("UserPromptExpansion-none", session_id=lab.session, cwd=str(lab.wt),
+                              command_name="tollgate:approve", command_args=f"effect {eid}",
+                              prompt=f"/tollgate:approve effect {eid}"))
+        self.assertEqual(lab.events("effect_executed"), [])
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "no", "episode": veto})
+        # Eseguito, poi lo stesso comando rilanciato: il veto «già eseguito» è un'attesa nuova.
+        self.assertEqual(lab.bash("ssh a").exit, 0)
+        lab.bash("ssh a", post=True)
+        r = self.hook(lab, pre_bash(lab, "ssh a"))
+        self.assertIn("già eseguito", r.stderr)
+        again = seq_of(lab.conn, "veto")
+        self.assertGreater(again, veto)
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": again})
+
+    def test_abandoned_effect_does_not_block_signals(self):
+        lab = self.lab()
+        self.kicked()
+        self.hook(lab, post_bash(lab))
+        self.hook(lab, pre_bash(lab, "ssh a"))
+        veto = seq_of(lab.conn, "veto")
+        self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
+        # Il modello cambia strada: l'effetto resta `requested`, ma non è un'attesa.
+        self.hook(lab, post_bash(lab, "ls"))
+        self.assertEqual(lab.conn.execute("SELECT state FROM intents WHERE action = 'effect'").fetchone()[0],
+                         "requested")
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "no", "episode": veto})
+        self.assertFalse(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
+        # Una domanda dopo apre un episodio nuovo.
+        self.hook(lab, question_pre(lab))
+        asked = seq_of(lab.conn, "stop_asked")
+        self.assertGreater(asked, veto)
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": asked})
+
+    def test_wait_signal_for_small_work(self):
+        """F4 della parte 1, chiuso come voluto: un lavoro piccolo non ha la scheda, ma il segnale sì, quindi
+        `effect_wait` conta anche per lui."""
+        lab = self.lab(size="small")
+        self.kicked()
+        self.hook(lab, post_bash(lab))
+        self.hook(lab, pre_bash(lab, "ssh a"))
+        self.assertEqual(rows(lab.conn), [])
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": seq_of(lab.conn, "veto")})
+        self.assertTrue(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
+        # Anche senza la bacheca di progetto.
+        off = config.load_config_text(TOML + "[board]\nproject_board = false\n")
+        other = self.lab()
+        self.refresh(other, cfg=off)
+        phases.open_block(other.conn, other.ts.state, other.work, "needs_you", "motivo", now=other.now)
+        self.refresh(other, cfg=off)
+        self.assertEqual(rows(other.conn), [])
+        self.assertEqual(assignee(other.conn)[0]["on"], "yes")
+
+    def test_ceded_work_has_no_signal(self):
+        """D8: nessun segnale per un lavoro ceduto a un'altra macchina (`other_machine` in `board_reported`)."""
+        lab = self.lab()
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["other_machine"]})
+        self.hook(lab, question_pre(lab), kick=False)
+        self.assertIsNone(assignee(lab.conn))
+        row = phases.get_work(lab.conn, lab.work)
+        self.assertEqual(boards.wait_signals(lab.conn, lab.ts.state, CFG, REPO, row, now=lab.now), [])
+        # Controllo positivo: con un'altra differenza sì.
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["closed_on_github"]})
+        progress = boards.RefreshProgress()
+        results = boards.wait_signals(lab.conn, lab.ts.state, CFG, REPO, row, now=lab.now, progress=progress)
+        self.assertEqual([r.outcome for r in results], ["queued"])
+        self.assertEqual(progress.signals, 1)
+
+    def test_signal_after_recent_drainer(self):
+        """K2 con l'assegnazione: uno svuotatore partito 2 s fa (timbro recente) non ferma il via di un'attesa
+        nuova, anche per un lavoro senza scheda (il segnale è solo l'`assignee`)."""
+        lab = self.lab(size="small")
+        spawned = []
+        os.environ[ghdrain.KICK_ENV] = "1"
+        self.addCleanup(os.environ.pop, ghdrain.KICK_ENV, None)
+        self.hook(lab, post_bash(lab), kick=False)
+        (lab.ts.dir / ghdrain.STAMP_FILE).write_text(clock.fmt(lab.now + timedelta(seconds=-1)) + "\n")
+        with mock.patch.object(ghdrain, "_spawn", spawned.append):
+            self.hook(lab, post_bash(lab), now=lab.now + timedelta(seconds=1))
+            self.assertEqual(spawned, [])                 # niente di nuovo: il timbro tiene fermo
+            self.hook(lab, question_pre(lab), now=lab.now + timedelta(seconds=1))
+        self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
+        self.assertEqual(rows(lab.conn), [])
+        self.assertEqual(len(spawned), 1)
+
+    def test_two_hooks_refresh_rereads(self):
+        """F2 della parte 1: un hook A calcola i valori prima del veto, un hook B registra il veto e fa il suo giro,
+        poi A mette in coda i suoi valori vecchi. A vede che `last_event_seq` è cambiato e rifà il giro: in coda
+        restano l'attesa e il segnale."""
+        lab = self.lab()
+        self.refresh(lab)
+        other = db.open_db(lab.ts.state)
+        self.addCleanup(other.close)
+        real, done = boards._values, []
+
+        def interleaved(conn, *args, **kw):
+            values = real(conn, *args, **kw)
+            if not done:
+                done.append(None)
+                events.record_event(other, "veto", {"event": "pre_bash", "rule": "effects", "reason": "x"},
+                                    now=lab.now, session=SESSION, work=lab.work)
+                boards.refresh(other, lab.ts.state, CFG, REPO, now=lab.now)
+            return values
+        self.event(lab)
+        with mock.patch.object(boards, "_values", interleaved):
+            self.refresh(lab, lab.now)
+        self.assertEqual(card(lab.conn)["Status"], {"option": "Aspetta te"})
+        self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
+        self.assertEqual(meta(lab.conn, boards.SEEN_PREFIX + REPO),
+                         {"seq": boards.last_event_seq(lab.conn), "effect_wait": True})
+
+    def test_reopen_keeps_card_at(self):
+        """La riapertura O1 della scheda del repo dopo l'assegnazione non sposta `board_card_at:` (è del
+        produttore)."""
+        lab = self.lab(size="small")
+        data, log = self.fake_github()
+        self.refresh(lab)
+        self.drain(lab)
+        at = meta(lab.conn, boards.CARD_AT_PREFIX + REPO)
+        self.assertIsNotNone(at)
+        self.hook(lab, question_pre(lab), kick=False, now=lab.now + timedelta(seconds=5))
+        self.drain(lab)
+        self.assertEqual(self.assigned(data), ["prova"])
+        names = self.gh_names(log)
+        self.assertEqual(names.count("RepoCard"), 2)        # la prima volta e dopo l'assegnazione
+        self.assertLess(names.index("POST repos/prova/flow/issues/7/assignees"), len(names) - 1 -
+                        names[::-1].index("RepoCard"))
+        self.assertEqual(meta(lab.conn, boards.CARD_AT_PREFIX + REPO), at)
 
 
 class ClosingFlowTest(SyncCase, BoardsCase):
@@ -865,6 +1205,48 @@ class ClosingFlowTest(SyncCase, BoardsCase):
         self.post_hook(fl, "tollgate abandon 7")
         values = card(fl.conn)
         self.assertEqual((values["Status"], values["A chi tocca"]), ({"option": "Fatto"}, {"text": "agente"}))
+
+
+    def test_abandon_with_open_question_unassigns(self):
+        fl = self.flow_lab()
+        fl.lab.hook(question_pre(fl.lab))
+        self.assertEqual(assignee(fl.conn)[0]["on"], "yes")
+        asked = seq_of(fl.conn, "stop_asked")
+        self.abandon(fl)
+        self.post_hook(fl, "tollgate abandon 7")
+        self.assertEqual(assignee(fl.conn)[0], {"issue": 7, "on": "no", "episode": asked})
+
+    def test_close_while_waiting_unassigns(self):
+        fl = self.pr_open_lab()
+        github(fl.lab)
+        sizes.set_by_user(fl.conn, fl.work, "small", "prova", now=fl.lab.now)
+        data, log = self.fake_github()
+        gh = json.loads(fl.gh_data.read_text())
+        gh.update(json.loads(data.read_text()))
+        # `issue_get` del finto dà prima le issue del gate (`issues`, senza assegnati): qui l'issue 7 è solo quella
+        # delle scritture (`open_issues`).
+        gh.pop("issues", None)
+        fl.gh_data.write_text(json.dumps(gh))
+        os.environ["TOLLGATE_FAKEGH_DATA"] = str(fl.gh_data)
+        self.post_hook(fl, "tollgate open-pr")
+        self.assertEqual(assignee(fl.conn)[0]["on"], "yes")             # `pr_open`: aspetta te
+        fl.lab.now = fl.lab.now + timedelta(seconds=1)
+        self.drain(fl.lab)
+        key = ghqueue.item_key("assignee", REPO, 7, {"issue": 7})
+        self.assertEqual(ghqueue.prep(fl.conn, key), {"was_present": False})
+        self.assertEqual(self.assigned(fl.gh_data), ["prova"])
+        gh = json.loads(fl.gh_data.read_text())
+        gh["prs"] = [pr(1, "MERGED", mergedAt="2026-10-19T00:00:00Z")]
+        fl.gh_data.write_text(json.dumps(gh))
+        self.run_sync(fl)
+        self.assertEqual(phases.get_work(fl.conn, fl.work)["phase"], "closed")
+        self.post_hook(fl, "tollgate sync")
+        self.assertEqual(assignee(fl.conn)[0]["on"], "no")
+        fl.lab.now = fl.lab.now + timedelta(seconds=1)
+        self.drain(fl.lab)
+        self.assertEqual(assignee(fl.conn)[1], "done")
+        self.assertIsNone(ghqueue.prep(fl.conn, key))
+        self.assertEqual(self.assigned(fl.gh_data), [])
 
 
 class HookOutcomeTest(BoardsCase):
