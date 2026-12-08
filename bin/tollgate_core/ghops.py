@@ -799,7 +799,8 @@ def set_assignee(cl: Clients, repo: tuple[str, str], issue: int, on: bool, *, pr
     solo se manca: `POST assignees` ignora in silenzio chi non si può assegnare (201 senza il login), quindi la lista
     della risposta deve contenerlo, altrimenti `rejected`. Senza `on` lo toglie solo se tollgate l'aveva messo (un
     «prima» con `was_present` falso) e c'è ancora: senza «prima», o con il login già assegnato prima dell'attesa,
-    nessuna chiamata."""
+    nessuna chiamata. Dopo una scrittura la lettura di `RepoCard` in cache è vecchia (conta gli assegnati): si toglie,
+    così la scheda del repo riaperta nello stesso svuotamento (`ghdrain.AFTER_DONE`) rilegge."""
     login = viewer(cl, "agent").login
     if on:
         if login not in _assignees(cl, repo, issue):
@@ -810,9 +811,11 @@ def set_assignee(cl: Clients, repo: tuple[str, str], issue: int, on: bool, *, pr
                                                                if isinstance(a, dict)]:
                 raise CallFailed("rejected", "agent", status=answer.status,
                                  what="assignees_add: assegnazione ignorata")
+            cl.cache.pop(("repo_card", *repo), None)
     elif isinstance(prepared, dict) and prepared.get("was_present") is False \
             and login in _assignees(cl, repo, issue):
         _rest(cl, "assignees_remove", body={"assignees": [login]}, owner=repo[0], name=repo[1], number=issue)
+        cl.cache.pop(("repo_card", *repo), None)
     return {"number": issue, "assigned": on}
 
 

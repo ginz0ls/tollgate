@@ -212,6 +212,16 @@ class BoardsCase(unittest.TestCase):
     def assigned(data) -> list[str]:
         return json.loads(data.read_text())["open_issues"][0]["assignees"]
 
+    @staticmethod
+    def waiting(data):
+        """«Aspettano te» della scheda del repo sul finto (un solo elemento sulla bacheca principale)."""
+        project = next(p for p in json.loads(data.read_text())["projects"]
+                       if p["title"] == boardview.MAIN_TITLE and not p.get("deleted"))
+        field = next(f for f in project["fields"] if f["name"] == "Aspettano te")
+        [item] = project["items"]
+        raw = item["values"].get(field["id"])
+        return next(iter(raw.values())) if raw else None
+
 
 class CardValuesTest(BoardsCase):
     def test_card_values_only_safe_values(self):
@@ -1228,6 +1238,12 @@ class ClosingFlowTest(SyncCase, BoardsCase):
         gh.pop("issues", None)
         fl.gh_data.write_text(json.dumps(gh))
         os.environ["TOLLGATE_FAKEGH_DATA"] = str(fl.gh_data)
+        # La scheda del repo in coda da una fase di prima (riga con l'`id` più basso): il giro dell'attesa la
+        # sostituisce insieme all'assegnazione, e così la chiusura insieme al `no` (I1 della revisione).
+        before = {"main": boardview.MAIN_TITLE, "repo": "flow", "phase": "esecuzione", "last": "2026-10-09 10:00",
+                  "tick": 1}
+        self.assertEqual(ghqueue.submit(fl.conn, fl.lab.ts.state, CFG, "repo_card", REPO, None, before, work=None,
+                                        now=fl.lab.now).outcome, "queued")
         self.post_hook(fl, "tollgate open-pr")
         self.assertEqual(assignee(fl.conn)[0]["on"], "yes")             # `pr_open`: aspetta te
         fl.lab.now = fl.lab.now + timedelta(seconds=1)
@@ -1235,6 +1251,7 @@ class ClosingFlowTest(SyncCase, BoardsCase):
         key = ghqueue.item_key("assignee", REPO, 7, {"issue": 7})
         self.assertEqual(ghqueue.prep(fl.conn, key), {"was_present": False})
         self.assertEqual(self.assigned(fl.gh_data), ["prova"])
+        self.assertEqual(self.waiting(fl.gh_data), 1)          # I1: la scheda dello stesso svuotamento rilegge
         gh = json.loads(fl.gh_data.read_text())
         gh["prs"] = [pr(1, "MERGED", mergedAt="2026-10-19T00:00:00Z")]
         fl.gh_data.write_text(json.dumps(gh))
@@ -1247,6 +1264,7 @@ class ClosingFlowTest(SyncCase, BoardsCase):
         self.assertEqual(assignee(fl.conn)[1], "done")
         self.assertIsNone(ghqueue.prep(fl.conn, key))
         self.assertEqual(self.assigned(fl.gh_data), [])
+        self.assertEqual(self.waiting(fl.gh_data), 0)
 
 
 class HookOutcomeTest(BoardsCase):

@@ -1334,6 +1334,37 @@ class AssigneeTest(DrainCase):
         self.assertLess(names.index("assignees_remove"), names.index("RepoCard"))
         self.assertEqual(self.item(card)["rev"], 3)
 
+    def waiting(self):
+        """«Aspettano te» della scheda del repo sul finto (un solo elemento sulla bacheca principale)."""
+        project = next(p for p in json.loads(self.data.read_text())["projects"]
+                       if p["title"] == boardview.MAIN_TITLE and not p.get("deleted"))
+        field = next(f for f in project["fields"] if f["name"] == "Aspettano te")
+        [item] = project["items"]
+        raw = item["values"].get(field["id"])
+        return next(iter(raw.values())) if raw else None
+
+    def test_repo_card_same_drain_rereads_count(self):
+        """I1 della revisione del Task 10: la scheda del repo in coda con l'`id` più basso parte prima
+        dell'assegnazione nello stesso svuotamento; riaperta dopo, rilegge `RepoCard` (non la cache) e scrive il
+        conteggio nuovo. Lo stesso alla fine dell'attesa."""
+        self.card()
+        self.yes()
+        self.assertEqual(self.drain().done, 3)
+        names = self.names()
+        self.assertEqual(names.count("RepoCard"), 2)
+        self.assertLess(names.index("assignees_add"), len(names) - 1 - names[::-1].index("RepoCard"))
+        self.assertEqual(self.waiting(), 1)
+        # La scheda sostituita (tiene l'`id`) nello stesso giro del `no`.
+        self.queue("repo_card", {"main": boardview.MAIN_TITLE, "repo": "flow", "phase": "esecuzione",
+                                 "last": "2026-10-09 10:01", "tick": 2}, issue=None, now=self.t0 + timedelta(seconds=1))
+        self.no()
+        self.clear_log()
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 3)
+        names = self.names()
+        self.assertEqual(names.count("RepoCard"), 2)
+        self.assertLess(names.index("assignees_remove"), len(names) - 1 - names[::-1].index("RepoCard"))
+        self.assertEqual(self.waiting(), 0)
+
     def test_after_done_raising(self):
         """M2 della revisione del Task 9: una funzione di `AFTER_DONE` che solleva annulla la chiusura della voce
         (stessa transazione): la voce fallisce come un guasto passeggero e si ritenta, il gruppo si ferma, l'errore
