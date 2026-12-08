@@ -3,8 +3,9 @@
 Un tipo (`Kind`) dichiara i campi del payload con il loro tipo, quelli obbligatori, quelli che formano la chiave
 della voce (`ghqueue.item_key`) e come si comporta una seconda richiesta con la stessa chiave (`upsert`): `replace`
 vale l'ultimo stato (bozze, valori dei campi, assegnatari: assegnare e togliere sono un solo tipo con una sola
-chiave), `keep` non rifà una creazione. Ogni tipo ha la sua operazione in `ghops.OPS`. C4b e C5 aggiungono qui i
-loro tipi, senza migrazione.
+chiave), `keep` non rifà una creazione. Il canale (`channel`, uno di `CHANNELS`; C4b, decisione 24) dice chi manda
+la voce: `github` lo svuotatore, con la sua operazione in `ghops.OPS`; `telegram` il notificatore. C4b e C5
+aggiungono qui i loro tipi, senza migrazione.
 
 Il filtro (decisione 19; progetto di C, sezione 7: niente di delicato su GitHub) è puro: `normalize` spegne menzioni
 e commenti HTML (`prbody.defuse`, una volta sola, in `ghqueue.submit`); `check` dà i problemi di un payload, ognuno
@@ -34,24 +35,29 @@ SYSTEM_ROOTS = ("home", "Users", "root", "tmp", "var", "etc", "usr", "opt", "mnt
                 "Volumes", "run", "proc", "dev", "nix", "snap")
 CODES = ("type", "field", "missing", "host", "abs_path", "url", "home", "user", "token", "control")
 VALUE_KINDS = ("text", "number", "date", "option")
+CHANNELS = ("github", "telegram")
 
 
 @dataclass(frozen=True)
 class Kind:
     """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `stamp`, `enum:<a>|<b>`, `value`),
     in sola lettura come il resto del tipo. `stamp` è un minuto in ora UTC, `AAAA-MM-GG HH:MM` (C4b, decisione 6: la
-    forma di `boardview.minute`)."""
+    forma di `boardview.minute`). `channel` è uno di `CHANNELS` (decisione 24)."""
     fields: Mapping[str, str]
     required: frozenset
     key_fields: tuple[str, ...]
     upsert: str
+    channel: str = "github"
 
     def __post_init__(self):
+        if self.channel not in CHANNELS:
+            raise ValueError(f"canale sconosciuto: {self.channel}")
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
 
 
-def _kind(fields: dict[str, str], key_fields: tuple[str, ...], upsert: str, optional: tuple[str, ...] = ()) -> Kind:
-    return Kind(fields, frozenset(fields) - frozenset(optional), key_fields, upsert)
+def _kind(fields: dict[str, str], key_fields: tuple[str, ...], upsert: str, optional: tuple[str, ...] = (),
+          channel: str = "github") -> Kind:
+    return Kind(fields, frozenset(fields) - frozenset(optional), key_fields, upsert, channel)
 
 
 KINDS: dict[str, Kind] = {
@@ -64,7 +70,9 @@ KINDS: dict[str, Kind] = {
     "field_value": _kind({"project": "title", "target": "enum:issue|draft", "issue": "int", "field": "title",
                           "value": "value"}, ("project", "target", "issue", "field"), "replace",
                          optional=("issue",)),
-    "assignee": _kind({"issue": "int", "on": "enum:yes|no"}, ("issue",), "replace"),
+    # `episode` (C4b, decisione 21): l'episodio d'attesa che ha messo la voce; non è nella chiave.
+    "assignee": _kind({"issue": "int", "on": "enum:yes|no", "episode": "int"}, ("issue",), "replace",
+                      optional=("episode",)),
     "issue": _kind({"title": "title", "body": "text", "slot": "title"}, ("slot",), "keep"),
     "sub_issue": _kind({"parent": "int", "child": "int"}, ("parent", "child"), "keep"),
     "blocked_by": _kind({"issue": "int", "blocking": "int"}, ("issue", "blocking"), "keep"),

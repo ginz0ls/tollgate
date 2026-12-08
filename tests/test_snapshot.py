@@ -19,8 +19,9 @@ HOST = "macchina-prova"
 KEYS = {"repo_key", "issue", "level", "level_cap", "size", "size_by", "slices", "phase",
         "phase_before_block", "branch", "pr_number", "tasks", "turn", "waiting_user", "waiting",
         "cost", "created", "updated", "last_event_at"}
-QUEUE_KEYS = {"state", "reason", "until", "pending", "due", "abandoned", "last_done_at"}
-EMPTY_COUNTS = {"until": None, "pending": 0, "due": 0, "abandoned": 0, "last_done_at": None}
+QUEUE_KEYS = {"state", "reason", "until", "pending", "due", "abandoned", "last_done_at", "notify"}
+EMPTY_COUNTS = {"until": None, "pending": 0, "due": 0, "abandoned": 0, "last_done_at": None,
+                "notify": {"pending": 0, "abandoned": 0}}
 
 
 def all_keys(value):

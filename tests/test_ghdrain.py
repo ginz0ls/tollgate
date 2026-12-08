@@ -26,6 +26,7 @@ from unittest import mock
 from tests.helpers import BIN, ROOT, TempState, make_origin_repo
 from tests.hookkit import Lab, sample
 from tests.test_ghops import _GQL_NAME, REST_RE, _row
+from tollgate_analysis import outbound
 from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue
 from tollgate_hooks import runner
 
@@ -814,6 +815,243 @@ class PassesTest(DrainCase):
         self.assertEqual((self.item(submitted[0])["state"], self.item(submitted[0])["attempts"]), ("pending", 0))
         self.assertEqual(calls, [1, 0, 1])          # il ricontrollo ha visto la voce
         self.assertEqual(self.paths_of("assignees_add"), ["repos/prova/flow/issues/7/assignees"])
+
+
+class OrderRulesTest(DrainCase):
+    """Decisioni 21, 22 e 24 (parte 2): i canali, O1 (`AFTER_DONE`), O2 (`HOLD_WHILE_PENDING`) e il «prima» salvato
+    prima di scrivere. I tipi di prova entrano in `KINDS`, `ghops.OPS` e nelle regole solo qui, e ne escono in
+    `addCleanup`."""
+
+    def kind(self, name, run, *, channel="github", prepare=None):
+        spec = outbound.Kind({"issue": "int", "n": "int"}, frozenset({"issue"}), ("issue",), "replace",
+                             channel=channel)
+        for patch in (mock.patch.dict(outbound.KINDS, {name: spec}),
+                      mock.patch.dict(ghops.OPS, {name: ghops.Op(run, "agent", "safe", prepare=prepare)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def rules(self, *, hold=None, after=None):
+        for target, value in ((ghqueue.HOLD_WHILE_PENDING, hold), (ghdrain.AFTER_DONE, after)):
+            if value is not None:
+                patch = mock.patch.dict(target, value)
+                patch.start()
+                self.addCleanup(patch.stop)
+
+    def recorder(self, sent, name):
+        def run(cl, target, payload):
+            sent.append((name, payload.get("issue"), target.prepared))
+            return {"number": payload.get("issue")}
+        return run
+
+    def test_drain_sees_only_github(self):
+        sent = []
+        self.kind("prova_tg", self.recorder(sent, "prova_tg"), channel="telegram")
+        tg = self.queue("prova_tg", {"issue": 12})
+        gh = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        result = self.drain(force=True)
+        self.assertEqual((result.done, result.retry, result.abandoned, result.skipped), (1, 0, 0, 0))
+        self.assertEqual(sent, [])
+        self.assertEqual(self.item(gh)["state"], "done")
+        r = self.item(tg)
+        self.assertEqual((r["state"], r["attempts"], r["rev"], r["error_class"]), ("pending", 0, 1, None))
+        # `kick` non avvia uno svuotatore per un avviso.
+        calls = []
+        os.environ[ghdrain.KICK_ENV] = "1"
+        with mock.patch.object(ghdrain, "_spawn", calls.append):
+            self.assertFalse(ghdrain.kick(self.conn, self.state, now=self.t0, urgent=True))
+        self.assertEqual(calls, [])
+        # D2: un avviso illeggibile non lo abbandona lo svuotatore verso GitHub (`broken` per canale).
+        self.conn.execute("UPDATE gh_queue SET payload = '{guasto' WHERE id = ?", (tg,))
+        self.assertEqual(ghqueue.broken(self.conn), [])
+        self.assertEqual(ghqueue.broken(self.conn, "telegram"), [(tg, 1)])
+        self.assertEqual(self.drain(self.t0 + timedelta(minutes=1)).abandoned, 0)
+        self.assertEqual(self.item(tg)["state"], "pending")
+
+    def test_not_before(self):
+        later = self.t0 + timedelta(seconds=120)
+        result = ghqueue.submit(self.conn, self.state, CFG, "assignee", REPO_KEY, 12, {"issue": 7, "on": "yes"},
+                                work=None, now=self.t0, not_before=later)
+        self.assertEqual(result.outcome, "queued")
+        ident = self.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (result.key,)).fetchone()["id"]
+        self.assertEqual(self.item(ident)["next_at"], clock.fmt(later))
+        self.assertEqual(ghqueue.due(self.conn, now=self.t0 + timedelta(seconds=119)), [])
+        self.assertEqual(self.drain().done, 0)
+        self.assertEqual(self.drain(later).done, 1)
+        # Una sostituzione di una voce chiusa: `pending`, con l'attesa data.
+        again = self.t0 + timedelta(minutes=10)
+        result = ghqueue.submit(self.conn, self.state, CFG, "assignee", REPO_KEY, 12, {"issue": 7, "on": "no"},
+                                work=None, now=self.t0 + timedelta(minutes=5), not_before=again)
+        self.assertEqual(result.outcome, "replaced")
+        r = self.item(ident)
+        self.assertEqual((r["state"], r["rev"], r["next_at"]), ("pending", 2, clock.fmt(again)))
+        # Lo stesso payload resta `kept`: l'attesa non si sposta.
+        result = ghqueue.submit(self.conn, self.state, CFG, "assignee", REPO_KEY, 12, {"issue": 7, "on": "no"},
+                                work=None, now=self.t0, not_before=self.t0 + timedelta(hours=1))
+        self.assertEqual((result.outcome, self.item(ident)["next_at"]), ("kept", clock.fmt(again)))
+        # Senza `not_before` la voce parte subito, come prima.
+        result = ghqueue.submit(self.conn, self.state, CFG, "assignee", REPO_KEY, 12, {"issue": 7, "on": "yes"},
+                                work=None, now=self.t0 + timedelta(minutes=6))
+        self.assertEqual(self.item(ident)["next_at"], clock.fmt(self.t0 + timedelta(minutes=6)))
+
+    def test_prep_saved_before_run(self):
+        prepared, seen = [], []
+
+        def prepare(cl, target, payload):
+            prepared.append(target.prepared)
+            return {"was": len(prepared)}
+
+        def run(cl, target, payload):
+            # Il «prima» è già nel DB, in una transazione chiusa, quando parte la scrittura: lo legge un'altra
+            # connessione (quella del test).
+            seen.append((target.prepared, ghqueue.prep(self.conn, target.key)))
+            if len(seen) == 1:
+                raise ghops.CallFailed("transient", "agent", status=500, what="prova")
+            return {"number": payload["issue"]}
+        self.kind("prova", run, prepare=prepare)
+        ident = self.queue("prova", {"issue": 7})
+        key = self.item(ident)["key"]
+        self.assertEqual(self.drain().retry, 1)
+        # Salvato anche se la scrittura è fallita.
+        self.assertEqual(ghqueue.prep(self.conn, key), {"was": 1})
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=60)).done, 1)
+        # `prepare` una volta sola: al secondo tentativo il «prima» è quello salvato, non riletto.
+        self.assertEqual(prepared, [None])
+        self.assertEqual(seen, [({"was": 1}, {"was": 1}), ({"was": 1}, {"was": 1})])
+        self.assertEqual(ghqueue.prep(self.conn, key), {"was": 1})
+        # Un `prepare` che dà `None` non salva niente; un tipo senza `prepare` riceve `None`.
+        nothing = []
+        self.kind("prova2", lambda cl, t, p: nothing.append(t.prepared) or {}, prepare=lambda cl, t, p: None)
+        other = self.queue("prova2", {"issue": 8}, issue=13)
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=61)).done, 1)
+        self.assertEqual((nothing, ghqueue.prep(self.conn, self.item(other)["key"])), ([None], None))
+        self.kind("prova4", lambda cl, t, p: nothing.append(t.prepared) or {})
+        plain = self.queue("prova4", {"issue": 9}, issue=14)
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=62)).done, 1)
+        self.assertEqual((nothing, ghqueue.prep(self.conn, self.item(plain)["key"])), ([None, None], None))
+        # Un `prepare` che fallisce è un fallimento della voce, senza scrittura e senza «prima».
+        calls = []
+
+        def failing(cl, target, payload):
+            raise ghops.CallFailed("transient", "agent", status=502, what="prova")
+        self.kind("prova3", lambda cl, t, p: calls.append(p) or {}, prepare=failing)
+        bad = self.queue("prova3", {"issue": 9}, issue=15)
+        self.assertEqual(self.drain(self.t0 + timedelta(seconds=63)).retry, 1)
+        r = self.item(bad)
+        self.assertEqual((calls, r["attempts"], r["error_class"]), ([], 1, "transient"))
+        self.assertIsNone(ghqueue.prep(self.conn, r["key"]))
+        self.assertEqual(ghops.Target("o", "r", REPO_KEY, 1, "k").prepared, None)
+
+    def test_after_done_reopens(self):
+        calls = self.count_due()
+        sent, seen = [], []
+        self.kind("prova", self.recorder(sent, "prova"))
+        first = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        self.assertEqual(self.drain().done, 1)
+        key = self.item(first)["key"]
+
+        def after(conn, item):
+            seen.append((item.kind, item.payload, conn.in_transaction))
+            return [key, "assignee|github.com/prova/flow|99|"]           # la seconda chiave non c'è
+        self.rules(after={"prova": after})
+        self.clear_log()
+        calls.clear()
+        trigger = self.queue("prova", {"issue": 7}, issue=13)
+        result = self.drain(self.t0 + timedelta(minutes=1))
+        # Riaperta nella stessa transazione della chiusura, e mandata nello stesso svuotamento, alla chiamata dopo
+        # di `due()`, anche se ha l'`id` più basso.
+        self.assertEqual(seen, [("prova", {"issue": 7}, True)])
+        self.assertEqual(result.done, 2)
+        self.assertEqual(calls, [1, 1, 0, 0])
+        self.assertEqual(sent, [("prova", 7, None)])
+        self.assertEqual(self.paths_of("assignees_add"), ["repos/prova/flow/issues/7/assignees"])
+        r = self.item(first)
+        self.assertEqual((r["state"], r["rev"], r["attempts"]), ("done", 2, 0))
+        self.assertEqual(self.item(trigger)["state"], "done")
+        self.assertEqual([s["outcome"] for s in self.syncs()], ["done", "done", "done"])
+        # Una voce chiusa senza invio (repo di un altro account, decisione 18) non fa riaprire niente.
+        seen.clear()
+
+        def foreign(cl, target, payload):
+            raise ghops.ForeignRepo("prova")
+        ghops.OPS["prova"] = ghops.Op(foreign, "agent", "safe")
+        self.queue("prova", {"issue": 8}, issue=13)
+        self.drain(self.t0 + timedelta(minutes=2))
+        self.assertEqual((seen, self.item(first)["state"], self.item(first)["rev"]), ([], "done", 2))
+
+    def test_after_done_skips_abandoned(self):
+        calls = self.count_due()
+        sent = []
+        self.kind("prova", self.recorder(sent, "prova"))
+        lost = self.queue("assignee", {"issue": 7, "on": "yes"}, issue=12)
+        self.assertTrue(ghqueue.abandon(self.conn, lost, now=self.t0))
+        key = self.item(lost)["key"]
+        self.rules(after={"prova": lambda conn, item: [key]})
+        for n in range(3):
+            self.queue("prova", {"issue": 8, "n": n}, issue=13)
+            self.assertEqual(self.drain(self.t0 + timedelta(minutes=n)).done, 1)
+        # Resta abbandonata a ogni successo: la rimette solo `board retry`.
+        r = self.item(lost)
+        self.assertEqual((r["state"], r["rev"], r["attempts"]), ("abandoned", 1, 0))
+        self.assertEqual(self.paths_of("assignees_add"), [])
+        self.assertEqual(calls, [1, 0, 0] * 3)
+        self.assertEqual(len(sent), 3)
+
+    def test_hold_while_pending_does_not_stop_group(self):
+        calls = self.count_due()
+        order = []
+        self.kind("prova", self.recorder(order, "prova"))
+
+        def field_value(cl, target, payload):
+            order.append(("field_value", payload["issue"], target.prepared))
+            if payload["value"]["option"] == "rifiuta":
+                raise ghops.CallFailed("rejected", "board", status=422, what="SetField")
+            return {"id": "PVTI_x"}
+        patch = mock.patch.dict(ghops.OPS, {"field_value": ghops.Op(field_value, "board", "safe",
+                                                                    ("board", "agent"))})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.rules(hold={"prova": ("field_value",)})
+        held = self.queue("prova", {"issue": 12})
+        value = self.queue("field_value", STATUS)
+        result = self.drain()
+        # La voce di prova (`id` più basso) aspetta senza fermare il gruppo: parte la `field_value`, poi lei,
+        # nello stesso svuotamento, alla chiamata dopo di `due()`.
+        self.assertEqual(order, [("field_value", 7, None), ("prova", 12, None)])
+        self.assertEqual(result.done, 2)
+        self.assertEqual(calls, [1, 1, 0, 0])
+        self.assertEqual([self.item(i)["state"] for i in (held, value)], ["done", "done"])
+        # Con la `field_value` fallita la voce resta trattenuta per tutto lo svuotamento, senza tentativi.
+        order.clear()
+        calls.clear()
+        self.queue("prova", {"issue": 12, "n": 1})
+        self.queue("field_value", {**STATUS, "value": {"option": "rifiuta"}})
+        result = self.drain(self.t0 + timedelta(minutes=1), force=True)
+        self.assertEqual(order, [("field_value", 7, None)])
+        self.assertEqual((result.done, result.retry), (0, 1))
+        r = self.item(held)
+        self.assertEqual((r["state"], r["attempts"], r["error_class"], r["rev"]), ("pending", 0, None, 2))
+        # Il giro che manda la `field_value`, quello che non dà voci non provate, e il ricontrollo.
+        self.assertEqual(calls, [1, 1, 1])
+
+    def test_assignee_resent_by_recheck(self):
+        ident = self.queue("assignee", {"issue": 7, "on": "no"})
+        calls, real = [], ghqueue.due
+
+        def due(conn, *, now, force=False):
+            out = real(conn, now=now, force=force)
+            calls.append(len(out))
+            if len(calls) == 2:
+                # Dopo l'ultima lettura dello svuotatore, prima della sua uscita: l'attesa ricomincia.
+                self.queue("assignee", {"issue": 7, "on": "yes"})
+            return out
+        with mock.patch.object(ghqueue, "due", due):
+            result = self.drain()
+        self.assertEqual(result.done, 2)
+        self.assertEqual(self.names(), ["Viewer", "assignees_remove", "assignees_add"])
+        self.assertEqual(self.paths_of("assignees_add"), ["repos/prova/flow/issues/7/assignees"])
+        r = self.item(ident)
+        self.assertEqual((r["state"], r["rev"], json.loads(r["payload"])["on"]), ("done", 2, "yes"))
+        self.assertEqual(calls, [1, 0, 1, 1, 0])
 
 
 class ForeignTest(DrainCase):

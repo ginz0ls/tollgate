@@ -88,7 +88,8 @@ class ForeignRepo(CallFailed):
 class Target:
     """Dove va una voce: il repo, il lavoro (`issue`), la chiave della voce e, per `field_value` su una bozza, la
     chiave della voce `draft` (`ref_key`). I numeri da colpire su GitHub stanno nel payload. `last_error` è la classe
-    del fallimento prima di questo tentativo (`QueueItem.error_class`, decisione 10), nulla per una voce nuova."""
+    del fallimento prima di questo tentativo (`QueueItem.error_class`, decisione 10), nulla per una voce nuova.
+    `prepared` è il «prima» della voce (`Op.prepare`, C4b decisione 21), nullo senza; si passa per nome."""
     owner: str
     name: str
     repo_key: str
@@ -96,17 +97,21 @@ class Target:
     key: str
     ref_key: str | None = None
     last_error: str | None = None
+    prepared: dict | None = None
 
 
 @dataclass(frozen=True)
 class Op:
     """`run(cl, target, payload) -> result`; `client` è quello della scrittura; `repeat` dice come si ripete; `uses`
     i client che l'operazione chiama (nullo: solo `client`), da cui `ghdrain` decide quale blocco toglie un successo
-    (F5, decisione 10)."""
+    (F5, decisione 10). `prepare(cl, target, payload)` legge com'era prima di scrivere (C4b, decisione 21): lo
+    svuotatore lo chiama solo se la chiave non ha già un «prima» salvato, salva un risultato non nullo prima di `run`
+    e lo passa in `Target.prepared`."""
     run: Callable[[Clients, Target, dict], dict]
     client: str
     repeat: str
     uses: tuple[str, ...] | None = None
+    prepare: Callable[[Clients, Target, dict], dict | None] | None = None
 
     @property
     def clients(self) -> tuple[str, ...]:

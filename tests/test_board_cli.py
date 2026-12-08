@@ -395,6 +395,8 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), ghqueue.summary(conn, now=clock.now(), token="present"))
         self.assertEqual(json.loads(out)["abandoned"], 2)
+        # Decisione 24: gli avvisi hanno i loro contatori, e `--json` resta uguale a `summary`.
+        self.assertEqual(json.loads(out)["notify"], {"pending": 0, "abandoned": 0})
         program = paths.program_command(db.BIN_PATH)
         self.assertEqual(self.run_main("board", "status"), (0, (
             "bacheche: coda attiva\n"

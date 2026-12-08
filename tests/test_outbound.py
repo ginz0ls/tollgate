@@ -27,7 +27,8 @@ FIELDS = {
     "draft": {"project": "title", "title": "title", "body": "text"},
     "field_value": {"project": "title", "target": "enum:issue|draft", "issue": "int",
                     "field": "title", "value": "value"},
-    "assignee": {"issue": "int", "on": "enum:yes|no"},
+    # `episode` (D5 di C4b-2): l'episodio d'attesa che ha messo la voce (decisione 21), facoltativo.
+    "assignee": {"issue": "int", "on": "enum:yes|no", "episode": "int"},
     "issue": {"title": "title", "body": "text", "slot": "title"},
     "sub_issue": {"parent": "int", "child": "int"},
     "blocked_by": {"issue": "int", "blocking": "int"},
@@ -63,7 +64,9 @@ class KindsTest(unittest.TestCase):
                 self.assertEqual(kind.fields, FIELDS[name])
                 self.assertEqual(kind.key_fields, KEY_FIELDS[name])
                 self.assertTrue(set(kind.key_fields) <= set(kind.fields))
-                optional = {"field": {"options"}, "field_value": {"issue"}}.get(name, set())
+                optional = {"field": {"options"}, "field_value": {"issue"},
+                            "assignee": {"episode"}}.get(name, set())
+                self.assertEqual(kind.channel, "github")
                 self.assertIsInstance(kind.required, frozenset)
                 self.assertEqual(kind.required, frozenset(kind.fields) - optional)
 

@@ -10,8 +10,12 @@ aperta durante una chiamata a `gh`: ogni scrittura della coda sta in una transaz
 Lo svuotatore richiama `due()` finché dà voci con un (`id`, `rev`) non ancora provato e si ferma appena un giro
 non manda niente (O3, decisione 22): una riga sostituita ha un `rev` nuovo, quindi riparte nello stesso svuotamento;
 all'uscita, lasciato il lucchetto, ricontrolla una volta (R). Un fallimento, o una creazione trattenuta dalla prima
-attesa, ferma il resto del gruppo della voce (`repo_key`, `issue`) per tutto lo svuotamento, non gli altri gruppi;
-una sostituzione durante la chiamata lo ferma solo per il giro in corso. `rate_limit`, `auth` e la rete assente
+attesa, ferma il resto del gruppo della voce (`ghqueue.group_of`) per tutto lo svuotamento, non gli altri gruppi;
+una sostituzione durante la chiamata lo ferma solo per il giro in corso. Lo svuotatore vede solo il canale `github`
+(C4b, decisione 24). Quando una voce va `done`, le chiavi che `AFTER_DONE` dà per il suo tipo si riaprono nella
+stessa transazione (O1, decisione 22: solo voci `done`) e, con un `rev` nuovo, partono nello stesso svuotamento. Un
+tipo con `Op.prepare` legge com'era prima di scrivere: il «prima» si salva in una transazione breve prima della
+scrittura e vale per tutti i tentativi (decisione 21). `rate_limit`, `auth` e la rete assente
 fermano tutto lo svuotamento. Il blocco si decide dal client della chiamata fallita
 (`CallFailed.client`), mai da quello dell'operazione. Dell'errore restano solo la classe nella coda e negli eventi
 `sync`; un'eccezione che non è `CallFailed` va in `ERRORS_LOG` con il tipo e il messaggio redatto. Una voce di un
@@ -24,9 +28,10 @@ import os
 import sys
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
+from typing import Callable
 
 from tollgate_analysis import outbound
 
@@ -49,6 +54,10 @@ ERROR_TEXT_MAX = 500
 _FD_LIMIT = 65536
 
 _clock = time.monotonic          # sostituito nei test, come `ghops._clock`
+
+# O1 (decisione 22): tipo -> le chiavi da riaprire quando una sua voce va `done`. Lo riempie il Task 10
+# (`assignee` -> la `repo_card` del repo); C5 vi aggiunge le sue dipendenze.
+AFTER_DONE: dict[str, Callable[[object, ghqueue.QueueItem], list[str]]] = {}
 
 
 @dataclass(frozen=True)
@@ -246,7 +255,7 @@ class _Run:
                 # di solito qualche decina di secondi, al limite molti minuti.
                 if self.deadline - _clock() < CALL_TIMEOUT_S:
                     return CLOSED
-                group = (item.repo_key, item.issue)
+                group = ghqueue.group_of(item.kind, item.repo_key, item.issue)
                 if group in self.stopped or group in paused:
                     continue
                 try:
@@ -309,6 +318,7 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
     op = ghops.OPS[item.kind]
     target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, ref_key, item.error_class)
     try:
+        target = _prepared(conn, cl, op, target, item.payload)
         result = op.run(cl, target, item.payload)
     except ghops.ForeignRepo:
         # Un repo di un altro account (decisione 18): non è un fallimento. La voce si chiude senza invio, il repo
@@ -327,6 +337,10 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
         if not ghqueue.mark_done(conn, item.id, item.rev, result, now=at()):
             return None, REPLACED, False        # sostituita durante la chiamata: ripassa con il payload nuovo
         _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at())
+        # O1: le voci da riaprire dopo questo successo, nella stessa transazione; un'abbandonata resta ferma.
+        after = AFTER_DONE.get(item.kind)
+        for key in after(conn, item) if after is not None else ():
+            ghqueue.reopen(conn, key, now=at())
         # Un successo azzera gli `strikes` di un limite scaduto (ogni successo verso GitHub) e toglie il blocco
         # `auth`/`auth_agent` che `force` ha scavalcato, solo se l'operazione usa quel client (F5, decisione 10).
         current = ghqueue.block(conn)
@@ -334,6 +348,20 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
                                     or _BLOCK_CLIENT[current["reason"]] in op.clients):
             ghqueue.clear_block(conn)
     return "done", None, False
+
+
+def _prepared(conn, cl, op: ghops.Op, target: ghops.Target, payload: dict) -> ghops.Target:
+    """Il bersaglio con il «prima» (decisione 21): quello salvato per la chiave, altrimenti `op.prepare`, il cui
+    risultato non nullo si salva subito, in una transazione sua, prima della scrittura. Un fallimento di `prepare` è
+    un fallimento della voce, senza «prima»."""
+    if op.prepare is None:
+        return target
+    before = ghqueue.prep(conn, target.key)
+    if before is None:
+        before = op.prepare(cl, target, payload)
+        if before is not None:
+            ghqueue.set_prep(conn, target.key, before)
+    return replace(target, prepared=before)
 
 
 def _failed(conn, item: ghqueue.QueueItem, failure: tuple, *, force: bool, at) -> tuple[str | None, str, bool]:
