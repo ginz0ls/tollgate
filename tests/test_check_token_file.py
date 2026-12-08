@@ -13,10 +13,13 @@ from unittest import mock
 
 from tests.hookkit import SESSION, Lab, sample
 from tollgate_checks import token_file
-from tollgate_core import sessions
+from tollgate_core import boardtoken, sessions
 from tollgate_hooks import adapter
 
 FAKE = "PROVA-123"
+# I nomi dei file della chiave del bot e della chat (C4b, decisione 27), presi dal codice.
+KEY_NAME = boardtoken.TG_BOT.name
+CHAT_NAME = boardtoken.TG_CHAT.name
 
 
 def linked_config_home(test) -> tuple[Path, Path, Path]:
@@ -82,7 +85,8 @@ class CheckAloneTest(TokenHomeCase):
         self.assertEqual(token_file.CHECK, {"api": 1, "events": ["pre_read", "pre_bash"],
                                             "component": None, "order": 5})
         self.assertEqual(token_file.TOKEN_MENTION,
-                         r"(?:^|/)\.config/tollgate(?:/|$)|(?:^|/)board-token$")
+                         r"(?:^|/)\.config/tollgate(?:/|$)|(?:^|/)board-token$"
+                         r"|(?:^|/)tollgate-telegram-(?:key|chat)(?:\.[^/]*)?$")
 
     def test_read_of_token_denied(self):
         cwd = self.home / "progetto"
@@ -134,6 +138,36 @@ class CheckAloneTest(TokenHomeCase):
                     "ls ~/.config/tollgate-old"):
             with self.subTest(cmd=cmd):
                 self.assert_allowed(self.decide("Bash", {"command": cmd}, self.home), cmd)
+
+    def test_bash_other_telegram_names_allowed(self):
+        """C4b, decisione 27: i nomi normali di un progetto con Telegram passano."""
+        for cmd in ("cat src/telegram-bot.ts", "cd telegram-bot", "python telegram-bot.py",
+                    "ls tollgate-telegram", "cat tollgate-telegram-keys", "cat notes/telegram-key",
+                    "cat " + KEY_NAME + "s.md/x", "grep -r telegram src"):
+            with self.subTest(cmd=cmd):
+                self.assert_allowed(self.decide("Bash", {"command": cmd}, self.home), cmd)
+        for p in (self.home / "src" / "telegram-bot.ts", self.home / "tollgate-telegram",
+                  self.home / (KEY_NAME + "s")):
+            with self.subTest(read=str(p)):
+                self.assert_allowed(self.decide("Read", {"file_path": str(p)}, self.home), str(p))
+
+    def test_telegram_names_denied_anywhere(self):
+        """Il nome dei due file nega ovunque, anche fuori dalla cartella vera (D11)."""
+        elsewhere = self.home / "altrove"
+        for name in (KEY_NAME, CHAT_NAME):
+            for cmd in (f"cat {name}", f"cat {elsewhere}/{name}", f"cat ~/.config/tollgate/{name}",
+                        f"cp /tmp/x/{name}.abc123 .", f'cat "{elsewhere}/{name}"'):
+                with self.subTest(cmd=cmd):
+                    self.assert_denied(self.decide("Bash", {"command": cmd}, self.home), cmd)
+            for tool, ti in (("Read", {"file_path": str(elsewhere / name)}),
+                             ("Read", {"file_path": name}),
+                             ("Read", {"file_path": str(elsewhere / (name + ".abc123"))}),
+                             ("Grep", {"pattern": "x", "path": str(elsewhere / name)})):
+                with self.subTest(tool=tool, ti=ti):
+                    ds = self.decide(tool, ti, self.home)
+                    self.assert_denied(ds, str(ti))
+                    self.assertIn("board telegram status", ds[0].text)
+                    self.assertNotIn("board token status", ds[0].text)
 
     def test_declared_limits_pass(self):
         """I limiti dichiarati (decisione 10, D5): letture che non nominano il file né la sua
@@ -193,6 +227,25 @@ class ThroughHookTest(TokenHomeCase):
         self.assert_vetoed(self.tool("Read", {"file_path": str(self.token)}), "Read")
         self.assertIn("token delle bacheche", self.tool("Read", {"file_path": str(
             self.token)}).stderr)
+
+    def test_read_of_telegram_key_denied(self):
+        """D11: il percorso di test della chiave del bot, fuori dalla cartella vera, è negato a un
+        `Read`, a un `Grep` e a un Bash che lo nomina; anche la chat."""
+        elsewhere = self.home / "prova-tg"
+        elsewhere.mkdir()
+        key = elsewhere / KEY_NAME
+        key.write_text("123456" + ":" + "A" * 34)
+        os.chmod(key, 0o600)
+        with mock.patch.dict(os.environ, {"TOLLGATE_TG_BOT_FILE": str(key)}):
+            self.assert_vetoed(self.tool("Read", {"file_path": str(key)}), "Read")
+            self.assert_vetoed(self.tool("Grep", {"pattern": "x", "path": str(key)}), "Grep")
+            self.assert_vetoed(self.lab.bash(f"cat {key}"), "Bash")
+            self.assert_vetoed(self.lab.bash(f"cat {elsewhere}/{CHAT_NAME}"), "Bash chat")
+            r = self.tool("Read", {"file_path": str(key)})
+            self.assertIn("chiave del bot", r.stderr)
+            self.assertFalse(key.read_text() in r.stderr + r.stdout, "valore nel messaggio")
+            self.assert_vetoed(self.tool("Read", {"file_path": str(self.tokdir / KEY_NAME)}),
+                               "Read nella cartella vera")
 
     def test_read_of_normal_file_allowed(self):
         r = self.tool("Read", {"file_path": str(self.lab.wt / "src" / "app.py")})

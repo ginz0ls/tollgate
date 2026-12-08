@@ -100,8 +100,9 @@ _GITHUB_PREFIX = "https://github.com/"
 # il nome utente della macchina, quindi lì i nomi non si cercano.
 _GITHUB_OWNER_REPO = re.compile(r"https://github\.com/[A-Za-z0-9-]{1,39}(?:/[A-Za-z0-9._-]+)?(?=[/?#]|$)")
 _ABS_PATH = re.compile(r"~[/A-Za-z]|[A-Za-z]:[\\/]|\\\\[^\W_]|/(?i:" + "|".join(SYSTEM_ROOTS) + r")(?:/|$)")
-# Le forme dei token di GitHub, come `ghcli` (che questo modulo non importa): un test le tiene uguali.
-_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
+# Le forme dei token di GitHub e della chiave del bot di Telegram, come `ghcli` (che questo modulo
+# non importa): un test le tiene uguali.
+_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}|\d{5,}:[A-Za-z0-9_-]{30,}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
 _FIELD_NAME = re.compile(r"[a-z_][a-z0-9_]{0,63}")

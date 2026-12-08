@@ -1,5 +1,6 @@
-"""`board token set|status|check|remove` (C4a, decisione 4) e `board sync|drain|retry|status`
-(Task 9, decisioni 14 e 17).
+"""`board token set|status|check|remove` (C4a, decisione 4), `board sync|drain|retry|status`
+(Task 9, decisioni 14 e 17) e `board telegram set|status|remove` (C4b, decisione 27: la chiave del
+bot e la chat, nei loro file accanto al token; come il token, mai nel DB né in un'uscita).
 
 I comandi del token non aprono il DB con `db.open_db`, che migra: `set` e `remove` tolgono il blocco
 `auth` solo da un DB che c'è già, con una connessione che non migra (D16). `set` e `remove` vogliono
@@ -64,9 +65,11 @@ def _clear_auth_block(state, out, err) -> None:
         conn.close()
 
 
-def _no_tty(sub: str) -> str:
-    return (f"rifiuto: serve un terminale: lancia {_command(sub)} in un terminale a parte. Il "
-            f"token non passa da una pipe, da un argomento né dalla chat")
+def _no_tty(command: str) -> str:
+    """`command` è il comando intero dopo il programma (`board token set`, D12)."""
+    return (f"rifiuto: serve un terminale: lancia {paths.program_command(db.BIN_PATH)} {command} "
+            f"in un terminale a parte. Token e chiavi non passano da una pipe, da un argomento né "
+            f"dalla chat")
 
 
 def _status_line(kind: str, reason: str | None) -> str:
@@ -75,7 +78,7 @@ def _status_line(kind: str, reason: str | None) -> str:
 
 def token_set(state, *, stdin, ask, out, err) -> int:
     if not stdin.isatty():
-        print(_no_tty("set"), file=err)
+        print(_no_tty("board token set"), file=err)
         return 1
     try:
         value = ask("token delle bacheche (non compare mentre lo scrivi): ")
@@ -143,7 +146,7 @@ def token_check(state, *, out, err) -> int:
 def token_remove(state, *, stdin, ask, out, err=None) -> int:
     err = sys.stderr if err is None else err
     if not stdin.isatty():
-        print(_no_tty("remove"), file=err)
+        print(_no_tty("board token remove"), file=err)
         return 1
     try:
         answer = ask("cancellare il token delle bacheche? Scrivi sì per confermare: ")
@@ -161,6 +164,82 @@ def token_remove(state, *, stdin, ask, out, err=None) -> int:
           else "token delle bacheche: assente, niente da cancellare", file=out)
     _clear_auth_block(state, out, err)
     return 0
+
+
+_KEY_REFUSALS = {
+    "empty": "chiave vuota",
+    "too_long": f"la chiave supera {boardtoken.TOKEN_MAX_LEN} caratteri",
+    "shape": "la chiave non ha la forma di una chiave di bot di Telegram (cifre, due punti, poi "
+             "lettere, cifre, _ o -, come la dà @BotFather)",
+}
+TELEGRAM_ON = "avvisi Telegram: attivi"
+
+
+def telegram_set(state, *, stdin, ask, out, err) -> int:
+    """`board telegram set`: la chiave del bot da un terminale, senza eco (`getpass`)."""
+    if not stdin.isatty():
+        print(_no_tty("board telegram set"), file=err)
+        return 1
+    try:
+        value = ask("chiave del bot di Telegram (non compare mentre la scrivi): ")
+    except (EOFError, KeyboardInterrupt):
+        print("\ninterrotto: chiave non salvata", file=err)
+        return 1
+    refusal, _ = boardtoken.check_bot_key(value)
+    if refusal is not None:
+        print(f"rifiuto: {_KEY_REFUSALS[refusal]}. Chiave non salvata", file=err)
+        return 1
+    try:
+        boardtoken.write(state, value, boardtoken.TG_BOT)
+    except (boardtoken.TokenPathError, OSError) as e:
+        print(f"rifiuto: chiave non salvata: {e}", file=err)
+        return 1
+    print("chiave del bot salvata", file=out)
+    return 0
+
+
+def telegram_status(state, *, out) -> int:
+    """`board telegram status`: solo `lstat` dei due file, mai il contenuto; 0 solo se attivi."""
+    key, key_reason = boardtoken.status(state, boardtoken.TG_BOT)
+    chat, chat_reason = boardtoken.status(state, boardtoken.TG_CHAT)
+    if key == "unsafe" or chat == "unsafe":
+        line = f"avvisi Telegram: non sicuri ({key_reason or chat_reason})"
+    elif key == "absent":
+        line = "avvisi Telegram: spenti (manca la chiave del bot)"
+    elif chat == "absent":
+        line = f"avvisi Telegram: spenti (manca la chat): {_board_command('telegram chat')}"
+    else:
+        line = TELEGRAM_ON
+    print(line, file=out)
+    return 0 if line == TELEGRAM_ON else 1
+
+
+def telegram_remove(state, *, stdin, ask, out, err) -> int:
+    """`board telegram remove`: cancella la chiave del bot e la chat, con la conferma `sì`."""
+    if not stdin.isatty():
+        print(_no_tty("board telegram remove"), file=err)
+        return 1
+    try:
+        answer = ask("cancellare la chiave del bot e la chat di Telegram? Scrivi sì per "
+                     "confermare: ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer.strip().lower() not in CONFIRM:
+        print("annullato: niente cancellato", file=out)
+        return 1
+    code, removed = 0, False
+    for spec, done in ((boardtoken.TG_BOT, "chiave del bot cancellata"),
+                       (boardtoken.TG_CHAT, "chat cancellata")):
+        try:
+            if boardtoken.remove(state, spec):
+                print(done, file=out)
+                removed = True
+        except (boardtoken.TokenPathError, OSError) as e:
+            print(f"rifiuto: file {spec.what} non cancellato: {e}", file=err)
+            code = 1
+    if not removed and code == 0:
+        print("avvisi Telegram: chiave del bot e chat assenti, niente da cancellare", file=out)
+    return code
 
 
 _BLOCK_LINES = {

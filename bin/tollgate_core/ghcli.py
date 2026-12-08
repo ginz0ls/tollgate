@@ -57,8 +57,10 @@ TOKEN_HOST = "github.com"
 REDACTED = "[token]"
 # Le forme dei token di GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`): almeno 16
 # caratteri dopo il prefisso, così le parole corte restano leggibili. Nessun confine a sinistra: una
-# forma attaccata a ciò che la precede (`%20` di un URL, una lettera) si redige lo stesso.
-_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
+# forma attaccata a ciò che la precede (`%20` di un URL, una lettera) si redige lo stesso. Con la
+# stessa regola la forma di una chiave del bot di Telegram (C4b, decisione 29: `<cifre>:<resto>`,
+# almeno 5 cifre e 30 caratteri dopo i due punti), che starebbe nell'URL `.../bot<chiave>/...`.
+_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}|\d{5,}:[A-Za-z0-9_-]{30,}")
 
 # Classi d'errore di `call` (decisione 8). `rejected` solo da una lista chiusa; il resto è
 # `transient`. `NOT_FOUND` è il `type` che la sonda ha visto a HTTP 200 per un id inesistente o del
@@ -99,7 +101,8 @@ class Secret:
 
 
 def redact(text: str, secrets: tuple[Secret, ...] = ()) -> str:
-    """`text` con `[token]` al posto dei valori di `secrets` e di ogni forma di token di GitHub."""
+    """`text` con `[token]` al posto dei valori di `secrets` e di ogni forma di token di GitHub o di
+    chiave del bot di Telegram."""
     for value in sorted((s.reveal() for s in secrets), key=len, reverse=True):
         if value:
             text = text.replace(value, REDACTED)

@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import TempState
-from tollgate_core import boardtoken, ghcli
+from tollgate_core import boardtoken, ghcli, paths
 from tollgate_core.paths import State
 
 TOKEN = "PROVA-123"
@@ -359,6 +359,136 @@ class TestModeTest(HomeCase):
                     boardtoken.remove(self.state)
                 self.assertTrue(real.read_text() == TOKEN, "file vero cambiato")
                 self.assertEqual(sorted(p.name for p in real.parent.iterdir()), ["board-token"])
+
+
+def bot_key() -> str:
+    """La chiave del bot dei test, costruita a pezzi: mai una forma di chiave come letterale."""
+    return "123456" + ":" + "A" * 34
+
+
+CHAT = "424242"
+
+
+class TelegramSpecsTest(HomeCase):
+    """C4b, decisione 27: la chiave del bot e la chat con lo stesso disegno del token."""
+
+    def setUp(self):
+        super().setUp()
+        for spec in (boardtoken.TG_BOT, boardtoken.TG_CHAT):
+            os.environ.pop(spec.env, None)
+
+    def test_specs_share_rules(self):
+        specs = {boardtoken.BOARD: TOKEN, boardtoken.TG_BOT: bot_key(),
+                 boardtoken.TG_CHAT: CHAT}
+        self.assertEqual(boardtoken.BOARD.name, boardtoken.TOKEN_NAME)
+        self.assertEqual(boardtoken.BOARD.env, boardtoken.TOKEN_ENV)
+        self.assertEqual(len({s.name for s in specs}), 3)
+        self.assertEqual(len({s.env for s in specs}), 3)
+        real_dir = self.home / ".config" / "tollgate"
+        for spec, value in specs.items():
+            with self.subTest(spec=spec.env):
+                self.assertIn(spec.env, paths.TEST_ENVS)
+                self.assertEqual(boardtoken.default_token_path(spec), real_dir / spec.name)
+                path = self.tokdir / spec.name
+                os.environ[spec.env] = str(path)
+                self.assertEqual(boardtoken.token_path(self.state, spec), path)
+                self.assertEqual(boardtoken.status(self.state, spec), ("absent", None))
+                self.tokdir.mkdir(mode=0o700, exist_ok=True)
+                (self.tokdir / (spec.name + ".resto")).write_text("resto")
+                boardtoken.write(self.state, value, spec)
+                self.assertEqual(stat.S_IMODE(os.lstat(self.tokdir).st_mode), 0o700)
+                self.assertEqual(stat.S_IMODE(os.lstat(path).st_mode), 0o600)
+                self.assertFalse((self.tokdir / (spec.name + ".resto")).exists())
+                self.assertEqual(boardtoken.status(self.state, spec), ("present", None))
+                got = boardtoken.read(self.state, spec)
+                self.assertIsInstance(got, ghcli.Secret)
+                self.assertTrue(got.reveal() == value, "valore letto diverso")
+                os.chmod(path, 0o644)
+                self.assertEqual(boardtoken.status(self.state, spec), ("unsafe", "mode"))
+                self.assertIsNone(boardtoken.read(self.state, spec))
+                os.chmod(path, 0o600)
+                path.write_text("x y")
+                self.assertIsNone(boardtoken.read(self.state, spec), "contenuto rifiutato da check")
+                self.assertTrue(boardtoken.remove(self.state, spec))
+                self.assertFalse(boardtoken.remove(self.state, spec))
+                with self.assertRaises(ValueError):
+                    boardtoken.write(self.state, "", spec)
+                self.assertFalse(path.exists())
+                # ogni file ha la sua variabile: senza la loro, gli altri restano assenti
+                for other in specs:
+                    if other is not spec:
+                        self.assertIsNone(boardtoken.token_path(self.state, other))
+                os.environ.pop(spec.env)
+        # il token delle bacheche resta quello di sempre, senza `spec`
+        self.use_path()
+        boardtoken.write(self.state, TOKEN)
+        self.assertEqual(boardtoken.status(self.state), ("present", None))
+        self.assertEqual(sorted(p.name for p in self.tokdir.iterdir()), ["board-token"])
+
+    def test_tg_files_test_mode_never_real(self):
+        for spec, value in ((boardtoken.TG_BOT, bot_key()), (boardtoken.TG_CHAT, CHAT)):
+            real = boardtoken.default_token_path(spec)
+            real.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            real.write_text(value)
+            os.chmod(real, 0o600)
+            link_dir = self.dir / ("l-" + spec.env)
+            link_dir.mkdir()
+            link = link_dir / spec.name
+            link.symlink_to(real)
+            dir_link = self.dir / ("d-" + spec.env)
+            dir_link.symlink_to(real.parent)
+            dotted = str(real.parent) + "/./" + spec.name
+            # il file del token delle bacheche nella cartella di test non porta la chiave altrove
+            os.environ[boardtoken.TOKEN_ENV] = str(self.path)
+            for raw in (None, str(real), dotted, str(link), str(dir_link / spec.name),
+                        str(real.parent / "sub" / spec.name), str(self.tokdir / "altro-nome")):
+                with self.subTest(spec=spec.env, raw=raw):
+                    if raw is None:
+                        os.environ.pop(spec.env, None)
+                    else:
+                        os.environ[spec.env] = raw
+                    self.assertIsNone(boardtoken.token_path(self.state, spec))
+                    self.assertEqual(boardtoken.status(self.state, spec), ("absent", None))
+                    self.assertIsNone(boardtoken.read(self.state, spec))
+                    with self.assertRaises(boardtoken.TokenPathError):
+                        boardtoken.write(self.state, value, spec)
+                    with self.assertRaises(boardtoken.TokenPathError):
+                        boardtoken.remove(self.state, spec)
+                    self.assertTrue(real.read_text() == value, "file vero cambiato")
+            os.environ.pop(spec.env, None)
+        self.assertEqual(sorted(p.name for p in boardtoken.default_token_path().parent.iterdir()),
+                         sorted([boardtoken.TG_BOT.name, boardtoken.TG_CHAT.name]))
+        # fuori dal modo di test il percorso è quello vero, mai la variabile
+        os.environ[boardtoken.TG_BOT.env] = str(self.tokdir / boardtoken.TG_BOT.name)
+        real_state = State(self.dir / "stato", False)
+        self.assertEqual(boardtoken.token_path(real_state, boardtoken.TG_BOT),
+                         boardtoken.default_token_path(boardtoken.TG_BOT))
+
+    def test_bot_key_checks(self):
+        key = bot_key()
+        self.assertEqual(boardtoken.check_bot_key(key), (None, None))
+        self.assertEqual(boardtoken.check_bot_key("1" + ":" + "a-_9"), (None, None))
+        cases = [("", "empty"), (" " + key, "shape"), (key + " ", "shape"),
+                 (key.replace("A", " ", 1), "shape"), (key + "/x", "shape"), (key + "?x", "shape"),
+                 (key + "#x", "shape"), (key + "è", "shape"), (key.replace(":", ""), "shape"),
+                 ("ab" + key, "shape"), (":" + "A" * 34, "shape"), ("123456:", "shape"),
+                 (key + "\n", "shape"), ("١٢" + ":" + "A" * 34, "shape"),
+                 ("123456" + ":" + "A" * 249, "too_long")]
+        self.assertEqual(len("123456" + ":" + "A" * 248), boardtoken.TOKEN_MAX_LEN)
+        self.assertEqual(boardtoken.check_bot_key("123456" + ":" + "A" * 248), (None, None))
+        for value, refusal in cases:
+            with self.subTest(refusal=refusal, size=len(value)):
+                self.assertEqual(boardtoken.check_bot_key(value), (refusal, None))
+
+    def test_chat_checks(self):
+        for good in (CHAT, "-1001234", "7"):
+            with self.subTest(good=good):
+                self.assertEqual(boardtoken.check_chat(good), (None, None))
+        for value, refusal in (("", "empty"), ("abc", "shape"), ("42 42", "shape"),
+                               ("4.2", "shape"), ("-", "shape"), ("٤٢", "shape"),
+                               ("1" * 21, "shape"), ("1" * 300, "too_long")):
+            with self.subTest(refusal=refusal, value=value[:8]):
+                self.assertEqual(boardtoken.check_chat(value), (refusal, None))
 
 
 if __name__ == "__main__":

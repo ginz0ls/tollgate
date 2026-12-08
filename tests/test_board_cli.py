@@ -576,6 +576,193 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual(empty.db_path.read_bytes(), b"")
 
 
+def bot_key() -> str:
+    """La chiave del bot dei test, costruita a pezzi: mai una forma di chiave come letterale."""
+    return "123456" + ":" + "A" * 34
+
+
+CHAT = "424242"
+
+
+class TelegramCase(BoardCase):
+    """`board telegram set|status|remove` (C4b, decisione 27): i due file solo nelle variabili
+    di test, in una cartella temporanea."""
+
+    def setUp(self):
+        super().setUp()
+        self.key_path = self.tmp / "conf" / boardtoken.TG_BOT.name
+        self.chat_path = self.tmp / "conf" / boardtoken.TG_CHAT.name
+        env = mock.patch.dict(os.environ, {boardtoken.TG_BOT.env: str(self.key_path),
+                                           boardtoken.TG_CHAT.env: str(self.chat_path)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def set_key(self, value=None, *, tty=True):
+        return board_cli.telegram_set(self.state, stdin=Tty(tty),
+                                      ask=asker(bot_key() if value is None else value),
+                                      out=self.out, err=self.err)
+
+    def put_chat(self, value=CHAT):
+        boardtoken.write(self.state, value, boardtoken.TG_CHAT)
+
+    def remove(self, *answers, tty=True):
+        return board_cli.telegram_remove(self.state, stdin=Tty(tty), ask=asker(*answers),
+                                         out=self.out, err=self.err)
+
+    def status(self):
+        self.reset()
+        code = board_cli.telegram_status(self.state, out=self.out)
+        return code, self.out.getvalue()
+
+
+class TelegramTest(TelegramCase):
+    def test_telegram_set_needs_tty(self):
+        code = self.set_key(AssertionError("ask chiamato"), tty=False)
+        self.assertEqual(code, 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board telegram set", self.err.getvalue())
+        self.assertNotIn("board token", self.err.getvalue())
+        self.assertEqual(self.out.getvalue(), "")
+        self.assertFalse(self.key_path.exists())
+        # D12: `_no_tty` prende il comando intero, anche per il token
+        self.reset()
+        self.assertEqual(self.set_token(tty=False), 1)
+        self.assertIn("board token set", self.err.getvalue())
+
+    def test_telegram_set_writes_file(self):
+        self.assertEqual(self.set_key(), 0, self.text())
+        self.assertTrue(self.key_path.read_text() == bot_key(), "contenuto diverso")
+        self.assertEqual(stat.S_IMODE(self.key_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.key_path.parent.stat().st_mode), 0o700)
+        self.assertIn("chiave del bot salvata", self.out.getvalue())
+        self.assertFalse(self.chat_path.exists())
+        self.assertFalse(self.path.exists(), "toccato il file del token")
+        self.assertFalse(self.state.db_path.exists())
+        for value, needle in (("", "vuota"), ("123456" + ":" + "A" * 249, "255"),
+                              ("ab" + bot_key(), "forma"), (bot_key() + "/x", "forma"),
+                              (bot_key() + " ", "forma")):
+            with self.subTest(needle=needle, size=len(value)):
+                self.reset()
+                self.assertEqual(self.set_key(value), 1)
+                self.assertIn(needle, self.err.getvalue())
+                self.assertFalse(value and value in self.text(), "valore in un'uscita")
+                self.assertTrue(self.key_path.read_text() == bot_key(), "chiave sovrascritta")
+        for exc in (EOFError(), KeyboardInterrupt()):
+            with self.subTest(exc=type(exc).__name__):
+                self.reset()
+                self.assertEqual(self.set_key(exc), 1)
+                self.assertIn("non salvata", self.err.getvalue())
+        os.environ.pop(boardtoken.TG_BOT.env)
+        self.reset()
+        self.assertEqual(self.set_key(), 1)
+        self.assertIn("rifiuto", self.err.getvalue())
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_telegram_status_lines(self):
+        program = paths.program_command(db.BIN_PATH)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chiave del bot)\n"))
+        self.put_chat()
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chiave del bot)\n"))
+        self.chat_path.unlink()
+        self.assertEqual(self.set_key(), 0)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chat): "
+                                            f"{program} board telegram chat\n"))
+        self.put_chat()
+        self.assertEqual(self.status(), (0, "avvisi Telegram: attivi\n"))
+        os.chmod(self.chat_path, 0o644)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: non sicuri (mode)\n"))
+        os.chmod(self.chat_path, 0o600)
+        self.key_path.unlink()
+        self.key_path.symlink_to(self.chat_path)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: non sicuri (symlink)\n"))
+        self.key_path.unlink()
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chiave del bot)\n"))
+        # solo `lstat`: il contenuto non si apre
+        self.assertEqual(self.set_key(), 0)
+
+        def refuse_open(*a, **kw):
+            raise AssertionError("status ha aperto un file")
+        with mock.patch("builtins.open", refuse_open), mock.patch.object(os, "open", refuse_open):
+            self.assertEqual(self.status(), (0, "avvisi Telegram: attivi\n"))
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_telegram_remove_both(self):
+        self.assertEqual(self.set_key(), 0)
+        self.put_chat()
+        self.reset()
+        self.assertEqual(self.remove(AssertionError("ask chiamato"), tty=False), 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board telegram remove", self.err.getvalue())
+        self.assertEqual(self.out.getvalue(), "")
+        for answer in ("no", "", EOFError(), KeyboardInterrupt(), "si", "SI"):
+            with self.subTest(answer=answer):
+                self.reset()
+                self.assertEqual(self.remove(answer), 1)
+                self.assertTrue(self.key_path.exists() and self.chat_path.exists())
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0, self.text())
+        self.assertFalse(self.key_path.exists())
+        self.assertFalse(self.chat_path.exists())
+        self.assertIn("chiave del bot cancellata", self.out.getvalue())
+        self.assertIn("chat cancellata", self.out.getvalue())
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0)
+        self.assertIn("assenti, niente da cancellare", self.out.getvalue())
+        # solo la chat: si cancella lo stesso
+        self.put_chat()
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0)
+        self.assertFalse(self.chat_path.exists())
+        self.assertEqual(self.out.getvalue(), "chat cancellata\n")
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_telegram_outputs_never_contain_key(self):
+        key = bot_key()
+        self.set_key()
+        board_cli.telegram_status(self.state, out=self.out)
+        self.set_key(key + " ")
+        self.set_key(key + "/x")
+        self.set_key(key, tty=False)
+        self.put_chat()
+        board_cli.telegram_status(self.state, out=self.out)
+        os.chmod(self.key_path, 0o644)
+        board_cli.telegram_status(self.state, out=self.out)
+        os.chmod(self.key_path, 0o600)
+        self.remove("sì")
+        codes = []
+        for argv in (["board", "telegram", "status"], ["board", "telegram", "set"],
+                     ["board", "telegram", "remove"]):
+            code, out, err = CliWiringTest.run_main(self, *argv)
+            codes.append(code)
+            self.out.write(out)
+            self.err.write(err)
+        self.assertEqual(codes, [1, 1, 1])
+        self.assertFalse(key in self.text(), "la chiave è comparsa in un'uscita")
+        self.assertFalse(key.split(":")[1] in self.text(), "parte della chiave in un'uscita")
+        self.assertFalse(CHAT in self.text(), "la chat è comparsa in un'uscita")
+
+
+class TelegramCliTest(TelegramCase):
+    run_main = CliWiringTest.run_main
+
+    def test_telegram_commands_dispatch_without_db(self):
+        """D12: il ramo `telegram` di `cli._board` viene prima dell'apertura del DB."""
+        self.assertEqual(self.run_main("board", "telegram", "status"),
+                         (1, "avvisi Telegram: spenti (manca la chiave del bot)\n", ""))
+        for sub in ("set", "remove"):
+            with self.subTest(sub=sub):
+                code, out, err = self.run_main("board", "telegram", sub)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f"board telegram {sub}", err)
+                self.assertIn("serve un terminale", err)
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                cli.main(["board", "telegram"])
+        with mock.patch.object(db, "open_db", side_effect=AssertionError("DB aperto")):
+            self.assertEqual(self.run_main("board", "telegram", "status")[0], 1)
+        self.assertFalse(self.state.db_path.exists())
+        self.assertFalse(self.key_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

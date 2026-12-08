@@ -393,6 +393,22 @@ class SecretTest(unittest.TestCase):
                 self.assertEqual(got, "a " + before + "[token] b")
         self.assertEqual(ghcli.redact("x" + "gh" + "p_" + "C" * 15), "x" + "gh" + "p_" + "C" * 15)   # il minimo di 16
 
+    def test_redact_telegram_shape(self):
+        """C4b, decisione 29: la forma di una chiave del bot si redige come un token."""
+        key = "123456" + ":" + "A" * 34
+        for text, want in (("x " + key + " y", "x [token] y"),
+                           ("bot" + key + "/sendMessage", "bot[token]/sendMessage"),
+                           ("12345" + ":" + "b-_9" * 8, "[token]"),
+                           ("a" + key, "a[token]")):
+            with self.subTest(size=len(text)):
+                got = ghcli.redact(text)
+                self.assertFalse(key in got, "la chiave non è redatta")
+                self.assertEqual(got, want)
+        for text in ("1234" + ":" + "A" * 34, "123456" + ":" + "A" * 29, "ore 12:30:45",
+                     "issue 123456: titolo"):
+            with self.subTest(keep=text[:12]):
+                self.assertEqual(ghcli.redact(text), text)
+
     def test_empty_secret_is_refused(self):
         # un token vuoto farebbe usare a `gh` le credenziali dell'agente
         with self.assertRaises(ValueError):

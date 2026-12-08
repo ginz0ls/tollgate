@@ -244,6 +244,14 @@ class StringsTest(unittest.TestCase):
         # La forma dei token è la stessa che `ghcli.redact` toglie dai messaggi.
         self.assertEqual(outbound._TOKEN_SHAPE.pattern, ghcli._TOKEN_SHAPE.pattern)
 
+    def test_token_shapes_equal(self):
+        """C4b, decisione 29: le due forme sono uguali e comprendono la chiave del bot."""
+        self.assertEqual(outbound._TOKEN_SHAPE.pattern, ghcli._TOKEN_SHAPE.pattern)
+        key = "123456" + ":" + "A" * 34
+        self.assertEqual(title("chiave " + key), ["token"])
+        self.assertEqual(title("ore 12:30, issue 123456: fatto"), [])
+        self.assertEqual(ghcli.redact(key), ghcli.REDACTED)
+
     def test_links_and_routes_pass(self):
         for text in ("https://github.com/utente-finto/r/issues/3", "https://github.com/utente-finto/r/pull/4",
                      "https://github.com/o/macchina-finta/pull/4", "vedi https://github.com/o/r/issues/3.",
