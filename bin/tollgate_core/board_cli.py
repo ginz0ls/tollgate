@@ -209,10 +209,11 @@ CHAT_TEST_TEXT = "tollgate: avvisi attivi"
 
 def _shown(value) -> str:
     """Un campo di Telegram da mostrare: senza caratteri di controllo né di formato (sequenze di
-    escape del terminale, inversioni di direzione), spazi uniti, al più `CHAT_SHOWN_MAX`."""
+    escape del terminale, inversioni di direzione) né surrogati solitari (che il terminale non
+    codifica), spazi uniti, al più `CHAT_SHOWN_MAX`."""
     if not isinstance(value, str):
         return ""
-    text = "".join(" " if unicodedata.category(c) in ("Cc", "Cf") else c for c in value)
+    text = "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Cs") else c for c in value)
     return " ".join(text.split())[:CHAT_SHOWN_MAX]
 
 

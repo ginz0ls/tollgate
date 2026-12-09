@@ -761,9 +761,16 @@ class ReopenTest(ChannelCase):
         _, sent = self.put("assignee", {"issue": 7, "on": "yes"})
         ghqueue.mark_done(self.conn, self.ident(sent), 1, {"number": 7}, now=T0)
         _, waiting = self.put("prova_tg", {"issue": 12})
-        _, lost = self.put("prova_tg", {"issue": 13}, issue=13)
+        # Tra gli avvisi abbandonati contano solo quelli di un lavoro aperto (minore 58 della revisione finale).
+        insert = ("INSERT INTO work_items (repo_key, issue, level, phase, created, updated) "
+                  "VALUES (?, ?, 'L1', ?, 'x', 'x')")
+        open_work = self.conn.execute(insert, (REPO, 13, "plan")).lastrowid
+        closed_work = self.conn.execute(insert, (REPO, 16, "closed")).lastrowid
+        _, lost = self.put("prova_tg", {"issue": 13}, issue=13, work=open_work)
+        _, gone = self.put("prova_tg", {"issue": 16}, issue=16, work=closed_work)
         _, mailed = self.put("prova_tg", {"issue": 14}, issue=14)
         ghqueue.abandon(self.conn, self.ident(lost), now=T0)
+        ghqueue.abandon(self.conn, self.ident(gone), now=T0)
         # Un avviso mandato dopo l'ultima scritta su GitHub non è «l'ultima scritta».
         ghqueue.mark_done(self.conn, self.ident(mailed), 1, {"sent": True}, now=T0 + timedelta(hours=1))
         s = ghqueue.summary(self.conn, now=T0, token="present")

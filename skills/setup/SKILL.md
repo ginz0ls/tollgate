@@ -29,6 +29,7 @@ disable-model-invocation: true
    - di' all'utente che gli avvisi sono facoltativi: quando un lavoro aspetta lui, tollgate gli assegna già l'issue su GitHub; con Telegram riceve anche un messaggio dopo 2 minuti;
    - se li vuole, rimandalo alla sezione «Telegram» di `docs/uso/bacheche.md` (nella cartella del plugin, `<radice>/docs/uso/bacheche.md`), con i passi da fare da sé, uno per volta: un bot nuovo solo per tollgate con @BotFather, poi `board telegram set` e `board telegram chat` in un suo terminale, non in questa chat, poi di nuovo `board telegram status`. Non eseguire nessuno di quei passi;
    - se la riga dice che manca il token delle bacheche, o che non è sicuro, prima va sistemato il passo 5: senza token nessun avviso parte;
+   - con `non sicuri (<motivo>)` il file della chiave o della chat, o la loro cartella, hanno una forma o dei permessi sbagliati: con `symlink` o `mode` `board telegram remove` e poi `board telegram set` e `board telegram chat`, nel suo terminale, riscrivono i file come servono; con `not_file` (una cartella al posto del file), `owner`, `dir` o `dir_mode` va sistemato prima il percorso a mano. Non eseguire nessuno di quei passi;
    - Non incollare mai la chiave nella chat di Claude: se succede, si crea un bot nuovo (o si revoca la chiave con @BotFather) e si rifanno i passi.
    Questo passo non blocca il setup.
 

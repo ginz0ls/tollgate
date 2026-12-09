@@ -551,6 +551,33 @@ class NotifySafetyTest(NotifierCase):
         self.assertEqual(self.loop(), NR())
         self.assertEqual(self.sends(), [])
 
+    def test_abandoned_notify_of_closed_work_not_counted(self):
+        """Minore 58 (O1 della revisione finale): un avviso abbandonato conta (in `summary` e nella riga d'avvio) solo
+        finché il suo lavoro è aperto; alla chiusura del lavoro la riga sparisce."""
+        self.ask()
+        self.fail_next(401, 401, 401)
+        self.assertEqual(self.loop().abandoned, 1)
+        self.assertEqual(self.row()["state"], "abandoned")
+        summary = ghqueue.summary(self.lab.conn, now=self.clock[0], token="present")
+        self.assertEqual(summary["notify"], {"pending": 0, "abandoned": 1})        # controllo positivo
+        self.assertIn("1 avviso Telegram non mandato", session.queue_line(summary, "prog"))
+        phases.set_phase(self.lab.conn, self.state, self.lab.work, "closed", "abandoned",
+                         now=self.clock[0] + timedelta(seconds=30))
+        summary = ghqueue.summary(self.lab.conn, now=self.clock[0] + timedelta(days=30), token="present")
+        self.assertEqual(summary["notify"], {"pending": 0, "abandoned": 0})
+        self.assertIsNone(session.queue_line(summary, "prog"))
+
+    def test_foreign_repo_queued_notify_not_sent(self):
+        """F3 della revisione finale (decisione 18): la `notify` entra in coda con le scritture della scheda; lo
+        svuotatore segna il repo come di un altro account; alla scadenza l'avviso non parte (`ended`), come non ne
+        arrivano più dopo."""
+        self.ask()
+        self.assertEqual(self.row()["state"], "pending")
+        ghqueue.set_foreign(self.lab.conn, REPO, now=self.clock[0])
+        self.assertEqual(self.loop(), NR(skipped=1))
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(json.loads(self.row()["result"]), {"sent": False, "reason": "ended"})
+
     def test_notify_replace_one_row_per_work(self):
         revs = []
         for n in range(10):

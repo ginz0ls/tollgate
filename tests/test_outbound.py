@@ -279,6 +279,20 @@ class StringsTest(unittest.TestCase):
         # Limite dichiarato (decisione 19): attaccato a un `:` un percorso passa.
         self.assertEqual(title("casa:/tmp/a"), [])
 
+    def test_notify_link_carries_account_and_repo(self):
+        """F1 della revisione finale: nell'avviso su Telegram il nome dell'account e del repo passano sempre, dentro il
+        link, anche quando contengono il nome utente o il nome del computer (scelta dell'utente del 30/11/2026); fuori
+        dal link gli stessi nomi si fermano."""
+        forbidden = outbound.Forbidden(home="/home/casa-finta", host="pc-finto", user="utente-finto")
+        for owner, repo in (("prova", "utente-finto"), ("prova", "utente-finto-app"), ("utente-finto", "flow"),
+                            ("prova", "pc-finto")):
+            with self.subTest(owner=owner, repo=repo):
+                text = boardview.notify_text(owner, repo, 7, "decision")
+                self.assertIn(f"https://github.com/{owner}/{repo}/issues/7", text)
+                self.assertEqual(outbound.check_text(text, forbidden), [])
+        self.assertEqual(outbound.check_text("tollgate: utente-finto/flow", forbidden), ["user"])
+        self.assertEqual(outbound.check_text("tollgate: su pc-finto", forbidden), ["host"])
+
     def test_host_key_anywhere(self):
         self.assertIn(outbound.Problem("value", "host"),
                       outbound.check("field_value", {**GOOD["field_value"], "value": {"host": "x"}}, F))

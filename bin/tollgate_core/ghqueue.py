@@ -535,7 +535,8 @@ def summary(conn, *, now, token: str) -> dict:
     """Lo stato della coda per la fotografia e i comandi (decisione 21 di C4a); `token` è lo stato di
     `boardtoken.status` (`present`, `absent`, `unsafe`). Senza token la coda è `off` e il blocco non interessa (D23).
     `pending`, `due`, `abandoned` e `last_done_at` sono del canale `github`; `notify` conta le voci `telegram`
-    (C4b, decisione 24). Solo `SELECT`."""
+    (C4b, decisione 24), e tra le abbandonate solo quelle di un lavoro ancora aperto: un avviso perso di un lavoro
+    chiuso non serve più a nessuno, e senza questo la riga d'avvio non sparirebbe mai (minore 58). Solo `SELECT`."""
     state, reason = _token_state(token)
     until = None
     counts = {"github": {}, "telegram": {}}
@@ -547,7 +548,11 @@ def summary(conn, *, now, token: str) -> dict:
     where, params = _in_channel("github")
     last_done = conn.execute(f"SELECT max(updated_at) FROM gh_queue WHERE state = 'done' AND result IS NOT ? "
                              f"AND {where}", (_dump(FOREIGN_RESULT), *params)).fetchone()[0]
-    notify = {"pending": counts["telegram"].get("pending", 0), "abandoned": counts["telegram"].get("abandoned", 0)}
+    where, params = _in_channel("telegram")
+    lost = conn.execute(f"SELECT count(*) FROM gh_queue AS q WHERE state = 'abandoned' AND {where} AND EXISTS "
+                        f"(SELECT 1 FROM work_items AS w WHERE w.id = q.work AND w.phase <> 'closed')",
+                        params).fetchone()[0]
+    notify = {"pending": counts["telegram"].get("pending", 0), "abandoned": lost}
     if state == "on":
         active = active_block(conn, now=now)
         if active is not None:

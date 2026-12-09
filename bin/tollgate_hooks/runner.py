@@ -226,10 +226,12 @@ def _kick(conn, state, now, *, urgent: bool = False) -> None:
 
 def _lead_seen(conn, state, event, hook_event: str, now) -> None:
     """L'ora di un hook del coordinatore (C4b-2, D1): solo un hook senza `agent_id` che non è
-    `SubagentStop` supera un veto degli effetti sulle bacheche. Solo con il token presente (un
-    `lstat`): chi non usa le bacheche non paga la scrittura. Come per `refresh`, un errore va in
-    `board-errors.log` e l'esito dell'hook non cambia."""
-    if event.agent_id or hook_event == "SubagentStop":
+    `SubagentStop` né `UserPromptSubmit` supera un veto degli effetti sulle bacheche. A Python un
+    `UserPromptSubmit` arriva solo con `<task-notification>` (il wrapper ferma gli altri): è la fine
+    di un subagente in background, il suo ritorno, non un sì (Q1 della revisione finale). Solo con
+    il token presente (un `lstat`): chi non usa le bacheche non paga la scrittura. Come per
+    `refresh`, un errore va in `board-errors.log` e l'esito dell'hook non cambia."""
+    if event.agent_id or hook_event in ("SubagentStop", "UserPromptSubmit"):
         return
     try:
         from tollgate_core import boards, boardtoken

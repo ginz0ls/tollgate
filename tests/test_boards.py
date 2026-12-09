@@ -891,6 +891,25 @@ class HookTest(BoardsCase):
         # L'ora del coordinatore è ancora quella del suo ultimo hook, prima del veto.
         self.assertEqual(meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session), lead)
 
+    def test_task_notification_keeps_effect_wait(self):
+        """Q1 della revisione finale (scelta dell'utente del 07/12/2026): la fine di un subagente in background arriva
+        al coordinatore come `UserPromptSubmit` con `<task-notification>`, senza `agent_id`; è il ritorno del
+        subagente, non un sì: l'attesa del veto resta e l'ora del coordinatore non si scrive."""
+        lab = self.lab()
+        self.kicked()
+        self.subagent_veto(lab)
+        lead = meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session)
+        r = self.hook(lab, sample("UserPromptSubmit-none", session_id=lab.session, cwd=str(lab.wt),
+                                  prompt="<task-notification>fatto</task-notification>"))
+        self.assertEqual(r.exit, 0)
+        self.assertEqual(card(lab.conn)["Status"]["option"], "Aspetta te")
+        self.assertEqual(card(lab.conn)["A chi tocca"], {"text": "una tua decisione"})
+        self.assertTrue(meta(lab.conn, boards.SEEN_PREFIX + REPO)["effect_wait"])
+        self.assertEqual(meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session), lead)
+        # Controllo positivo: un atto vero del coordinatore dopo la notifica chiude l'attesa.
+        self.hook(lab, self.post_bash(lab))
+        self.assertEqual(card(lab.conn)["Status"]["option"], "In corso")
+
     def test_lead_hook_ends_effect_wait(self):
         """D1: un hook del coordinatore dopo il veto (senza eventi nuovi) lo supera, con il token presente."""
         lab = self.lab()
@@ -1420,7 +1439,10 @@ class MachineAlignTest(BoardsCase):
         self.assertNotIn(boardview.MACHINE_FIELD, boards.card_values(lab.conn, phases.get_work(lab.conn, lab.work),
                                                                      now=lab.now))
         self.request(lab)
-        self.assertNotIn("machine", align_row(lab.conn)[0])
+        # Minore 60: l'id di questa macchina va sempre nel payload dell'allineamento, solo per il confronto con
+        # `Macchina`; la scheda resta senza `Macchina` (la rivendicazione è di `start` e `adopt`).
+        self.assertEqual(align_row(lab.conn)[0]["machine"], boards.machine_id(lab.conn))
+        self.assertNotIn(boardview.MACHINE_FIELD, card(lab.conn))
         self.claim(lab)
         self.assertEqual(card(lab.conn)[boardview.MACHINE_FIELD], {"text": boards.machine_id(lab.conn)})
         payload = align_row(lab.conn)[0]
@@ -1507,6 +1529,20 @@ class MachineAlignTest(BoardsCase):
         kinds = {r[0] for r in other.conn.execute("SELECT kind FROM gh_queue WHERE issue = 7")}
         self.assertEqual(kinds, {"field_value", "assignee", "notify"})
 
+    def test_yielded_work_queued_notify_ends(self):
+        """F2 della revisione finale (decisione 25): una `notify` già in coda quando il lavoro risulta ceduto a un'altra
+        macchina non parte: il notificatore la chiude come `ended`."""
+        self.enterContext(no_network())
+        telegram_files(self)
+        telegram_fake(self)
+        lab = self.lab()
+        self.hook(lab, question_pre(lab), kick=False)
+        item = ghqueue.next_notify(lab.conn)
+        self.assertEqual((item.kind, item.work), ("notify", lab.work))
+        self.assertIsNone(boards.notify_skip(lab.conn, item, now=lab.now))          # controllo positivo
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["other_machine"]})
+        self.assertEqual(boards.notify_skip(lab.conn, item, now=lab.now), "ended")
+
     def test_align_board_missing_heals(self):
         data, log = self.fake_github()
         lab = self.lab()
@@ -1581,7 +1617,6 @@ class MachineAlignTest(BoardsCase):
             "singleSelectOptionId": option}
         self.write_gh(data, value)
         self.request(lab)
-        self.assertNotIn("machine", align_row(lab.conn)[0])
         self.drain(lab)
         self.assertEqual(align_syncs(lab.conn)[-1], [{"code": "status_moved", "action": "reported"},
                                                      {"code": "other_machine", "action": "reported"}])
@@ -1589,6 +1624,24 @@ class MachineAlignTest(BoardsCase):
         self.assertTrue(boards.ceded(lab.conn, lab.work))
         self.assertEqual((self.card_on_github(data, "Status"), self.card_on_github(data, boardview.MACHINE_FIELD)),
                          ("In revisione", "ffff0000"))
+
+    def test_unclaimed_work_does_not_yield_to_itself(self):
+        """Minore 60 (N1 della revisione finale): un lavoro non rivendicato qui la cui scheda porta in `Macchina` l'id
+        di questa stessa macchina (bacheche spente all'avvio, DB ripristinato) non cede a se stesso: nessuna
+        `other_machine`, il lavoro non è ceduto e riceve ancora le scritture."""
+        data, log = self.fake_github()
+        lab = self.lab()
+        self.refresh(lab)
+        self.drain(lab)
+        self.set_on_github(data, boardview.MACHINE_FIELD, boards.machine_id(lab.conn))
+        self.request(lab)
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn)[-1], [])
+        self.assertFalse(boards.ceded(lab.conn, lab.work))
+        self.assertEqual(boards.reported(lab.conn), {})
+        self.hook(lab, question_pre(lab), kick=False)
+        self.assertGreater(lab.conn.execute("SELECT count(*) FROM gh_queue WHERE state = 'pending' AND issue = 7")
+                           .fetchone()[0], 0)
 
     def test_ceded_closed_work_stays_ceded(self):
         """Rilievo I2: un lavoro ceduto e poi chiuso resta ceduto anche se il giro si rifà (`board_seen` non ancora

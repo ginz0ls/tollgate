@@ -532,8 +532,9 @@ def _work_tick(conn, work: int) -> int:
 
 def request_align(conn, state, cfg, work_row, *, now, session: str | None = None):
     """Mette in coda l'allineamento del lavoro (decisione 26): `issue` e `tick`; con la scheda (`[board]
-    project_board` e `has_card`) la bacheca e la colonna che la scheda deve avere; per un lavoro rivendicato l'id
-    della macchina. «Rifallo anche se è uguale»: se `submit` dà `kept` (nessun evento del lavoro dall'ultimo
+    project_board` e `has_card`) la bacheca e la colonna che la scheda deve avere; sempre l'id di questa macchina,
+    solo per il confronto con `Macchina` in `ghops.align` (minore 60: un lavoro non rivendicato cede solo a un id
+    diverso dal proprio; la rivendicazione resta quella di `claim`). «Rifallo anche se è uguale»: se `submit` dà `kept` (nessun evento del lavoro dall'ultimo
     allineamento: è cambiato GitHub) la voce chiusa si riapre, anche abbandonata. Dà il risultato di `submit`, o
     `None` se le bacheche sono spente per il repo o il payload è già stato rifiutato dal filtro."""
     repo_key, work, issue = work_row["repo_key"], work_row["id"], work_row["issue"]
@@ -544,8 +545,7 @@ def request_align(conn, state, cfg, work_row, *, now, session: str | None = None
         phase = work_row["phase"]
         payload["project"] = _project_title(repo_key)
         payload["status"] = boardview.column(phase, boardview.shown_turn(phase, wait_items(conn, work_row)))
-    if _claimed(conn, work):
-        payload["machine"] = machine_id(conn)
+    payload["machine"] = machine_id(conn)
     memory = _Refused(conn, repo_key)
     try:
         result = _submit(conn, state, cfg, "align", repo_key, issue, payload, memory, work=work, now=now,
@@ -706,12 +706,14 @@ def _telegram_on(state) -> bool:
 
 def notify_skip(conn, item, *, now, delay: float = NOTIFY_TIMES.delay) -> str | None:
     """Perché la `notify` scaduta `item` non parte (decisione 23, N4), o `None`: `ended` se il lavoro non c'è più o è
-    chiuso, se il turno mostrato non aspetta più l'utente, o se l'episodio di adesso è minore di quello della voce (la
+    chiuso, se è ceduto a un'altra macchina (decisione 25, F2 della revisione finale), se il suo repo è di un altro
+    account (`ghqueue.foreign`, decisione 18, F3), se il turno mostrato non aspetta più l'utente, o se l'episodio di adesso è minore di quello della voce (la
     cosa più nuova si è chiusa); `stale` se l'evento dell'episodio manca (archiviato) o se `now` è oltre la sua ora
     più `delay` più `NOTIFY_STALE_S`. La chiave e la chat (`no_telegram`) le guarda il notificatore. Solo `SELECT`."""
     row = conn.execute("SELECT * FROM work_items WHERE id = ?", (item.work,)).fetchone() \
         if item.work is not None else None
-    if row is None or row["phase"] == "closed":
+    if row is None or row["phase"] == "closed" or ceded(conn, row["id"]) \
+            or item.repo_key in ghqueue.foreign(conn):
         return "ended"
     items = wait_items(conn, row)
     if boardview.shown_turn(row["phase"], items) not in ("user", "decision"):

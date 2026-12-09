@@ -352,6 +352,65 @@ class DocsTest(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertNotIn(old, row)
 
+    def test_boards_page_final_review(self):
+        """Revisione finale di C4b-2: le frasi della pagina d'uso, del passo 6 di `/tollgate:setup` e della spec dopo
+        le correzioni (Q1, N1, O1, F1, F4, F6 e i minori di testo 54-57, 65-67, 71-73)."""
+        text = (USO / "bacheche.md").read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        for needle in (
+                # F1: il nome dell'account e del repo escono sempre, dentro il link
+                "passano sempre, dentro il link",
+                # F4: un altro comando nello stesso messaggio chiude subito l'attesa del veto
+                "nello stesso messaggio", "l'avviso non parte",
+                # F6: `enabled = false` dopo l'inizio di un'attesa
+                "non ferma l'avviso già in coda",
+                # Q1: la fine di un subagente in background non chiude l'attesa
+                "subagente in background",
+                # O1: quando sparisce la riga degli avvisi non mandati
+                "alla chiusura del suo lavoro",
+                # 54: il rimedio per «non sicuri»
+                "rifai i passi 2-5, che riscrivono i file",
+                # 56: a Telegram vanno anche il messaggio di prova e la lettura di `board telegram chat`
+                "anche il messaggio di prova",
+                # 57: i nomi dei due file, come quello del token
+                f"`~/.config/tollgate/{boardtoken.TG_BOT.name}`", f"`~/.config/tollgate/{boardtoken.TG_CHAT.name}`",
+                # 65: una domanda chiude l'attesa del veto ma ne apre una sua
+                "ne apre una sua",
+                # 66: quale bacheca doppia cancellare
+                "cancella quella col numero più alto",
+                # 67: la condizione per un lavoro avviato con le bacheche spente
+                "con le bacheche accese",
+                # 73: come a `Non incollare mai la chiave`: un bot nuovo o la chiave revocata
+                "creare un bot nuovo, o revocare la chiave, con @BotFather"):
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in flat, needle)
+        for old in ("non riceve avvisi (dopo tre rifiuti", "il rimedio se la chiave esce è revocarla con @BotFather",
+                    "va solo il testo dell'avviso"):
+            with self.subTest(old=old):
+                self.assertFalse(old in flat, old)
+        # 55: chi apre il DB; `set` e `remove` del token, non quelli di Telegram.
+        local = " ".join(" ".join(section(text, "### Quali comandi toccano lo stato locale")).split())
+        for needle in ("`board notify-wait`", "`board token set` e `board token remove` toccano solo il blocco"):
+            with self.subTest(local=needle):
+                self.assertTrue(needle in local, needle)
+        self.assertFalse(": `set` e `remove` toccano" in local, "set e remove senza il nome del comando")
+        # 54: il passo 6 di `/tollgate:setup` dà il rimedio per «non sicuri».
+        setup = " ".join((ROOT / "skills" / "setup" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertTrue("con `symlink` o `mode` `board telegram remove`" in setup, "rimedio del passo 6")
+        spec = " ".join(SPEC.read_text(encoding="utf-8").split())
+        for needle in ("lo avviano K1 e, al tetto di vita, il notificatore stesso",   # 71
+                       "nello stesso messaggio",                                       # F4
+                       "passano sempre, dentro il link"):                              # F1
+            with self.subTest(spec=needle):
+                self.assertTrue(needle in spec, needle)
+        for old in ("il suo `align` non ha `machine`",                                 # N1
+                    "un `UserPromptSubmit` con `<task-notification>` (un subagente in background che finisce)",  # Q1
+                    "non riceve avvisi (dopo `MAX_REJECTED`",                          # F1
+                    "da decidere nella revisione finale)",                             # O1
+                    "lo avvia solo K1"):                                               # 71
+            with self.subTest(spec_old=old):
+                self.assertFalse(old in spec, old)
+
     def test_no_page_promises_project_only(self):
         """C4b, decisione 2: il token vuole `project` e `repo`. Nessuna pagina d'uso, né il passo del token di
         `/tollgate:setup`, né i messaggi di `board_cli` e del filtro del file del token promettono ancora la

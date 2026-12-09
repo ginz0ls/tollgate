@@ -798,7 +798,7 @@ class TelegramChatTest(TelegramCase):
     def test_chat_saves_and_sends_test(self):
         self.assertEqual(self.set_key(), 0)
         name = "\x1b[2J\x1b]0;titolo\x07Ada"
-        last = "Lovelace\x1b[31m\r\n" + "‮" + "N" * 5000
+        last = "Lovelace\x1b[31m\r\n" + "\u202e" + "N" * 5000
         username = "ada_" + "u" * 5000
         text = "\x1b[1;1H\x08ultimo " + "T" * 5000
         self.use_fake([_update(1, text="vecchio", first_name="Ada"),
@@ -847,6 +847,17 @@ class TelegramChatTest(TelegramCase):
                                      f"nome della chat in {f.name}")
         self.assertFalse((self.ts.dir / ghdrain.ERRORS_LOG).exists())
         self.assertFalse(self.state.db_path.exists())
+
+    def test_chat_shown_without_surrogates(self):
+        """Minore 25: chiunque può scrivere al bot; un surrogato solitario (categoria `Cs`, arriva da un `\\ud800` nel
+        JSON) nel nome o nel messaggio non arriva al terminale, dove la codifica in UTF-8 fallirebbe."""
+        self.assertEqual(board_cli._shown("Ada\ud800 Love\udfffl"), "Ada Love l")
+        self.assertEqual(self.set_key(), 0)
+        self.use_fake([_update(1, text="ciao\ud83d", first_name="Ada\udc00", last_name="Lovelace")])
+        self.assertEqual(self.chat("sì"), 0, self.text())
+        shown = self.out.getvalue()
+        self.assertFalse(any(unicodedata.category(c) == "Cs" for c in shown), "surrogato in un'uscita")
+        shown.encode("utf-8")
 
     def test_chat_send_failure_after_save(self):
         self.assertEqual(self.set_key(), 0)
@@ -977,9 +988,11 @@ class AlignCommandTest(BoardsCase):
         self.assertLess(max(sets), read)
         self.assertIn("bacheche: #7: issue_closed, da guardare", self.out.getvalue())
         self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
-        # `board align` non rivendica: niente `Macchina`.
-        self.assertNotIn("machine", json.loads(lab.conn.execute(
-            "SELECT payload FROM gh_queue WHERE kind = 'align'").fetchone()[0]))
+        # `board align` non rivendica: il lavoro non è segnato come rivendicato, e l'id di questa macchina sta nel
+        # payload solo per il confronto con `Macchina` (minore 60 della revisione finale).
+        self.assertEqual(json.loads(lab.conn.execute(
+            "SELECT payload FROM gh_queue WHERE kind = 'align'").fetchone()[0])["machine"], boards.machine_id(lab.conn))
+        self.assertNotIn(str(lab.work), boards._meta(lab.conn, boards.CLAIMED_KEY) or {})
 
     def test_board_align_twice_rereads(self):
         lab = self.case.lab()

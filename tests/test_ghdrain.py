@@ -1824,9 +1824,10 @@ class HookDoesNotWaitTest(DrainCase):
     fake_time = False
 
     def test_hook_does_not_wait_for_drain(self):
-        # Una voce `assignee` scaduta: `Viewer`, due `issue_get` e `assignees_add`, 7 s ciascuna (sotto
-        # `CALL_TIMEOUT_S`; il hook deve finire in meno di 8 s, lo svuotatore entro i 40 s dell'attesa).
-        self.update(sleep_s=7)
+        # Una voce `assignee` scaduta: `Viewer`, due `issue_get` e `assignees_add`, 3 s ciascuna (sotto
+        # `CALL_TIMEOUT_S`; il hook deve finire in meno di 8 s, lo svuotatore entro i 40 s dell'attesa: 12 s di
+        # chiamate lasciano margine sotto carico, minore 9).
+        self.update(sleep_s=3)
         ident = self.queue("assignee", {"issue": 7, "on": "yes"})
         toml = 'schema_version = 1\n[gate]\nmode = "protected"\n'
         repo, _, _ = make_origin_repo(self.tmp / "r", {"a.txt": "a\n"}, toml)
@@ -2007,10 +2008,13 @@ class KickNotifierTest(DrainCase):
 
 class NotifierProcessTest(unittest.TestCase):
     """I test con processi veri del notificatore (decisione 23): stato, `HOME` e Telegram temporanei, tempi corti da
-    `TOLLGATE_NOTIFY_TIMES`, attesa al più 20 s. Ogni processo avviato finisce entro il test: alla fine si aspetta
+    `TOLLGATE_NOTIFY_TIMES`, attesa al più `WAIT_S` (un margine: quando tutto va bene non costa niente; a 20 s è
+    fallito una volta con la macchina carica, S1 della revisione finale). Ogni processo avviato finisce entro il test: alla fine si aspetta
     che i lucchetti siano liberi e che ogni avvio del notificatore abbia la sua uscita; un processo ancora vivo si
     ferma per gruppo, dal PID del suo lucchetto (D21), mai per nome. `no_network()` copre le chiamate a
     `notify_loop` nel processo del test (non i processi figli, che rispondono solo al finto a file)."""
+
+    WAIT_S = 60
 
     def setUp(self):
         self.enterContext(no_network())
@@ -2067,8 +2071,8 @@ class NotifierProcessTest(unittest.TestCase):
             return False
         return True
 
-    def settle(self, seconds=20):
-        ok = wait_for(self.quiet, seconds, step=0.1)
+    def settle(self, seconds=None):
+        ok = wait_for(self.quiet, self.WAIT_S if seconds is None else seconds, step=0.1)
         time.sleep(0.3)
         ok = ok and self.quiet()
         if not ok:
@@ -2129,7 +2133,7 @@ class NotifierProcessTest(unittest.TestCase):
             time.sleep(half - time.time())
         if time.time() < due - 0.3:
             self.assertEqual(self.sends(), [])
-        self.assertTrue(wait_for(lambda: self.sends(), 20), "nessun avviso mandato")
+        self.assertTrue(wait_for(lambda: self.sends(), self.WAIT_S), "nessun avviso mandato")
         [sent] = self.sends()
         self.assertGreaterEqual(sent["at"], due)
         self.assertEqual(sent["body"]["text"],
@@ -2146,7 +2150,7 @@ class NotifierProcessTest(unittest.TestCase):
         time.sleep(2)
         self.run_hook(question_pre(self.lab))
         self.assertTrue(wait_for(lambda: "repos/prova/flow/issues/7/assignees" in self.gh_paths()
-                                 and self.sends(), 20), "segnale o avviso mancante")
+                                 and self.sends(), self.WAIT_S), "segnale o avviso mancante")
         self.settle()
         self.assertEqual(len(self.sends()), 1)
 
@@ -2154,7 +2158,7 @@ class NotifierProcessTest(unittest.TestCase):
         self.ask_in_process()
         procs = [self.popen(), self.popen()]
         for p in procs:
-            out, err = p.communicate(timeout=20)
+            out, err = p.communicate(timeout=self.WAIT_S)
             self.assertEqual((p.returncode, out, err), (0, "", ""))
         self.assertEqual(len(self.sends()), 1)
         self.settle()
@@ -2163,14 +2167,14 @@ class NotifierProcessTest(unittest.TestCase):
         exit_file = self.root / ghdrain.NOTIFY_EXIT
         t0 = time.monotonic()
         p = self.popen()
-        out, err = p.communicate(timeout=20)
+        out, err = p.communicate(timeout=self.WAIT_S)
         self.assertEqual((p.returncode, out, err), (0, "", ""))
         self.assertLess(time.monotonic() - t0, 10, "il notificatore senza voci non è uscito subito")
         self.assertTrue(exit_file.exists())
         # Con una voce: la manda ed esce appena non ne ha altre entro `horizon`.
         self.ask_in_process()
         p = self.popen()
-        out, err = p.communicate(timeout=20)
+        out, err = p.communicate(timeout=self.WAIT_S)
         self.assertEqual((p.returncode, out, err), (0, "", ""))
         self.assertEqual(len(self.sends()), 1)
         self.assertFalse(alive(p.pid))
@@ -2209,7 +2213,7 @@ class NotifierProcessTest(unittest.TestCase):
         lock = self.root / ghdrain.NOTIFY_LOCK
         self.assertTrue(wait_for(lambda: lock.exists() and lock.read_text().strip() == str(p.pid), 10),
                         "il notificatore non ha scritto il suo PID nel lucchetto")
-        out, err = p.communicate(timeout=20)
+        out, err = p.communicate(timeout=self.WAIT_S)
         self.assertEqual((p.returncode, err), (0, ""))
         self.assertEqual(lock.read_text(), "")
 
@@ -2226,7 +2230,7 @@ class NotifierProcessTest(unittest.TestCase):
         self.assertIn("repos/prova/flow/issues/7/assignees", self.gh_paths())
         self.assertIsNone(p.poll(), "il notificatore è uscito prima della prova")
         self.lab.conn.execute("UPDATE gh_queue SET next_at = ? WHERE kind = 'notify'", (clock.fmt(clock.now()),))
-        out, err = p.communicate(timeout=20)
+        out, err = p.communicate(timeout=self.WAIT_S)
         self.assertEqual((p.returncode, err), (0, ""))
         self.assertEqual(len(self.sends()), 1)
 

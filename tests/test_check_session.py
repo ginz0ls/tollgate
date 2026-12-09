@@ -207,8 +207,9 @@ class QueueLineTest(unittest.TestCase):
         self.addCleanup(lab.close)
         put(lab.conn, 5, abandon=True)
         key = ghqueue.item_key("notify", "github.com/o/r", 5, {"issue": 5})
+        # Il lavoro della voce è aperto: un avviso perso di un lavoro chiuso non conta (minore 58).
         ghqueue._enqueue(lab.conn, "notify", "github.com/o/r", 5, {"issue": 5, "reason": "user", "episode": 1},
-                         work=None, upsert="replace", key=key, now=T0)
+                         work=lab.work, upsert="replace", key=key, now=T0)
         ident = lab.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (key,)).fetchone()[0]
         for _ in range(ghqueue.MAX_ATTEMPTS):
             ghqueue.mark_failed(lab.conn, ident, "transient", now=T0)

@@ -144,7 +144,7 @@ Una lettura prende al più 30 valori per scheda: bastano ai campi di tollgate e 
 - Una PR chiusa senza merge resta «`#n aperta`» finché il lavoro non riparte o non si chiude.
 - Dopo un merge fatto dal sito di GitHub la scheda resta in `Aspetta te` con «`#n aperta`» finché non gira `sync` di quel lavoro (o `start`, `open-pr`, `finish check`). Il rimedio è lanciare `/tollgate:sync`.
 - Una domanda chiusa con Esc tiene la scheda in `Aspetta te` finché il lavoro non riceve un atto o una sessione nuova, o non si chiude. Intanto l'issue resta assegnata, e con Telegram attivo l'avviso parte dopo 2 minuti anche se sei alla tastiera.
-- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché Claude non fa un altro comando o atto (un comando Bash, una modifica, un subagente, una domanda) o tu non approvi. Se dopo il veto Claude scrive solo testo o fa solo letture, o tu rispondi solo in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto: la tua risposta da sola non chiude l'attesa, e le letture non contano. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte. Se il comando fermato l'ha lanciato un subagente (un agente che Claude fa lavorare per sé), l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: quello che il subagente fa dopo il veto non la chiude. Il costo: un subagente che dopo il veto cambia strada e va avanti lascia la scheda in `Aspetta te`, l'issue assegnata e l'avviso in partenza dopo 2 minuti, finché il coordinatore (la sessione principale, quella con cui parli) non fa di nuovo qualcosa.
+- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché Claude non fa un altro comando o atto (un comando Bash, una modifica, un subagente) o tu non approvi; una domanda chiude l'attesa del comando ma ne apre una sua, e la scheda resta in `Aspetta te`. Se dopo il veto Claude scrive solo testo o fa solo letture, o tu rispondi solo in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto: la tua risposta da sola non chiude l'attesa, e le letture non contano. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte. Se il comando fermato l'ha lanciato un subagente (un agente che Claude fa lavorare per sé), l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: quello che il subagente fa dopo il veto non la chiude, e nemmeno la notifica con cui un subagente in background dice di aver finito (serve il comando o atto dopo del coordinatore). Il costo: un subagente che dopo il veto cambia strada e va avanti lascia la scheda in `Aspetta te`, l'issue assegnata e l'avviso in partenza dopo 2 minuti, finché il coordinatore (la sessione principale, quella con cui parli) non fa di nuovo qualcosa.
 - Con due versioni di tollgate che usano la stessa cartella di stato (per esempio un aggiornamento a metà), lo svuotamento fatto dalla versione più vecchia non manda le voci di un tipo che non conosce, e con loro si fermano anche le voci dopo dello stesso lavoro: partono quando svuota la versione nuova. Una versione di tollgate più vecchia di queste bacheche invece le abbandona: le rimette in attesa `board retry`.
 
 ### Doppioni
@@ -198,10 +198,11 @@ All'avvio della sessione, la riga delle bacheche dice anche gli avvisi che non s
 - **Il database di tollgate non si scrive.** Se dopo l'invio tollgate non riesce a segnarlo come mandato, ogni nuova partenza del processo degli avvisi può mandare un avviso in più, per al più 30 minuti.
 - **Un guasto breve del database proprio all'ora dell'avviso.** Dopo qualche passo fallito di fila il processo degli avvisi si ferma, e riparte solo al primo hook dopo: se non torni al computer, puoi perdere l'avviso.
 - **Una domanda chiusa con Esc** resta un'attesa finché il lavoro non riceve un atto o una sessione nuova: l'avviso parte anche se sei alla tastiera.
-- **Un comando fermato in attesa del tuo sì.** Se rispondi solo in chat senza approvare, o se dopo lo stop Claude scrive solo testo o fa solo letture, l'attesa resta aperta: la tua risposta da sola non chiude l'attesa, l'issue resta assegnata e l'avviso può partire lo stesso dopo 2 minuti. L'attesa la chiude il primo comando o atto di Claude dopo (un comando Bash, una modifica, un subagente, una domanda), oppure il tuo sì. Se il comando fermato l'ha lanciato un subagente, l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: l'avviso può partire anche se il subagente nel frattempo è andato avanti.
+- **Un comando fermato in attesa del tuo sì.** Se rispondi solo in chat senza approvare, o se dopo lo stop Claude scrive solo testo o fa solo letture, l'attesa resta aperta: la tua risposta da sola non chiude l'attesa, l'issue resta assegnata e l'avviso può partire lo stesso dopo 2 minuti. L'attesa la chiude il primo comando o atto di Claude dopo (un comando Bash, una modifica, un subagente, una domanda), oppure il tuo sì. Se il comando fermato l'ha lanciato un subagente, l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: l'avviso può partire anche se il subagente nel frattempo è andato avanti. La notifica di fine di un subagente in background non chiude l'attesa: la chiude il comando o atto dopo del coordinatore.
+- **Un altro comando nello stesso messaggio.** Claude lancia spesso più comandi insieme. Se nello stesso messaggio, accanto al comando fermato, Claude ha lanciato anche un altro comando, la fine di quell'altro può chiudere subito l'attesa: la scheda non resta in `Aspetta te`, l'issue non resta assegnata e l'avviso non parte, anche se serve ancora il tuo sì. I comandi lanciati insieme non hanno un ordine certo, e tollgate non distingue quello lanciato prima del tuo sì da quello lanciato dopo.
 - **Telegram acceso a metà di un'attesa.** L'avviso si prepara all'inizio dell'attesa: se attivi Telegram dopo, quell'attesa non ti avvisa; la prossima sì.
 
-Nessun avviso, né assegnazione, senza il token delle bacheche, o in un repo con le bacheche spente (`[board] enabled = false`). Con `project_board = false` assegnazione e avvisi restano: si spegne solo la bacheca del repo.
+Nessun avviso, né assegnazione, senza il token delle bacheche, o in un repo con le bacheche spente (`[board] enabled = false`). Con `project_board = false` assegnazione e avvisi restano: si spegne solo la bacheca del repo. Un `[board] enabled = false` messo dopo l'inizio di un'attesa non ferma l'avviso già in coda: parte lo stesso, come le altre voci già in coda (vedi [Spegnere](#spegnere)).
 
 ## Telegram
 
@@ -226,7 +227,7 @@ Una frase fissa e il link all'issue del lavoro:
 - `tollgate: aspetta una tua decisione: https://github.com/<proprietario>/<repo>/issues/<n>` quando qualcosa aspetta una tua scelta (una domanda, un blocco, un comando da approvare);
 - `tollgate: tocca a te: https://github.com/<proprietario>/<repo>/issues/<n>` quando il passo dopo è tuo (il piano da approvare, la PR da unire).
 
-Il link contiene il nome del tuo account e il nome del repo, anche di un repo privato: li vede Telegram e chiunque legge quella chat. Il titolo dell'issue e il resto del lavoro non escono. Il testo passa dallo stesso filtro delle scritte verso GitHub: un repo il cui nome contiene come parola il tuo nome utente o il nome del computer non riceve avvisi (dopo tre rifiuti l'avviso conta tra quelli non mandati).
+Il link contiene il nome del tuo account e il nome del repo, anche di un repo privato: li vede Telegram e chiunque legge quella chat. Il titolo dell'issue e il resto del lavoro non escono. Il testo passa dallo stesso filtro delle scritte verso GitHub, ma il nome dell'account e del repo passano sempre, dentro il link: anche un repo il cui nome contiene come parola il tuo nome utente o il nome del computer riceve gli avvisi, con quel nome nel link. Il resto del testo è fisso; se il filtro lo rifiuta tre volte, l'avviso conta tra quelli non mandati.
 
 ### Come si controlla e come si toglie
 
@@ -239,7 +240,9 @@ Il link contiene il nome del tuo account e il nome del repo, anche di un repo pr
 - `avvisi Telegram: spenti (token delle bacheche non sicuro): <programma> board token status`
 - `avvisi Telegram: non sicuri (<motivo>)`, con gli stessi motivi del token (`symlink`, `mode`…)
 
-Senza il token delle bacheche nessun avviso parte, anche con la chiave e la chat a posto: per questo la riga lo dice. Il comando guarda solo i file, non li apre e non usa la rete.
+Senza il token delle bacheche nessun avviso parte, anche con la chiave e la chat a posto: per questo la riga lo dice.
+
+Con `non sicuri (<motivo>)` il file della chiave o quello della chat, o la loro cartella, hanno una forma o dei permessi sbagliati: con `symlink` o `mode` lancia `<programma> board telegram remove` e rifai i passi 2-5, che riscrivono i file come servono; con `not_file` (una cartella al posto del file), `owner`, `dir` o `dir_mode` sistema prima il percorso a mano (la cartella è quella del token: `board token status` dice se anche lei ha un problema). Il comando guarda solo i file, non li apre e non usa la rete.
 
 `<programma> board telegram remove` chiede conferma (scrivi `sì`) e cancella la chiave e la chat. Gli avvisi già in coda non partono più.
 
@@ -251,9 +254,9 @@ Senza il token delle bacheche nessun avviso parte, anche con la chiave e la chat
 
 ### La chiave del bot e la chat: che cosa protegge la protezione
 
-La chiave e la chat stanno in due file accanto al token delle bacheche, nella stessa cartella `~/.config/tollgate/`, con i permessi 0600. La chiave è nell'indirizzo di ogni chiamata a Telegram (è così che Telegram la vuole): tollgate non la scrive mai in un errore, in un registro o in un messaggio. Chi prende la chiave può mandare messaggi a nome del tuo bot e leggere quelli che riceve; con la chiave e la chat può scriverti a nome del bot.
+La chiave e la chat stanno in due file accanto al token delle bacheche, nella stessa cartella `~/.config/tollgate/`: la chiave in `~/.config/tollgate/tollgate-telegram-key`, la chat in `~/.config/tollgate/tollgate-telegram-chat`, con i permessi 0600. La chiave è nell'indirizzo di ogni chiamata a Telegram (è così che Telegram la vuole): tollgate non la scrive mai in un errore, in un registro o in un messaggio. Chi prende la chiave può mandare messaggi a nome del tuo bot e leggere quelli che riceve; con la chiave e la chat può scriverti a nome del bot.
 
-La protezione è la stessa del token e non è una cassaforte: dove tollgate è attivo ferma il modello quando nomina i due file o la loro cartella, non chi cerca un'altra strada (l'elenco è in [Il file del token](#il-file-del-token-che-cosa-ferma-la-protezione-e-che-cosa-no)). La difesa vera sono i permessi 0600, e il rimedio se la chiave esce è revocarla con @BotFather.
+La protezione è la stessa del token e non è una cassaforte: dove tollgate è attivo ferma il modello quando nomina i due file o la loro cartella, non chi cerca un'altra strada (l'elenco è in [Il file del token](#il-file-del-token-che-cosa-ferma-la-protezione-e-che-cosa-no)). La difesa vera sono i permessi 0600, e il rimedio se la chiave esce è creare un bot nuovo, o revocare la chiave, con @BotFather.
 
 ## Più computer e l'allineamento
 
@@ -263,7 +266,7 @@ Ogni computer ha il suo stato di tollgate. Un lavoro lo possiede il computer che
 
 Quando avvii o adotti un lavoro, tollgate rimette in coda la scheda intera con il tuo `Macchina` e poi controlla la bacheca (l'allineamento qui sotto): quel controllo parte dopo la scheda nuova, quindi lì trova il tuo codice. Se invece l'allineamento di un computer trova sulla scheda il codice di un altro, quel computer cede, anche se non l'aveva mai avviato o adottato: smette di scrivere la scheda, di assegnare l'issue e di mandare avvisi per quel lavoro, e lo segnala come `other_machine`. Il vecchio computer se ne accorge solo al suo prossimo allineamento: per farlo smettere subito, lancia lì `<programma> board align` dalla cartella del repo. Per riprendere il lavoro su un computer che ha ceduto, rilancia lì `/tollgate:start` per quel lavoro (o adottalo).
 
-Un lavoro aperto prima dell'aggiornamento resta senza `Macchina` finché non lo avvii o non lo adotti; lo stesso vale per un lavoro avviato con le bacheche spente. Due computer con quel lavoro si scrivono sopra la scheda come prima solo finché nessuno dei due l'ha avviato o adottato dopo l'aggiornamento: quando uno lo fa, l'altro cede al suo prossimo allineamento. `Macchina` vuota non è una differenza.
+Un lavoro aperto prima dell'aggiornamento resta senza `Macchina` finché non lo avvii o non lo adotti; lo stesso vale per un lavoro avviato con le bacheche spente. Due computer con quel lavoro si scrivono sopra la scheda come prima solo finché nessuno dei due l'ha avviato o adottato dopo l'aggiornamento e con le bacheche accese: quando uno lo fa, l'altro cede al suo prossimo allineamento. `Macchina` vuota non è una differenza.
 
 Il prezzo:
 
@@ -288,7 +291,7 @@ L'allineamento confronta la bacheca con ciò che tollgate sa del lavoro. Legge l
 
 - `issue_closed`: se l'issue è stata chiusa per sbaglio, riapri l'issue su GitHub; se il lavoro è finito davvero, chiudi il lavoro con tollgate. Poi `board align`, se il lavoro resta aperto;
 - `other_machine`: niente, se il lavoro ora lo fai sull'altro computer; se lo vuoi riprendere qui, rilancia `/tollgate:start` per quel lavoro (o adottalo), che toglie la differenza;
-- `duplicate_board`: cancella a mano su GitHub la bacheca del repo in più (tollgate usa quella col numero più basso), poi `board align`.
+- `duplicate_board`: delle bacheche doppie del repo cancella quella col numero più alto (o quelle, se sono più di due), a mano su GitHub: tollgate usa quella col numero più basso. Poi `board align`.
 
 `Macchina` vuota non è una differenza, e un lavoro che questo computer non conosce non si guarda.
 
@@ -358,7 +361,7 @@ All'avvio di una sessione, dove tollgate è attivo, tollgate dà a Claude una ri
 - `tollgate: bacheche: coda ferma: gh non autenticato: gh auth login`
 - `tollgate: bacheche: coda ferma: token non sicuro: <programma> board token status` (il comando ti dice il motivo)
 
-- `tollgate: bacheche: 1 avviso Telegram non mandato: <programma> board telegram status` (con più avvisi: `tollgate: bacheche: <n> avvisi Telegram non mandati: <programma> board telegram status`): avvisi abbandonati dopo un errore vero, mai quelli saltati perché l'attesa era finita o erano passati i 30 minuti;
+- `tollgate: bacheche: 1 avviso Telegram non mandato: <programma> board telegram status` (con più avvisi: `tollgate: bacheche: <n> avvisi Telegram non mandati: <programma> board telegram status`): avvisi abbandonati dopo un errore vero, mai quelli saltati perché l'attesa era finita o erano passati i 30 minuti. Un avviso non mandato resta nel conto finché il suo lavoro è aperto, e sparisce alla chiusura del suo lavoro;
 - `tollgate: bacheche: <n> differenze da guardare: <programma> board status` (una sola: `tollgate: bacheche: 1 differenza da guardare: <programma> board status`): le differenze dell'allineamento da guardare tu (vedi [L'allineamento](#lallineamento)), una per codice. Cosa fare per ciascuna è in [L'allineamento](#lallineamento): `board status` le elenca soltanto.
 
 Se ci sono più cose, stanno nella stessa riga, separate da una virgola, con il rimedio della più grave (prima la coda ferma, poi gli avvisi, poi `board status`): `tollgate: bacheche: 2 scritte abbandonate, coda ferma: token rifiutato: <programma> board token set`, oppure `tollgate: bacheche: <n> avvisi Telegram non mandati, <n> differenze da guardare: <programma> board telegram status`.
@@ -473,7 +476,7 @@ Il modello lavora spesso in una sandbox (un ambiente chiuso in cui girano i suoi
 
 ### Quali comandi toccano lo stato locale
 
-`board status`, `board retry`, e `board sync`, `board align` e `board drain` quando il token c'è ed è leggibile, creano il database di tollgate se manca e lo portano alla versione nuova. I comandi `board token …` e `board telegram …` non lo creano e non lo migrano: `set` e `remove` toccano solo il blocco «token rifiutato», e solo se il database c'è già. `board sync` e `board drain` senza un token leggibile non creano e non migrano il database (`board drain` crea solo la cartella di stato e il suo lucchetto).
+`board status`, `board retry`, `board notify-wait` (che parte da solo), e `board sync`, `board align` e `board drain` quando il token c'è ed è leggibile, creano il database di tollgate se manca e lo portano alla versione nuova. I comandi `board token …` e `board telegram …` non lo creano e non lo migrano: `board token set` e `board token remove` toccano solo il blocco «token rifiutato», e solo se il database c'è già; i comandi `board telegram …` non lo aprono. `board sync` e `board drain` senza un token leggibile non creano e non migrano il database (`board drain` crea solo la cartella di stato e il suo lucchetto).
 
 ### I file nella cartella di stato
 
@@ -491,7 +494,7 @@ Lo svuotamento dopo un hook ha un tempo di 120 secondi, `board sync` di 10 minut
 
 Su GitHub va solo ciò che il codice di tollgate mette nella coda: titoli, corpi brevi, numeri, date, valori dei campi di una bacheca. Prima di entrare in coda, e di nuovo prima di ogni chiamata, ogni testo passa da un filtro. Una voce che il filtro ferma non esce. tollgate lo scrive nel registro degli eventi (evento `sync`, esito `skipped`, motivo `forbidden`) con il nome del campo e un codice, mai con il testo.
 
-Con Telegram attivo, verso `api.telegram.org` va solo il testo dell'avviso: una frase fissa e il link all'issue, che contiene il nome del tuo account e del repo (vedi [Cosa contiene il messaggio](#cosa-contiene-il-messaggio)). Passa dallo stesso filtro prima di ogni invio.
+Con Telegram attivo, verso `api.telegram.org` va il testo dell'avviso: una frase fissa e il link all'issue, che contiene il nome del tuo account e del repo (vedi [Cosa contiene il messaggio](#cosa-contiene-il-messaggio)). Passa dallo stesso filtro prima di ogni invio. Vanno anche il messaggio di prova `tollgate: avvisi attivi` di `board telegram chat` e, con lo stesso comando, la richiesta che legge gli ultimi messaggi arrivati al bot (lì è Telegram che manda a te il nome della chat e l'ultimo messaggio, che restano sul terminale).
 
 ### La lista «non va mai»
 
