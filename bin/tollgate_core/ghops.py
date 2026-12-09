@@ -781,8 +781,8 @@ def align(cl: Clients, target: Target, payload: dict) -> dict:
     """L'allineamento di un lavoro (decisione 26 di C4b): legge l'issue, la bacheca del payload senza crearla
     (`find_project`) e la sua scheda (`BoardItems`), e dà solo codici di `boardview.DIFFERENCE_CODES`, nel loro
     ordine: mai un valore letto da GitHub. Senza `project` nel payload (un lavoro senza scheda) guarda solo l'issue;
-    senza `status` non confronta la colonna; senza `machine` (un lavoro non rivendicato) non guarda `Macchina`, e
-    `Macchina` vuota non è una differenza. Non scrive mai. Prima di tutto il controllo dell'account (decisione 18).
+    senza `status` non confronta la colonna; una `Macchina` piena e diversa da `machine` (o con `machine` assente: un
+    lavoro non rivendicato) è `other_machine`, una `Macchina` vuota non è una differenza. Non scrive mai. Prima di tutto il controllo dell'account (decisione 18).
     L'issue si legge ogni volta (non dalla `cache`): un'altra voce dello stesso svuotamento può averla letta prima
     che l'utente la chiudesse."""
     issue, = _args(payload, "align", "issue")
@@ -810,8 +810,10 @@ def align(cl: Clients, target: Target, payload: dict) -> dict:
                 values = _values(card)
                 if "status" in payload and values.get(boardview.STATUS_FIELD) != payload["status"]:
                     found.add("status_moved")
+                # Una `Macchina` piena e diversa da quella del payload è di un'altra macchina, anche per un lavoro
+                # non rivendicato qui (senza `machine`): quel lavoro cede (decisione 25, rilievo I1).
                 other = values.get(boardview.MACHINE_FIELD)
-                if "machine" in payload and isinstance(other, str) and other and other != payload["machine"]:
+                if isinstance(other, str) and other and other != payload.get("machine"):
                     found.add("other_machine")
     return {"differences": [code for code in boardview.DIFFERENCE_CODES if code in found]}
 

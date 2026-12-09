@@ -1389,7 +1389,10 @@ class MachineAlignTest(BoardsCase):
     def set_on_github(self, data, field, text):
         value = self.gh(data)
         project = next(p for p in value["projects"] if p["title"] == TITLE and not p.get("deleted"))
-        f = next(x for x in project["fields"] if x["name"] == field)
+        f = next((x for x in project["fields"] if x["name"] == field), None)
+        if f is None:               # il campo lo ha creato l'altra macchina
+            f = {"id": f"F_{len(project['fields'])}", "name": field, "dataType": "TEXT"}
+            project["fields"].append(f)
         next(i for i in project["items"] if not i.get("draft"))["values"][f["id"]] = {"text": text}
         self.write_gh(data, value)
 
@@ -1559,6 +1562,76 @@ class MachineAlignTest(BoardsCase):
         self.assertEqual(boards.reported(lab.conn), {})
         self.drain(lab)
         self.assertEqual(self.card_on_github(data, boardview.MACHINE_FIELD), boards.machine_id(lab.conn))
+
+    def test_unclaimed_work_yields_to_other_machine(self):
+        """Rilievo I1: un lavoro non rivendicato (aperto prima dell'aggiornamento, o avviato con le bacheche spente)
+        la cui scheda porta `Macchina` di un'altra macchina cede: niente `status_moved` sistemata, nessuna voce della
+        scheda riaperta, e la scheda dell'altra macchina resta com'è."""
+        data, log = self.fake_github()
+        lab = self.lab()
+        self.refresh(lab)
+        self.drain(lab)
+        # Un'altra macchina adotta il lavoro e lo porta avanti: `Macchina` sua e un'altra colonna.
+        self.set_on_github(data, boardview.MACHINE_FIELD, "ffff0000")
+        value = self.gh(data)
+        project = next(p for p in value["projects"] if p["title"] == TITLE and not p.get("deleted"))
+        status = next(f for f in project["fields"] if f["name"] == "Status")
+        option = next(o["id"] for o in status["options"] if o["name"] == "In revisione")
+        next(i for i in project["items"] if not i.get("draft"))["values"][status["id"]] = {
+            "singleSelectOptionId": option}
+        self.write_gh(data, value)
+        self.request(lab)
+        self.assertNotIn("machine", align_row(lab.conn)[0])
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn)[-1], [{"code": "status_moved", "action": "reported"},
+                                                     {"code": "other_machine", "action": "reported"}])
+        self.assertEqual({r["state"] for r in rows(lab.conn)}, {"done"})
+        self.assertTrue(boards.ceded(lab.conn, lab.work))
+        self.assertEqual((self.card_on_github(data, "Status"), self.card_on_github(data, boardview.MACHINE_FIELD)),
+                         ("In revisione", "ffff0000"))
+
+    def test_ceded_closed_work_stays_ceded(self):
+        """Rilievo I2: un lavoro ceduto e poi chiuso resta ceduto anche se il giro si rifà (`board_seen` non ancora
+        scritto, due hook insieme, un giro interrotto): la scheda finale non va sul lavoro dell'altra macchina."""
+        lab = self.lab()
+        self.refresh(lab)
+        for row in rows(lab.conn):
+            ghqueue.mark_done(lab.conn, row["id"], row["rev"], {"id": "x"}, now=lab.now)
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["issue_closed", "other_machine"]})
+        phases.set_phase(lab.conn, lab.ts.state, lab.work, "closed", "abandoned", now=lab.now)
+        before = meta(lab.conn, boards.SEEN_PREFIX + REPO)
+        self.refresh(lab)
+        self.assertEqual(lab.conn.execute("SELECT count(*) FROM gh_queue WHERE kind = 'field_value' "
+                                          "AND state = 'pending'").fetchone()[0], 0)
+        # Il giro «non finito»: `board_seen` di prima, un altro giro.
+        boards._set_meta(lab.conn, boards.SEEN_PREFIX + REPO, before)
+        self.refresh(lab)
+        self.assertEqual(lab.conn.execute("SELECT count(*) FROM gh_queue WHERE kind = 'field_value' "
+                                          "AND state = 'pending'").fetchone()[0], 0)
+        self.assertTrue(boards.ceded(lab.conn, lab.work))
+        # La voce del lavoro chiuso tiene solo la cessione; `reported()` guarda solo i lavori aperti.
+        self.assertEqual(meta(lab.conn, boards.REPORTED_KEY), {str(lab.work): ["other_machine"]})
+        self.assertEqual(boards.reported(lab.conn), {})
+
+    def test_status_changed_before_send_is_no_difference(self):
+        """Rilievo I3: la colonna cambia tra la richiesta dell'allineamento e il suo invio (una domanda dopo
+        `claim`): la scheda nuova arriva prima, e l'allineamento non la chiama `status_moved`."""
+        data, log = self.fake_github()
+        lab = self.lab()
+        self.claim(lab)
+        self.assertEqual(align_row(lab.conn)[0]["status"], "In corso")
+        self.hook(lab, question_pre(lab), kick=False)
+        self.assertEqual(card(lab.conn)["Status"], {"option": "Aspetta te"})
+        self.assertEqual(align_row(lab.conn)[0]["status"], "In corso")     # la voce vecchia, ancora in coda
+        log.unlink(missing_ok=True)
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn), [[]])
+        self.assertEqual(boards.reported(lab.conn), {})
+        self.assertEqual(self.card_on_github(data, "Status"), "Aspetta te")
+        # Nessuna riapertura: ogni voce della scheda è stata mandata una volta sola.
+        self.assertEqual({r["rev"] for r in rows(lab.conn)} - {1, 2}, set())
+        sets, read = card_then_align(log, data)
+        self.assertEqual(len(sets), len(rows(lab.conn)))
 
     def test_grown_work_align_waits_for_card(self):
         data, log = self.fake_github()

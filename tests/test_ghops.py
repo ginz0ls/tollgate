@@ -1318,7 +1318,9 @@ class AlignTest(BoardsCase):
             ({"move": "Aspetta te"}, {}, ["status_moved"]),
             ({"machine": "ffff0000"}, {}, ["other_machine"]),
             ({"machine": ""}, {}, []),                          # `Macchina` vuota non è una differenza
-            ({}, {"machine": None}, []),                        # un lavoro non rivendicato non guarda `Macchina`
+            # Un lavoro non rivendicato (D3) cede anche lui a una `Macchina` piena (rilievo I1 della revisione)...
+            ({}, {"machine": None}, ["other_machine"]),
+            ({"machine": ""}, {"machine": None}, []),           # ...ma non a una vuota
             ({}, {"status": None}, []),
             ({"closed": True}, {}, ["issue_closed"]),
             ({"no_card": True}, {}, ["card_missing"]),

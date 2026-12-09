@@ -481,9 +481,23 @@ def _set_reported(conn, work: int, codes: list[str]) -> None:
 
 
 def _forget_work(conn, work: int) -> None:
-    """Un lavoro chiuso: via le sue differenze da segnalare e il segno della rivendicazione."""
-    for key in (REPORTED_KEY, CLAIMED_KEY):
-        _edit_meta(conn, key, lambda value: value.pop(str(work), None))
+    """Un lavoro chiuso: via le sue differenze da segnalare e il segno della rivendicazione, ma non la cessione
+    (`other_machine`, rilievo I2): un giro che riguarda il lavoro chiuso (rifatto, insieme a un altro hook, dopo
+    un'interruzione) non deve mandargli la scheda finale. La toglie solo `claim`; `reported()` guarda solo i lavori
+    aperti. Scrive solo se c'è qualcosa da togliere."""
+    work_key = str(work)
+    reported = _meta(conn, REPORTED_KEY)
+    codes = reported.get(work_key) if isinstance(reported, dict) else None
+    if codes is not None and codes != ["other_machine"]:
+        def keep_ceded(value):
+            kept = value.get(work_key)
+            if isinstance(kept, list) and "other_machine" in kept:
+                value[work_key] = ["other_machine"]
+            else:
+                value.pop(work_key, None)
+        _edit_meta(conn, REPORTED_KEY, keep_ceded)
+    if _claimed(conn, work):
+        _edit_meta(conn, CLAIMED_KEY, lambda value: value.pop(work_key, None))
 
 
 def reported(conn) -> dict[int, list[str]]:
@@ -571,6 +585,18 @@ def claim(conn, state, cfg, work_row, *, now, session: str | None = None):
     return request_align(conn, state, cfg, work_row, now=now, session=session)
 
 
+def _column_changed(conn, item) -> bool:
+    """Vero se la colonna del lavoro calcolata adesso è diversa da quella del payload dell'allineamento (o il lavoro
+    non c'è più)."""
+    wanted = item.payload.get("status") if isinstance(item.payload, dict) else None
+    row = conn.execute("SELECT * FROM work_items WHERE id = ?", (item.work,)).fetchone() \
+        if item.work is not None else None
+    if row is None or wanted is None:
+        return row is None
+    phase = row["phase"]
+    return boardview.column(phase, boardview.shown_turn(phase, wait_items(conn, row))) != wanted
+
+
 def apply_align(conn, item, result, *, now) -> list[dict]:
     """Il risultato di un allineamento chiuso dallo svuotatore (decisione 26), nella sua transazione: `card_missing`,
     `status_moved` e `board_missing` si sistemano riaprendo (anche abbandonate) tutte le voci della scheda del
@@ -582,6 +608,10 @@ def apply_align(conn, item, result, *, now) -> list[dict]:
     if not isinstance(found, list):
         return []
     codes = [code for code in boardview.DIFFERENCE_CODES if code in found]
+    if "status_moved" in codes and _column_changed(conn, item):
+        # Rilievo I3: la colonna è cambiata qui dopo la richiesta; la scheda nuova è già partita (O2) e la differenza
+        # è con la colonna vecchia del payload, non con l'utente. Il prossimo allineamento la riguarda.
+        codes.remove("status_moved")
     fixed = [] if "other_machine" in codes else [c for c in codes if c in boardview.FIXED_DIFFERENCES]
     if fixed and _project_title(item.repo_key) is not None:
         for key in _card_keys(item.repo_key, item.issue):
