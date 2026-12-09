@@ -1074,6 +1074,45 @@ class OrderRulesTest(DrainCase):
         self.assertEqual(calls, [1, 0, 1, 1, 0])
 
 
+class AlignDrainTest(DrainCase):
+    """L'allineamento nello svuotamento (C4b, decisione 26): la voce `align` aspetta le `field_value` del suo gruppo
+    (O2), si chiude, e le differenze stanno nell'evento `sync`, solo codici."""
+
+    def test_align_queues_and_drains(self):
+        self.assertEqual(ghqueue.HOLD_WHILE_PENDING.get("align"), ("field_value",))
+        align = self.queue("align", {"issue": 7, "tick": 3}, issue=7)
+        value = self.queue("field_value", {**STATUS, "project": boardview.project_title("flow"),
+                                           "value": {"option": "In corso"}}, issue=7)
+        result = self.drain()
+        self.assertEqual(result.done, 2)
+        names = self.names()
+        # La `field_value` (`id` più alto) parte prima: la voce `align` la aspetta.
+        self.assertLess(names.index("SetField"), len(names) - 1)
+        self.assertEqual(names[-1], "issue_get")
+        self.assertEqual([self.item(i)["state"] for i in (align, value)], ["done", "done"])
+        done = [d for d in self.syncs() if d.get("kind") == "align"]
+        self.assertEqual(done[-1]["outcome"], "done")
+        self.assertEqual(done[-1]["differences"], [])
+        self.assertEqual(json.loads(self.item(align)["result"]), {"differences": []})
+        # Un'issue chiusa: un codice, e l'azione «reported»; niente scritture.
+        self.update(open_issues=[_row(7, state="closed")])
+        self.queue("align", {"issue": 7, "tick": 4}, issue=7)
+        self.clear_log()
+        self.drain(self.t0 + timedelta(minutes=1))
+        self.assertEqual([d for d in self.syncs() if d.get("kind") == "align"][-1]["differences"],
+                         [{"code": "issue_closed", "action": "reported"}])
+        self.assertEqual([n for n in self.names() if n not in ("Viewer", "issue_get")], [])
+        # Dietro una `field_value` ferma (un'opzione che manca su una bacheca che non è di tollgate) l'allineamento
+        # resta trattenuto, senza tentativi (O2).
+        held = self.queue("align", {"issue": 8, "tick": 1}, issue=8)
+        self.queue("field_value", {**STATUS, "issue": 8}, issue=8)
+        self.clear_log()
+        self.drain(self.t0 + timedelta(minutes=2))
+        r = self.item(held)
+        self.assertEqual((r["state"], r["attempts"]), ("pending", 0))
+        self.assertNotIn("BoardItems", self.names())
+
+
 class AssigneeTest(DrainCase):
     """Decisione 21 (una riga della tabella per test): «torna com'era», ricordato prima di scrivere. Il login è quello
     dell'agente (`prova`); «utente» = già assegnato da sé prima dell'attesa. Decisioni 18 e 22: il repo dell'account e

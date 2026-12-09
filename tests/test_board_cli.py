@@ -17,7 +17,9 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import BIN, ROOT, TempState, no_network
-from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue, paths
+from tests.test_boards import BoardsCase
+from tollgate_core import (board_cli, boards, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue,
+                           paths)
 from tollgate_core.paths import State
 
 TOKEN = "PROVA-123"
@@ -399,11 +401,14 @@ class QueueCommandsTest(BoardCase):
         # Decisione 24: gli avvisi hanno i loro contatori, e `--json` resta uguale a `summary`.
         self.assertEqual(json.loads(out)["notify"], {"pending": 0, "abandoned": 0})
         program = paths.program_command(db.BIN_PATH)
+        machine = boards.machine_id(conn)
         self.assertEqual(self.run_main("board", "status"), (0, (
             "bacheche: coda attiva\n"
             "voci in attesa: 0 (da mandare adesso: 0)\n"
             f"voci abbandonate: 2: per rimetterle in attesa {program} board retry\n"
-            "ultima scritta: nessuna\n"), ""))
+            "ultima scritta: nessuna\n"
+            f"questa macchina: {machine}\n"
+            "avvisi Telegram: spenti (manca la chiave del bot)\n"), ""))
         self.assertEqual(self.run_main("board", "retry", "--id", str(ident)),
                          (0, "bacheche: 1 voce rimessa in attesa\n", ""))
         self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
@@ -937,6 +942,139 @@ class TelegramCliTest(TelegramCase):
             self.assertEqual(self.run_main("board", "telegram", "status")[0], 1)
         self.assertFalse(self.state.db_path.exists())
         self.assertFalse(self.key_path.exists())
+
+
+class AlignCommandTest(BoardsCase):
+    """`board align` e `board status` della parte 2 (C4b, decisioni 25 e 26), sul banco di `test_boards` (repo con
+    l'`origin` di github.com, stato di test, token `PROVA-123`) e su `fakegh` nel processo del test."""
+
+    def setUp(self):
+        super().setUp()
+        self.case = self
+        self.out, self.err = io.StringIO(), io.StringIO()
+
+    def align(self, lab):
+        self.out, self.err = io.StringIO(), io.StringIO()
+        return board_cli.align(lab.ts.state, lab.main, out=self.out, err=self.err)
+
+    def issue_on_github(self, data, **values):
+        value = json.loads(data.read_text())
+        value["open_issues"][0].update(values)
+        data.write_text(json.dumps(value))
+
+    def names(self, log):
+        return self.case.gh_names(log)
+
+    def test_board_align_aligns_same_command(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.case.refresh(lab)                      # la scheda in coda, `pending`
+        self.issue_on_github(data, state="closed")
+        self.assertEqual(self.align(lab), 0, self.out.getvalue() + self.err.getvalue())
+        from tests.test_boards import card_then_align
+        sets, read = card_then_align(log, data)
+        self.assertTrue(sets)
+        self.assertLess(max(sets), read)
+        self.assertIn("bacheche: #7: issue_closed, da guardare", self.out.getvalue())
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
+        # `board align` non rivendica: niente `Macchina`.
+        self.assertNotIn("machine", json.loads(lab.conn.execute(
+            "SELECT payload FROM gh_queue WHERE kind = 'align'").fetchone()[0]))
+
+    def test_board_align_twice_rereads(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.case.refresh(lab)
+        self.assertEqual(self.align(lab), 0, self.out.getvalue() + self.err.getvalue())
+        self.assertIn("bacheche: allineamento: nessuna differenza (1 lavori)", self.out.getvalue())
+        # La scheda tolta a mano su GitHub, nessun evento locale: il secondo comando rilegge lo stesso.
+        value = json.loads(data.read_text())
+        board = next(p for p in value["projects"] if p["title"] == "flow · tollgate")
+        board["items"] = []
+        data.write_text(json.dumps(value))
+        log.unlink()
+        self.assertEqual(self.align(lab), 0, self.out.getvalue() + self.err.getvalue())
+        self.assertIn("BoardItems", self.names(log))
+        self.assertIn("bacheche: #7: card_missing, sistemata", self.out.getvalue())
+        # Sistemata nello stesso comando: la scheda c'è di nuovo.
+        board = next(p for p in json.loads(data.read_text())["projects"] if p["title"] == "flow · tollgate")
+        self.assertEqual(len(board["items"]), 1)
+        self.assertEqual(boards.reported(lab.conn), {})
+
+    def test_board_align_reports_held(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        value = json.loads(data.read_text())
+        value["api_rate_limit"] = {"POST graphql SetField": {"status": 422}}
+        data.write_text(json.dumps(value))
+        self.case.refresh(lab)
+        self.assertEqual(self.align(lab), 1)
+        self.assertIn("bacheche: allineamento non fatto per 1 lavori: una scrittura della scheda è ferma "
+                      f"({paths.program_command(db.BIN_PATH)} board status)", self.out.getvalue())
+        # L'allineamento non è partito: trattenuto, senza tentativi (la lettura di `BoardItems` nel registro è quella
+        # della scheda del repo, per `Fette`).
+        row = lab.conn.execute("SELECT state, attempts FROM gh_queue WHERE kind = 'align'").fetchone()
+        self.assertEqual(tuple(row), ("pending", 0))
+
+    def test_board_align_lock_busy(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.case.refresh(lab)
+        fd = os.open(lab.ts.state.root / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(self.align(lab), 1)
+        self.assertEqual(self.out.getvalue(), "bacheche: svuotamento già in corso: le differenze arrivano con quello; "
+                                              f"rilancia {paths.program_command(db.BIN_PATH)} board align fra poco\n")
+        self.assertEqual(self.names(log), [])
+        # La voce resta in coda per lo svuotamento in corso.
+        self.assertEqual(lab.conn.execute("SELECT state FROM gh_queue WHERE kind = 'align'").fetchone()[0], "pending")
+
+    def test_board_align_without_token(self):
+        lab = self.case.lab()
+        os.environ.pop(boardtoken.TOKEN_ENV)
+        self.assertEqual(self.align(lab), 1)
+        self.assertIn("token delle bacheche", self.err.getvalue())
+        self.assertIsNone(lab.conn.execute("SELECT 1 FROM gh_queue WHERE kind = 'align'").fetchone())
+
+    def test_status_shows_machine_telegram_differences(self):
+        from tests.helpers import telegram_files
+        lab = self.case.lab()
+        telegram_files(self)
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["issue_closed", "duplicate_board"]})
+        out = io.StringIO()
+        self.assertEqual(board_cli.status(lab.ts.state, as_json=False, out=out), 0)
+        text = out.getvalue()
+        machine = boards.machine_id(lab.conn)
+        self.assertRegex(machine, r"\A[0-9a-f]{8}\Z")
+        self.assertIn(f"questa macchina: {machine}\n", text)
+        self.assertIn("avvisi Telegram: attivi\n", text)
+        self.assertIn("bacheche: #7: issue_closed, da guardare\n", text)
+        self.assertIn("bacheche: #7: duplicate_board, da guardare\n", text)
+        # Le `notify` abbandonate per un fallimento vero.
+        key = ghqueue.item_key("notify", "github.com/prova/flow", 7, {"issue": 7})
+        ghqueue._enqueue(lab.conn, "notify", "github.com/prova/flow", 7, {"issue": 7, "reason": "user", "episode": 1},
+                         work=lab.work, upsert="replace", key=key, now=lab.now)
+        ident = lab.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (key,)).fetchone()[0]
+        ghqueue.abandon(lab.conn, ident, now=lab.now)
+        out = io.StringIO()
+        board_cli.status(lab.ts.state, as_json=False, out=out)
+        self.assertIn(f"avvisi Telegram non mandati: 1: {paths.program_command(db.BIN_PATH)} board telegram status\n",
+                      out.getvalue())
+        # `--json` resta uguale a `ghqueue.summary`.
+        out = io.StringIO()
+        board_cli.status(lab.ts.state, as_json=True, out=out)
+        self.assertEqual(json.loads(out.getvalue()), ghqueue.summary(lab.conn, now=clock.now(), token="present"))
+
+    def test_align_dispatch(self):
+        """D12: `board align` nel ramo di `cli._board`, con la cartella corrente."""
+        calls = []
+        ts = TempState()
+        self.addCleanup(ts.cleanup)
+        with mock.patch.dict(os.environ, {"TOLLGATE_STATE": str(ts.dir)}), \
+                mock.patch.object(board_cli, "align", lambda state, cwd, *, out, err: calls.append(cwd) or 0):
+            self.assertEqual(cli.main(["board", "align"]), 0)
+        self.assertEqual(calls, [Path.cwd()])
 
 
 if __name__ == "__main__":

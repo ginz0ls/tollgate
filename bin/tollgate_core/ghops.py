@@ -777,6 +777,45 @@ def update_repo_card(cl: Clients, target: Target, payload: dict) -> dict:
             "duplicate_cards": max(len(cards) - 1, 0)}
 
 
+def align(cl: Clients, target: Target, payload: dict) -> dict:
+    """L'allineamento di un lavoro (decisione 26 di C4b): legge l'issue, la bacheca del payload senza crearla
+    (`find_project`) e la sua scheda (`BoardItems`), e dà solo codici di `boardview.DIFFERENCE_CODES`, nel loro
+    ordine: mai un valore letto da GitHub. Senza `project` nel payload (un lavoro senza scheda) guarda solo l'issue;
+    senza `status` non confronta la colonna; senza `machine` (un lavoro non rivendicato) non guarda `Macchina`, e
+    `Macchina` vuota non è una differenza. Non scrive mai. Prima di tutto il controllo dell'account (decisione 18).
+    L'issue si legge ogni volta (non dalla `cache`): un'altra voce dello stesso svuotamento può averla letta prima
+    che l'utente la chiudesse."""
+    issue, = _args(payload, "align", "issue")
+    _own_repo(cl, target)
+    answer = _rest(cl, "issue_get", owner=target.owner, name=target.name, number=issue)
+    state, node_id = answer.get("state"), answer.get("node_id")
+    if not isinstance(state, str) or not isinstance(node_id, str):
+        raise answer.shape()
+    found = set()
+    if state.lower() == "closed":
+        found.add("issue_closed")
+    title = payload.get("project")
+    if title is not None:
+        project = find_project(cl, title)
+        if project is None:
+            found.add("board_missing")
+        else:
+            if project.get("duplicates", 0):
+                found.add("duplicate_board")
+            card = next((node for node in _board_items(cl, project)
+                         if isinstance(node.get("content"), dict) and node["content"].get("id") == node_id), None)
+            if card is None:
+                found.add("card_missing")
+            else:
+                values = _values(card)
+                if "status" in payload and values.get(boardview.STATUS_FIELD) != payload["status"]:
+                    found.add("status_moved")
+                other = values.get(boardview.MACHINE_FIELD)
+                if "machine" in payload and isinstance(other, str) and other and other != payload["machine"]:
+                    found.add("other_machine")
+    return {"differences": [code for code in boardview.DIFFERENCE_CODES if code in found]}
+
+
 def _assignees(cl: Clients, repo: tuple[str, str], issue: int) -> list[str]:
     """I login assegnati all'issue, letti ogni volta (`issue_get`): mai in `Clients.cache`, così un `no` nello stesso
     svuotamento di un `yes` li rilegge (decisione 21 di C4b)."""
@@ -957,9 +996,15 @@ def _run_repo_card(cl, t, p):
     return update_repo_card(cl, t, p)
 
 
+def _run_align(cl, t, p):
+    _args(p, "align", "issue", "tick")
+    return align(cl, t, p)
+
+
 # `client` è quello della scrittura, `repeat` come si ripete (D11); il blocco si decide da `CallFailed.client`.
 # `item` e `field_value` leggono l'issue con il `gh` dell'agente (`_issue`), `repo_card` il repo (`RepoCard`) e il
-# `Viewer` dell'agente (decisione 18): usano tutti e due i client (F5, decisione 10).
+# `Viewer` dell'agente (decisione 18), `align` l'issue e il `Viewer` dell'agente e la bacheca con il token: usano
+# tutti e due i client (F5, decisione 10). `align` non scrive: `board` è il client delle sue letture della bacheca.
 OPS: dict[str, Op] = {
     "project": Op(_run_project, "board", "check_first"),
     "field": Op(_run_field, "board", "check_first"),
@@ -972,4 +1017,5 @@ OPS: dict[str, Op] = {
     "blocked_by": Op(_run_blocked_by, "agent", "read_first"),
     "comment": Op(_run_comment, "agent", "check_first"),
     "repo_card": Op(_run_repo_card, "board", "check_first", ("board", "agent")),
+    "align": Op(_run_align, "board", "safe", ("board", "agent")),
 }

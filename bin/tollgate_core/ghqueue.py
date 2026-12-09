@@ -56,9 +56,9 @@ BLOCK_REASONS = ("rate_limit", "auth", "auth_agent")
 UPSERTS = ("keep", "replace")
 FOREIGN_PREFIX = "board_foreign:"
 PREP_PREFIX = "gh_prep:"
-# O2 (decisione 22): tipo -> tipi che, `pending` nel suo gruppo, lo trattengono. Lo riempiono i task che ne hanno
-# bisogno (`align` -> `field_value`, Task 14) e C5.
-HOLD_WHILE_PENDING: dict[str, tuple[str, ...]] = {}
+# O2 (decisione 22): tipo -> tipi che, `pending` nel suo gruppo, lo trattengono. `align` aspetta le scritture della
+# scheda del lavoro (decisione 26: legge la scheda dopo averla scritta, nello stesso svuotamento); C5 aggiunge le sue.
+HOLD_WHILE_PENDING: dict[str, tuple[str, ...]] = {"align": ("field_value",)}
 # Il risultato di una voce chiusa senza invio perché il repo è di un altro account (decisione 18).
 FOREIGN_RESULT = {"sent": False, "reason": "foreign"}
 _OFF_REASONS = {"absent": "no_token", "unsafe": "unsafe_token"}

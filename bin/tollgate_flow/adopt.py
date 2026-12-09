@@ -396,6 +396,8 @@ def _adopt(state, conn, main: Path, ref: str, cfg, key: str, issue: int, session
     step("segnalino della sessione", lambda: sessions.mark_bound(state, session))
     step("info/exclude", lambda: gitw.add_excludes(main, flow_start.EXCLUDES))
     step("testo dell'issue", lambda: _write_issue(state, main, wt, issue, warnings))
+    # C4b, decisione 25: la macchina che adotta il lavoro lo possiede.
+    flow_start.claim_board(conn, state, cfg, work, now=now, session=session, notes=warnings)
 
     row = phases.get_work(conn, work)
     out = [*[f"avviso: {w}" for w in warnings],

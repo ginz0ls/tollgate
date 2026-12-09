@@ -24,7 +24,7 @@ from datetime import date, datetime
 from types import MappingProxyType
 from typing import Mapping
 
-from .boardview import PHASE_LABELS
+from .boardview import COLUMNS, PHASE_LABELS
 from .prbody import defuse
 
 TITLE_MAX = 256
@@ -40,9 +40,10 @@ CHANNELS = ("github", "telegram")
 
 @dataclass(frozen=True)
 class Kind:
-    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `stamp`, `enum:<a>|<b>`, `value`),
-    in sola lettura come il resto del tipo. `stamp` è un minuto in ora UTC, `AAAA-MM-GG HH:MM` (C4b, decisione 6: la
-    forma di `boardview.minute`). `channel` è uno di `CHANNELS` (decisione 24)."""
+    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `stamp`, `machine`,
+    `enum:<a>|<b>`, `value`), in sola lettura come il resto del tipo. `stamp` è un minuto in ora UTC,
+    `AAAA-MM-GG HH:MM` (C4b, decisione 6: la forma di `boardview.minute`); `machine` l'id opaco di una macchina, otto
+    cifre esadecimali minuscole (decisione 25). `channel` è uno di `CHANNELS` (decisione 24)."""
     fields: Mapping[str, str]
     required: frozenset
     key_fields: tuple[str, ...]
@@ -87,6 +88,11 @@ KINDS: dict[str, Kind] = {
     # `boardview.notify_text` al momento dell'invio e passa da `check_text`.
     "notify": _kind({"issue": "int", "reason": "enum:decision|user", "episode": "int"}, ("issue",), "replace",
                     channel="telegram"),
+    # C4b (decisione 26): l'allineamento di un lavoro, uno per lavoro (la chiave è l'issue). `project` e `status` (la
+    # colonna che la scheda deve avere) solo per un lavoro con la scheda, `machine` solo per un lavoro rivendicato
+    # da questa macchina; `tick` l'ultimo evento che non è `sync`.
+    "align": _kind({"project": "title", "issue": "int", "status": "enum:" + "|".join(COLUMNS), "machine": "machine",
+                    "tick": "int"}, ("issue",), "replace", optional=("project", "status", "machine")),
 }
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.
@@ -110,6 +116,7 @@ _ABS_PATH = re.compile(r"~[/A-Za-z]|[A-Za-z]:[\\/]|\\\\[^\W_]|/(?i:" + "|".join(
 _TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}|\d{5,}:[A-Za-z0-9_-]{30,}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
+_MACHINE = re.compile(r"[0-9a-f]{8}")
 _FIELD_NAME = re.compile(r"[a-z_][a-z0-9_]{0,63}")
 _REPO_KEY = re.compile(r"github\.com/([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,100})")
 
@@ -195,6 +202,8 @@ def _type_ok(typ: str, v) -> bool:
         return _stamp_ok(v)
     if typ == "value":
         return _value_ok(v)
+    if typ == "machine":
+        return isinstance(v, str) and _MACHINE.fullmatch(v) is not None
     if typ.startswith("enum:"):
         return isinstance(v, str) and v in typ[len("enum:"):].split("|")
     raise ValueError(f"tipo di campo sconosciuto: {typ}")

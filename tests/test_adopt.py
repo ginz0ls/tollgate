@@ -571,3 +571,57 @@ class AdoptSizeTest(AdoptCase):
         self.assertEqual(r.code, adopt.INCOMPLETE, text)
         self.assertIn("registrazione incompleta: taglia", text)
         self.assertTrue(r.lines[-1].startswith("prossimo passo: EnterWorktree "), text)
+
+
+class AdoptBoardTest(AdoptCase):
+    """C4b-2, decisione 25: chi adotta un lavoro lo prende (la macchina che l'ha adottato per ultima lo possiede)."""
+
+    def test_adopt_on_fresh_machine_takes_over(self):
+        """Una macchina nuova adotta un lavoro la cui scheda porta `Macchina` di un'altra: `adopt` (il comando vero)
+        mette in coda la scheda con il suo id e l'allineamento; `board sync` manda lo `SetField` di `Macchina` prima
+        di leggere la scheda (`BoardItems`), quindi nessun `other_machine` e il lavoro non è ceduto."""
+        import io
+        from tests.helpers import board_token
+        from tests.test_boards import card_then_align, github
+        from tollgate_analysis import boardview
+        from tollgate_core import board_cli, boards, ghops
+        board_token(self)
+        fl = self.branch_lab(L2_FILES)
+        with mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}):
+            github(fl.lab)              # l'origin di github.com: il fetch di `adopt` fallisce senza rete
+            data = json.loads(fl.gh_data.read_text())
+            data["issues"]["7"].update(id=9007, node_id="I_9007")
+            status = [{"id": f"O_{i}", "name": c.name, "color": c.color, "description": c.description}
+                      for i, c in enumerate(boardview.COLUMN_OPTIONS)]
+            data.update(viewer={"id": "U_prova", "login": "prova"}, board_token="PROVA-123", board_scopes="project",
+                        agent_scopes="repo",
+                        open_issues=[{**data["issues"]["7"], "user": {"login": "prova"}, "assignees": []}],
+                        projects=[{"id": "PVT_41", "number": 41, "title": "flow · tollgate", "public": False,
+                                   "deleted": False, "links": ["R_prova"], "n": 1,
+                                   "fields": [{"id": "F_status", "name": "Status", "dataType": "SINGLE_SELECT",
+                                               "options": status},
+                                              {"id": "F_macchina", "name": "Macchina", "dataType": "TEXT"}],
+                                   "items": [{"id": "PVTI_7", "type": "ISSUE", "content": "I_9007",
+                                              "values": {"F_status": {"singleSelectOptionId": "O_1"},
+                                                         "F_macchina": {"text": "ffff0000"}}}]}])
+            fl.set_gh(**data)
+            row = self.adopted(fl)
+            self.assertEqual(row["size"], "medium")
+            align = fl.conn.execute("SELECT payload FROM gh_queue WHERE kind = 'align'").fetchone()
+            mine = boards.machine_id(fl.conn)
+            self.assertEqual(json.loads(align["payload"])["machine"], mine)
+            fl.gh_log.unlink(missing_ok=True)
+            out_, err_ = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, fl.env()), mock.patch.object(ghops, "_sleep", lambda s: None):
+                code = board_cli.sync(fl.ts.state, out=out_, err=err_)
+        self.assertEqual(code, 0, out_.getvalue() + err_.getvalue())
+        sets, read = card_then_align(fl.gh_log, fl.gh_data)
+        lines = fl.gh_log.read_text().splitlines()
+        self.assertTrue([i for i in sets if mine in lines[i]])
+        self.assertLess(max(sets), read)
+        differences = [json.loads(d[0]).get("differences") for d in fl.conn.execute(
+            "SELECT data FROM events WHERE type = 'sync' AND data LIKE '%\"align\"%'")]
+        self.assertEqual(differences, [[]])
+        self.assertEqual(boards.reported(fl.conn), {})
+        item = json.loads(fl.gh_data.read_text())["projects"][0]["items"][0]
+        self.assertEqual(item["values"]["F_macchina"], {"text": mine})

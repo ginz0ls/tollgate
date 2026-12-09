@@ -68,6 +68,8 @@ CLEAN = {
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
     "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
     "notify": {"issue": 12, "reason": "decision", "episode": 1},
+    # C4b, decisione 26: senza `status` né `machine` la scheda di `Bacheca` dell'issue 3 non ha differenze.
+    "align": {"project": "Bacheca", "issue": 3, "tick": 9},
 }
 # I tipi che manda lo svuotatore verso GitHub (canale `github`); `notify` la manda solo il notificatore.
 GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
@@ -489,6 +491,62 @@ class CanaryTest(unittest.TestCase):
             r["data"] for r in self.rows("SELECT data FROM events WHERE type = 'sync'"))
         self.assertFalse([c for c in canaries if c in shown], "un canarino è uscito verso la coda")
         self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+
+    def test_align_canaries(self):
+        """L'allineamento (C4b, D4): il payload messo da `claim` (titolo della bacheca, colonna, id della macchina,
+        numeri) e il risultato di `ghops.align` letto da una scheda piena di testo di GitHub, con quello che
+        `apply_align` ne scrive in `meta` e nell'evento: nessun canarino, nessun testo di GitHub, solo codici."""
+        cs = self.cs
+        sizes.set_by_user(cs.conn, cs.work, "medium", "prova", now=cs.now)
+        events.record_event(cs.conn, "veto", {"event": "pre_bash", "rule": "effects",
+                                              "reason": "CANARINO-12: effetto esterno «CANARINO-12 --via»"},
+                            now=cs.now, session="sessione-prova", work=cs.work, host=cs.host)
+        boards.claim(cs.conn, cs.state, cs.cfg, phases.get_work(cs.conn, cs.work), now=cs.now)
+        [row] = self.rows("SELECT * FROM gh_queue WHERE kind = 'align'")
+        payload = json.loads(row["payload"])
+        self.assertEqual(set(payload), {"project", "issue", "status", "machine", "tick"})
+        canaries = [*cs.canaries.values(), "CANARINO-12", TOKEN]
+        shown = "\n".join(r["payload"] for r in self.rows("SELECT payload FROM gh_queue"))
+        self.assertFalse([c for c in canaries if c in shown], "un canarino è uscito verso la coda")
+        # Il risultato: una scheda con testo di GitHub in ogni campo che l'allineamento legge.
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-align-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        data, log = tmp / "data.json", tmp / "log.jsonl"
+        github_texts = ["GITHUB-TESTO-1", "GITHUB-TESTO-2", "GITHUB-TESTO-3"]
+        issue = _row(12, title=github_texts[2])
+        data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo", "open_issues": [issue], "projects": [{
+                "id": "PVT_41", "number": 41, "title": payload["project"], "public": False, "deleted": False,
+                "links": [], "n": 1,
+                "fields": [{"id": "F_status", "name": "Status", "dataType": "SINGLE_SELECT",
+                            "options": [{"id": "O_1", "name": github_texts[1], "color": "GRAY", "description": ""}]},
+                           {"id": "F_macchina", "name": "Macchina", "dataType": "TEXT"}],
+                "items": [{"id": "PVTI_1", "type": "ISSUE", "content": issue["node_id"],
+                           "values": {"F_status": {"singleSelectOptionId": "O_1"},
+                                      "F_macchina": {"text": github_texts[0]}}}]}]}))
+        for patch in (mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
+                                                   "TOLLGATE_FAKEGH_DATA": str(data),
+                                                   "TOLLGATE_FAKEGH_LOG": str(log)}),
+                      mock.patch.object(ghops, "_sleep", lambda seconds: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        cl = ghops.Clients(cs.state, ghcli.Secret(TOKEN), tmp, 30, {})
+        target = ghops.Target("prova", "flow", REPO, 12, row["key"])
+        result = ghops.OPS["align"].run(cl, target, payload)
+        self.assertEqual(result, {"differences": ["status_moved", "other_machine"]})
+        item = ghqueue.QueueItem(row["id"], "align", row["key"], REPO, 12, cs.work, payload, row["rev"], "pending",
+                                 0, row["next_at"], None)
+        with db.tx(cs.conn):
+            differences = boards.apply_align(cs.conn, item, result, now=cs.now)
+        self.assertEqual(differences, [{"code": "status_moved", "action": "reported"},
+                                       {"code": "other_machine", "action": "reported"}])
+        shown = json.dumps([result, differences], ensure_ascii=False) + "\n".join(
+            r["value"] for r in self.rows("SELECT value FROM meta WHERE key LIKE 'board_%'"))
+        self.assertIn("other_machine", shown)
+        self.assertFalse([t for t in [*canaries, *github_texts] if t in shown], "testo di GitHub nello stato")
 
     def test_submit_forbidden_without_work(self):
         # F6 (decisione 10): un payload rifiutato con un `work` che non c'è più registra lo `skipped` senza lavoro;

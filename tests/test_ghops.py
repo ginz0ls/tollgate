@@ -33,7 +33,7 @@ TABLE = {"project": ("board", "check_first"), "field": ("board", "check_first"),
          "draft": ("board", "check_first"), "field_value": ("board", "safe"), "assignee": ("agent", "safe"),
          "issue": ("agent", "check_first"), "sub_issue": ("agent", "read_first"),
          "blocked_by": ("agent", "read_first"), "comment": ("agent", "check_first"),
-         "repo_card": ("board", "check_first")}
+         "repo_card": ("board", "check_first"), "align": ("board", "safe")}
 
 
 def _row(number, **extra):
@@ -153,7 +153,8 @@ def _all_payloads():
             ("blocked_by", {"issue": 7, "blocking": 8}, {}),
             ("comment", {"issue": 7, "body": "Commento", "slot": "c1"}, {}),
             ("repo_card", {"main": boardview.MAIN_TITLE, "repo": NAME, "phase": "esecuzione",
-                           "last": "2026-11-30 14:00", "tick": 5}, {"issue": None})]
+                           "last": "2026-11-30 14:00", "tick": 5}, {"issue": None}),
+            ("align", {"project": BOARD, "issue": 7, "status": "In corso", "machine": "0a1b2c3d", "tick": 3}, {})]
 
 
 class TableTest(GhOpsCase):
@@ -1287,6 +1288,92 @@ class RepoCardTest(BoardsCase):
         self.assertNotIn("AddDraft", self.names())
         self.assertEqual(self.board(MAIN, 50)["fields"][1:], [])              # l'altro Project non si tocca
         self.assertEqual(self.value(MAIN, "PVTI_d1", "Fase", 44), "esecuzione")
+
+
+MACHINE = "0a1b2c3d"
+
+
+class AlignTest(BoardsCase):
+    """L'allineamento di un lavoro (C4b, decisione 26): legge l'issue, la bacheca senza crearla e la scheda, e dà solo
+    codici di `boardview.DIFFERENCE_CODES`."""
+
+    def align(self, cl=None, **extra):
+        payload = {"project": WORK_BOARD, "issue": 7, "status": "In corso", "machine": MACHINE, "tick": 3, **extra}
+        return self.run_op("align", {k: v for k, v in payload.items() if v is not None}, cl)
+
+    def work_board(self, number=41, card=True, **values):
+        status = tuple((c.name, c.color, c.description) for c in boardview.COLUMN_OPTIONS)
+        self.add_project(WORK_BOARD, number, status=status, fields=(
+            {"id": f"F_macchina_{number}", "name": "Macchina", "dataType": "TEXT"},
+            {"id": f"F_fase_{number}", "name": "Fase", "dataType": "TEXT"}))
+        if card:
+            return self.add_issue_item(WORK_BOARD, 7, {"Status": "In corso", "Macchina": MACHINE, **values})
+
+    def test_align_codes(self):
+        self.work_board()
+        self.assertEqual(self.align(), {"differences": []})
+        self.assertEqual(self.writes(), [])                     # l'allineamento non scrive mai
+        cases = (
+            # (dati, payload in più, codici)
+            ({"move": "Aspetta te"}, {}, ["status_moved"]),
+            ({"machine": "ffff0000"}, {}, ["other_machine"]),
+            ({"machine": ""}, {}, []),                          # `Macchina` vuota non è una differenza
+            ({}, {"machine": None}, []),                        # un lavoro non rivendicato non guarda `Macchina`
+            ({}, {"status": None}, []),
+            ({"closed": True}, {}, ["issue_closed"]),
+            ({"no_card": True}, {}, ["card_missing"]),
+            ({"no_board": True}, {}, ["board_missing"]),
+            ({"duplicate": True}, {}, ["duplicate_board"]),
+            ({"no_board": True, "closed": True}, {}, ["board_missing", "issue_closed"]),
+            ({"move": "Fatto", "machine": "ffff0000"}, {}, ["status_moved", "other_machine"]),
+        )
+        for given, extra, codes in cases:
+            with self.subTest(given=given, extra=extra):
+                self.set()
+                if given.get("closed"):
+                    data = self.read()
+                    data["open_issues"][0]["state"] = "closed"
+                    self.data.write_text(json.dumps(data))
+                if not given.get("no_board"):
+                    # La bacheca 41, con la scheda salvo `no_card`; un doppione 42 dopo (vale il `number` più basso).
+                    item = self.work_board(41, card=not given.get("no_card"), **(
+                        {"Macchina": given["machine"]} if "machine" in given else {}))
+                    if given.get("duplicate"):
+                        self.work_board(42, card=False)
+                    if item is not None and "move" in given:
+                        self.set_value(WORK_BOARD, item["id"], "Status", {"singleSelectOptionId": next(
+                            o["id"] for o in self.options() if o["name"] == given["move"])})
+                self.clear_log()
+                self.assertEqual(self.align(**extra), {"differences": codes})
+                self.assertEqual(self.writes(), [])
+                self.assertNotIn("CreateProject", self.names())
+        # Senza bacheca nel payload (un lavoro senza scheda) si guarda solo l'issue.
+        self.set()
+        self.clear_log()
+        self.assertEqual(self.run_op("align", {"issue": 7, "tick": 3}), {"differences": []})
+        self.assertEqual(self.names(), ["Viewer", "issue_get"])
+        # Controllo dell'account prima di ogni lettura (decisione 18).
+        with self.assertRaises(ghops.ForeignRepo):
+            self.run_op("align", {"issue": 7, "tick": 3}, owner="altro")
+
+    def test_align_result_has_only_codes(self):
+        """Il testo di GitHub (un valore di `Macchina`, il nome di una colonna dell'utente, il titolo dell'issue) non
+        entra mai nel risultato: solo codici dell'elenco chiuso."""
+        texts = ("TESTO-DI-GITHUB-1", "COLONNA-DI-GITHUB-2", "TITOLO-DI-GITHUB-3")
+        status = (*((c.name, c.color, c.description) for c in boardview.COLUMN_OPTIONS),
+                  (texts[1], "GRAY", ""))
+        data = self.read()
+        data["open_issues"][0]["title"] = texts[2]
+        self.data.write_text(json.dumps(data))
+        self.add_project(WORK_BOARD, 41, status=status, fields=(
+            {"id": "F_macchina", "name": "Macchina", "dataType": "TEXT"},))
+        self.add_issue_item(WORK_BOARD, 7, {"Status": texts[1], "Macchina": texts[0]})
+        result = self.align()
+        self.assertEqual(set(result), {"differences"})
+        self.assertEqual(result["differences"], ["status_moved", "other_machine"])
+        self.assertTrue(set(result["differences"]) <= set(boardview.DIFFERENCE_CODES))
+        shown = json.dumps(result)
+        self.assertEqual([t for t in texts if t in shown], [])
 
 
 class DraftBodyTest(BoardsCase):

@@ -220,6 +220,39 @@ class QueueLineTest(unittest.TestCase):
                                             "1 avviso Telegram non mandato: "), lines[0])
         self.assertTrue(lines[0].endswith(" board token set"), lines[0])
 
+    def test_session_line_for_differences(self):
+        """C4b, decisione 26 (e la ruling della riga sola): le differenze da guardare dei lavori aperti sono una parte
+        della stessa riga, con il rimedio `board status` se non ce n'è uno più grave."""
+        cases = (
+            (summary(), {}, None),
+            (summary(), {4: ["issue_closed"]}, f"tollgate: bacheche: 1 differenza da guardare: {PROG} board status"),
+            (summary(), {4: ["issue_closed", "duplicate_board"], 5: ["other_machine"]},
+             f"tollgate: bacheche: 3 differenze da guardare: {PROG} board status"),
+            (summary(abandoned=1), {4: ["issue_closed"]},
+             f"tollgate: bacheche: 1 scritta abbandonata, 1 differenza da guardare: {PROG} board status"),
+            ({**summary("blocked", "auth"), "notify": {"pending": 0, "abandoned": 2}}, {4: ["issue_closed"]},
+             "tollgate: bacheche: coda ferma: token rifiutato, 2 avvisi Telegram non mandati, 1 differenza da "
+             f"guardare: {PROG} board token set"),
+            ({**summary(), "notify": {"pending": 0, "abandoned": 1}}, {4: ["status_moved"]},
+             f"tollgate: bacheche: 1 avviso Telegram non mandato, 1 differenza da guardare: {PROG} board telegram "
+             "status"),
+        )
+        for given, reported, line in cases:
+            with self.subTest(line=line):
+                self.assertEqual(session.queue_line(given, PROG, reported), line)
+        self.assertIsNone(session.queue_line(summary(), PROG))
+        # Attraverso il hook: le differenze di `board_reported` del lavoro aperto.
+        board_token(self)
+        lab = Lab()
+        self.addCleanup(lab.close)
+        lab.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                         ("board_reported", json.dumps({str(lab.work): ["issue_closed"]})))
+        r = lab.hook(sample("SessionStart-none", session_id=lab.session, cwd=str(lab.wt)))
+        lines = board_lines(json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("tollgate: bacheche: 1 differenza da guardare: "), lines[0])
+        self.assertTrue(lines[0].endswith(" board status"), lines[0])
+
     def test_no_line_when_clean(self):
         for given in (summary(), summary("off", "no_token")):
             with self.subTest(given=given):

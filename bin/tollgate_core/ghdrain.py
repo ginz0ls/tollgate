@@ -366,7 +366,10 @@ def _one(conn, cl, state, item: ghqueue.QueueItem, *, force: bool, at) -> tuple[
     with tx(conn):
         if not ghqueue.mark_done(conn, item.id, item.rev, result, now=at()):
             return None, REPLACED, False        # sostituita durante la chiamata: ripassa con il payload nuovo
-        _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at())
+        # C4b, decisione 26: le differenze di un allineamento (solo codici) nell'evento, e le correzioni (le voci
+        # della scheda riaperte, che ripartono in questo svuotamento) nella stessa transazione.
+        extra = {"differences": boards.apply_align(conn, item, result, now=at())} if item.kind == "align" else {}
+        _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at(), **extra)
         clears = CLEARS_PREP.get(item.kind)
         if clears is not None and clears(item.payload):
             ghqueue.clear_prep(conn, item.key)

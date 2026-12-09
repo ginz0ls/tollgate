@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.flowkit import ORIGIN_URL, SESSION, SPEC, FlowLab, spec_text
-from tests.helpers import BIN, no_network
+from tests.helpers import BIN, board_token, no_network
 from tests.hookkit import DEFAULT_TOML
 from tollgate_analysis import approvals
 from tollgate_core import (VERSION, cli, clock, effects, events, intents, lookups, phases, sessions,
@@ -1357,6 +1357,77 @@ class StartModelsTest(StartCase):
         r = self.start_direct(fl)
         self.assertEqual(r.code, 0, r.lines)
         self.assertFalse([l for l in r.lines if l.startswith("avviso: modelli")], r.lines)
+
+
+BOARD_REPO = "github.com/prova/flow"
+
+
+class StartBoardTest(StartCase):
+    """C4b-2, decisioni 25 e 26: `start` rivendica il lavoro (`boards.claim`): la scheda con `Macchina` e la voce
+    `align` in coda, senza rete; l'allineamento parte nello stesso svuotamento, dopo le scritture della scheda.
+    `start` gira nel processo del test con il `repo_key` di github.com (l'`origin` del banco è locale)."""
+
+    def setUp(self):
+        board_token(self)
+
+    def board_data(self, fl):
+        """I dati del finto anche per le bacheche: `id` e `node_id` delle issue, il `Viewer`, nessun Project."""
+        data = json.loads(fl.gh_data.read_text())
+        for n, row in data["issues"].items():
+            row.update(id=9000 + int(n), node_id=f"I_{9000 + int(n)}")
+        data.update(viewer={"id": "U_prova", "login": "prova"}, board_token="PROVA-123", board_scopes="project",
+                    agent_scopes="repo", projects=[],
+                    open_issues=[{**data["issues"]["7"], "user": {"login": "prova"}, "assignees": []}])
+        fl.set_gh(**data)
+
+    def start_here(self, fl, level=None):
+        sessions.note_cli_call(fl.ts.state, SESSION, str(fl.main), ["start", "7"], now=clock.now())
+        with mock.patch.dict(os.environ, fl.env()), \
+                mock.patch.object(flow_start, "repo_key", lambda url: BOARD_REPO):
+            return flow_start.start(fl.ts.state, fl.main, 7, level=level, confirm=True, reopen_execution=False,
+                                    claude_dir=fl.home / ".claude")
+
+    def align(self, fl):
+        row = fl.conn.execute("SELECT payload, state FROM gh_queue WHERE kind = 'align'").fetchone()
+        return None if row is None else (json.loads(row["payload"]), row["state"])
+
+    def test_start_requests_align_without_network(self):
+        fl = self.make()
+        with no_network():
+            r = self.start_here(fl)
+        self.assertEqual(r.code, 0, r.lines)
+        payload, state = self.align(fl)
+        machine = fl.conn.execute("SELECT value FROM meta WHERE key = 'board_machine'").fetchone()[0]
+        # Un lavoro piccolo non ha scheda: l'allineamento guarda solo l'issue, con la macchina che lo possiede.
+        self.assertEqual((set(payload), payload["issue"], state), ({"issue", "tick", "machine"}, 7, "pending"))
+        self.assertEqual(payload["machine"], json.loads(machine))
+        self.assertEqual([c for c in fl.gh_calls() if c["argv"][-1] == "graphql"], [])
+        self.assertFalse([line for line in r.lines if "bacheca" in line], r.lines)
+
+    def test_start_new_work_no_fake_difference(self):
+        """Un lavoro nuovo con la scheda: nello stesso svuotamento prima le scritture della scheda (che creano la
+        bacheca), poi l'allineamento, che non trova differenze finte (`board_missing`, `card_missing`)."""
+        from tests.test_boards import card_then_align
+        from tollgate_core import boards, ghdrain, ghops
+        fl = self.make()
+        self.board_data(fl)
+        r = self.start_here(fl, level="L2")
+        self.assertEqual(r.code, 0, r.lines)
+        self.assertEqual(self.rows(fl)[0]["size"], "medium")
+        payload, _ = self.align(fl)
+        from tollgate_analysis import boardview
+        self.assertEqual(payload["project"], "flow · tollgate")
+        self.assertIn(payload["status"], boardview.COLUMNS)
+        with mock.patch.dict(os.environ, fl.env()), mock.patch.object(ghops, "_sleep", lambda s: None):
+            result = ghdrain.drain(fl.ts.state, budget=ghdrain.SYNC_BUDGET_S, force=True)
+        self.assertEqual(result.abandoned + result.retry, 0)
+        differences = [json.loads(d[0]).get("differences") for d in fl.conn.execute(
+            "SELECT data FROM events WHERE type = 'sync' AND data LIKE '%\"align\"%'")]
+        self.assertEqual(differences, [[]])
+        self.assertEqual(boards.reported(fl.conn), {})
+        sets, read = card_then_align(fl.gh_log, fl.gh_data)
+        self.assertTrue(sets)
+        self.assertLess(max(sets), read)
 
 
 if __name__ == "__main__":

@@ -388,7 +388,8 @@ class RefreshTest(BoardsCase):
         sizes.set_by_user(lab.conn, lab.work, "medium", "prova", now=lab.now)
         self.refresh(lab)
         values = card(lab.conn)
-        self.assertEqual(set(values), {boardview.STATUS_FIELD, *boardview.WORK_FIELDS})
+        # `Macchina` solo per un lavoro rivendicato da questa macchina (D3): questo non lo è.
+        self.assertEqual(set(values), {boardview.STATUS_FIELD, *boardview.WORK_FIELDS} - {boardview.MACHINE_FIELD})
         self.assertEqual((values["Status"], values["Taglia"]), ({"option": "In corso"}, {"text": "medio"}))
         payload = json.loads(rows(lab.conn)[0]["payload"])
         self.assertEqual((payload["project"], payload["target"], payload["issue"]), (TITLE, "issue", 7))
@@ -1321,6 +1322,282 @@ class NotifyTest(BoardsCase):
                 self.hook(lab, question_pre(lab))
                 self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
                 self.assertIsNone(self.notify(lab))
+
+
+def card_then_align(log, data, title=TITLE) -> tuple[list[int], int]:
+    """Nel registro di `fakegh`: le posizioni degli `SetField` sulla bacheca `title` e quella del `BoardItems` di
+    quella bacheca letto per ultimo (l'allineamento). Le scritture della bacheca principale (la scheda del repo)
+    non contano."""
+    board = next(p["id"] for p in json.loads(data.read_text())["projects"]
+                 if p["title"] == title and not p.get("deleted"))
+    sets, reads = [], []
+    for i, line in enumerate(log.read_text().splitlines()):
+        entry = json.loads(line)
+        if entry["argv"][-1] != "graphql":
+            continue
+        request = json.loads(entry["inputs"][0])
+        name = re.match(r"\s*(?:query|mutation)\s+([A-Za-z0-9_]+)", request["query"]).group(1)
+        variables = request.get("variables") or {}
+        if name == "SetField" and variables.get("projectId") == board:
+            sets.append(i)
+        elif name == "BoardItems" and variables.get("projectId") == board:
+            reads.append(i)
+    return sets, reads[-1] if reads else -1
+
+
+def align_row(conn, issue=7):
+    """La voce `align` del lavoro: `(payload, stato, rev, id)`, o `None`."""
+    row = conn.execute("SELECT payload, state, rev, id FROM gh_queue WHERE kind = 'align' AND issue = ?",
+                       (issue,)).fetchone()
+    return None if row is None else (json.loads(row["payload"]), row["state"], row["rev"], row["id"])
+
+
+def align_syncs(conn) -> list:
+    """Le differenze degli eventi `sync` delle voci `align` chiuse, in ordine."""
+    return [d["differences"] for d in syncs(conn) if d.get("kind") == "align" and d["outcome"] == "done"]
+
+
+class MachineAlignTest(BoardsCase):
+    """La macchina che possiede un lavoro e l'allineamento (C4b, decisioni 25 e 26)."""
+
+    def claim(self, lab):
+        lab.now += timedelta(seconds=1)
+        boards.claim(lab.conn, lab.ts.state, CFG, phases.get_work(lab.conn, lab.work), now=lab.now)
+
+    def request(self, lab):
+        lab.now += timedelta(seconds=1)
+        return boards.request_align(lab.conn, lab.ts.state, CFG, phases.get_work(lab.conn, lab.work), now=lab.now)
+
+    @staticmethod
+    def gh(data) -> dict:
+        return json.loads(data.read_text())
+
+    @staticmethod
+    def write_gh(data, value) -> None:
+        data.write_text(json.dumps(value))
+
+    def card_on_github(self, data, field):
+        """Il valore di `field` della scheda dell'issue 7 sulla bacheca di progetto del finto (testo o colonna)."""
+        project = next(p for p in self.gh(data)["projects"] if p["title"] == TITLE and not p.get("deleted"))
+        f = next(x for x in project["fields"] if x["name"] == field)
+        item = next(i for i in project["items"] if not i.get("draft"))
+        raw = item["values"].get(f["id"])
+        if raw and "singleSelectOptionId" in raw:
+            return next(o["name"] for o in f["options"] if o["id"] == raw["singleSelectOptionId"])
+        return next(iter(raw.values())) if raw else None
+
+    def set_on_github(self, data, field, text):
+        value = self.gh(data)
+        project = next(p for p in value["projects"] if p["title"] == TITLE and not p.get("deleted"))
+        f = next(x for x in project["fields"] if x["name"] == field)
+        next(i for i in project["items"] if not i.get("draft"))["values"][f["id"]] = {"text": text}
+        self.write_gh(data, value)
+
+    def test_machine_id_stable_and_opaque(self):
+        lab = self.lab()
+        with mock.patch("socket.gethostname", lambda: "macchina-finta"):
+            first = boards.machine_id(lab.conn)
+            self.assertRegex(first, r"\A[0-9a-f]{8}\Z")
+            self.assertEqual(boards.machine_id(lab.conn), first)
+            self.assertEqual(meta(lab.conn, boards.MACHINE_KEY), first)
+            self.assertNotIn("macchina", first)
+        self.assertEqual(boards.MACHINE_KEY, "board_machine")
+        # Un altro stato, un'altra macchina: un id nuovo, scelto a caso (`secrets`), mai dal nome dell'host.
+        other = Lab()
+        self.addCleanup(other.close)
+        with mock.patch.object(boards.secrets, "token_hex", lambda n: "ab" * n):
+            self.assertEqual(boards.machine_id(other.conn), "abababab")
+        self.assertEqual(boards.machine_id(other.conn), "abababab")
+
+    def test_unclaimed_work_has_no_machine(self):
+        """D3: un lavoro aperto prima dell'aggiornamento resta senza `Macchina` finché non è avviato o adottato."""
+        lab = self.lab()
+        self.refresh(lab)
+        self.assertNotIn(boardview.MACHINE_FIELD, card(lab.conn))
+        self.assertNotIn(boardview.MACHINE_FIELD, boards.card_values(lab.conn, phases.get_work(lab.conn, lab.work),
+                                                                     now=lab.now))
+        self.request(lab)
+        self.assertNotIn("machine", align_row(lab.conn)[0])
+        self.claim(lab)
+        self.assertEqual(card(lab.conn)[boardview.MACHINE_FIELD], {"text": boards.machine_id(lab.conn)})
+        payload = align_row(lab.conn)[0]
+        self.assertEqual((payload["machine"], payload["project"], payload["status"], payload["issue"]),
+                         (boards.machine_id(lab.conn), TITLE, "In corso", 7))
+        last = lab.conn.execute("SELECT max(seq) FROM events WHERE work = ? AND type <> 'sync'",
+                                (lab.work,)).fetchone()[0]
+        self.assertEqual(payload["tick"], last)
+
+    def test_apply_align_fixes_and_records(self):
+        lab = self.lab()
+        self.claim(lab)
+        values = rows(lab.conn)
+        self.assertTrue(ghqueue.abandon(lab.conn, values[0]["id"], now=lab.now))      # una voce abbandonata
+        for row in values[1:]:
+            self.assertTrue(ghqueue.mark_done(lab.conn, row["id"], row["rev"], {"id": "x"}, now=lab.now))
+        payload, _, rev, ident = align_row(lab.conn)
+        item = ghqueue.QueueItem(ident, "align", ghqueue.item_key("align", REPO, 7, payload), REPO, 7, lab.work,
+                                 payload, rev, "pending", 0, clock.fmt(lab.now), None)
+        before = revs(lab.conn)
+        with db.tx(lab.conn):
+            found = boards.apply_align(lab.conn, item, {"differences": ["card_missing", "issue_closed"]},
+                                       now=lab.now)
+        self.assertEqual(found, [{"code": "card_missing", "action": "fixed"},
+                                 {"code": "issue_closed", "action": "reported"}])
+        # Tutte le voci della scheda di nuovo in attesa, anche l'abbandonata, con un `rev` nuovo.
+        self.assertEqual({r["state"] for r in rows(lab.conn)}, {"pending"})
+        self.assertTrue(all(revs(lab.conn)[k] == before[k] + 1 for k in before))
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
+        # Con `other_machine` non si sistema niente: si segnala tutto.
+        for row in rows(lab.conn):
+            self.assertTrue(ghqueue.mark_done(lab.conn, row["id"], row["rev"], {"id": "x"}, now=lab.now))
+        found = boards.apply_align(lab.conn, item, {"differences": ["status_moved", "other_machine"]}, now=lab.now)
+        self.assertEqual([f["action"] for f in found], ["reported", "reported"])
+        self.assertEqual({r["state"] for r in rows(lab.conn)}, {"done"})
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["status_moved", "other_machine"]})
+        # Un codice che non si conosce, o un risultato storto, non entra.
+        self.assertEqual(boards.apply_align(lab.conn, item, {"differences": ["boh", 5]}, now=lab.now), [])
+        self.assertEqual(boards.apply_align(lab.conn, item, {"x": 1}, now=lab.now), [])
+
+    def test_reported_cleared_when_clean(self):
+        lab = self.lab()
+        self.claim(lab)
+        payload, _, rev, ident = align_row(lab.conn)
+        item = ghqueue.QueueItem(ident, "align", "k", REPO, 7, lab.work, payload, rev, "pending", 0,
+                                 clock.fmt(lab.now), None)
+        boards.apply_align(lab.conn, item, {"differences": ["issue_closed"]}, now=lab.now)
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
+        self.assertEqual(boards.apply_align(lab.conn, item, {"differences": []}, now=lab.now), [])
+        self.assertEqual(boards.reported(lab.conn), {})
+        self.assertIsNone(meta(lab.conn, boards.REPORTED_KEY))
+
+    def test_reported_only_open_works(self):
+        lab = self.lab()
+        other = phases.create_work(lab.conn, repo_key=REPO, issue=8, level="L1", now=lab.now)
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["issue_closed"], str(other): ["card_missing"],
+                                                         "9999": ["issue_closed"], "x": ["issue_closed"]})
+        phases.set_phase(lab.conn, lab.ts.state, other, "closed", "abandoned", now=lab.now)
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
+        # `refresh` toglie la voce del lavoro che si chiude.
+        self.refresh(lab)
+        phases.set_phase(lab.conn, lab.ts.state, lab.work, "closed", "abandoned", now=lab.now)
+        self.refresh(lab)
+        self.assertNotIn(str(lab.work), meta(lab.conn, boards.REPORTED_KEY) or {})
+        self.assertEqual(boards.reported(lab.conn), {})
+
+    def test_yielded_work_gets_nothing(self):
+        """Un lavoro ceduto a un'altra macchina (`other_machine`): né campi, né `assignee`, né `notify`, nemmeno
+        alla chiusura (decisione 25)."""
+        self.enterContext(no_network())
+        telegram_files(self)
+        telegram_fake(self)
+        lab = self.lab()
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["other_machine"]})
+        self.hook(lab, question_pre(lab), kick=False)
+        self.refresh(lab)
+        self.assertEqual(lab.conn.execute("SELECT kind FROM gh_queue WHERE issue = 7").fetchall(), [])
+        phases.set_phase(lab.conn, lab.ts.state, lab.work, "closed", "abandoned", now=lab.now)
+        self.refresh(lab)
+        self.assertEqual(lab.conn.execute("SELECT kind FROM gh_queue WHERE issue = 7").fetchall(), [])
+        # Controllo positivo: lo stesso lavoro non ceduto riceve scheda, segnale e avviso.
+        other = self.lab()
+        self.hook(other, question_pre(other), kick=False)
+        kinds = {r[0] for r in other.conn.execute("SELECT kind FROM gh_queue WHERE issue = 7")}
+        self.assertEqual(kinds, {"field_value", "assignee", "notify"})
+
+    def test_align_board_missing_heals(self):
+        data, log = self.fake_github()
+        lab = self.lab()
+        self.claim(lab)
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn), [[]])
+        value = self.gh(data)
+        for project in value["projects"]:
+            if project["title"] == TITLE:
+                project["deleted"] = True                           # l'utente cancella la bacheca
+        self.write_gh(data, value)
+        self.request(lab)
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn)[-1], [{"code": "board_missing", "action": "fixed"}])
+        # Nello stesso svuotamento la scheda torna, su una bacheca nuova.
+        self.assertEqual(self.card_on_github(data, "Status"), "In corso")
+        self.assertEqual(self.card_on_github(data, boardview.MACHINE_FIELD), boards.machine_id(lab.conn))
+        self.assertEqual({r["state"] for r in rows(lab.conn)}, {"done"})
+        self.assertEqual(boards.reported(lab.conn), {})
+
+    def test_issue_closed_reported_not_touched(self):
+        data, log = self.fake_github()
+        value = self.gh(data)
+        value["open_issues"][0]["state"] = "closed"                 # chiusa a mano su GitHub
+        self.write_gh(data, value)
+        lab = self.lab()
+        self.claim(lab)
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn), [[{"code": "issue_closed", "action": "reported"}]])
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
+        self.assertEqual(self.gh(data)["open_issues"][0]["state"], "closed")
+        self.assertEqual([n for n in self.gh_names(log) if "/issues/7" in n and not n.startswith("GET ")], [])
+        self.assertEqual(phases.get_work(lab.conn, lab.work)["phase"], "execution")
+
+    def test_align_other_machine_yields(self):
+        data, log = self.fake_github()
+        lab = self.lab()
+        self.claim(lab)
+        self.drain(lab)
+        self.assertEqual(self.card_on_github(data, boardview.MACHINE_FIELD), boards.machine_id(lab.conn))
+        self.set_on_github(data, boardview.MACHINE_FIELD, "ffff0000")      # un'altra macchina ha adottato il lavoro
+        self.request(lab)
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn)[-1], [{"code": "other_machine", "action": "reported"}])
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["other_machine"]})
+        self.assertEqual(self.card_on_github(data, boardview.MACHINE_FIELD), "ffff0000")    # non si riprende
+        # Ceduto: la domanda dopo non mette niente in coda per il lavoro.
+        self.hook(lab, question_pre(lab), kick=False)
+        self.assertEqual(lab.conn.execute("SELECT count(*) FROM gh_queue WHERE state = 'pending' AND issue = 7")
+                         .fetchone()[0], 0)
+        # Avviarlo o adottarlo di nuovo qui lo riprende.
+        self.claim(lab)
+        self.assertEqual(boards.reported(lab.conn), {})
+        self.drain(lab)
+        self.assertEqual(self.card_on_github(data, boardview.MACHINE_FIELD), boards.machine_id(lab.conn))
+
+    def test_grown_work_align_waits_for_card(self):
+        data, log = self.fake_github()
+        lab = self.lab(size="small")
+        self.claim(lab)
+        self.assertNotIn("project", align_row(lab.conn)[0])
+        self.drain(lab)
+        self.assertEqual(align_syncs(lab.conn), [[]])
+        sizes.set_by_user(lab.conn, lab.work, "medium", "prova", now=lab.now)
+        self.refresh(lab)
+        self.request(lab)
+        self.assertEqual(align_row(lab.conn)[0]["project"], TITLE)
+        log.unlink()
+        self.drain(lab)
+        sets, read = card_then_align(log, data)
+        self.assertTrue(sets)
+        self.assertLess(max(sets), read)
+        self.assertEqual(align_syncs(lab.conn)[-1], [])
+
+    def test_readopt_with_existing_align_row(self):
+        """Riadottato: la riga `align` c'è già, con un `id` più basso delle voci nuove della scheda. Nello stesso
+        svuotamento lo `SetField` di `Macchina` parte prima di `BoardItems` (O2, non l'`id`)."""
+        data, log = self.fake_github()
+        lab = self.lab(size="small")
+        self.claim(lab)
+        self.drain(lab)
+        sizes.set_by_user(lab.conn, lab.work, "medium", "prova", now=lab.now)
+        self.claim(lab)
+        align_id = align_row(lab.conn)[3]
+        self.assertTrue(all(r["id"] > align_id for r in rows(lab.conn)))
+        log.unlink()
+        self.drain(lab)
+        sets, read = card_then_align(log, data)
+        lines = log.read_text().splitlines()
+        machine = [i for i in sets if boards.machine_id(lab.conn) in lines[i]]
+        self.assertTrue(machine)
+        self.assertLess(max(sets), read)
+        self.assertEqual(align_syncs(lab.conn)[-1], [])
+        self.assertEqual(boards.reported(lab.conn), {})
 
 
 class ClosingFlowTest(SyncCase, BoardsCase):

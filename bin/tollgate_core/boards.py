@@ -17,12 +17,20 @@ l'avviso (`notify`, decisioni 23 e 29) che il notificatore manda dopo `delay` se
 Nei campi solo valori da elenchi chiusi (`boardview`), numeri, ore `AAAA-MM-GG HH:MM` e `#<n>`: mai titoli di task,
 rilievi, ruling, note, veti, motivi dei blocchi, percorsi. Un payload rifiutato dal filtro si ricorda per chiave
 (`board_refused:`, decisione 13) e non si ripropone finché non cambia. `refresh` non nomina mai lo svuotatore: il
-via lo dà `run_hook` con `RefreshProgress.signals`."""
+via lo dà `run_hook` con `RefreshProgress.signals`.
+
+La macchina che possiede un lavoro (decisione 25): un id opaco (`machine_id`, mai il nome dell'host) che `claim`
+(da `start` e `adopt`) scrive nel campo `Macchina` della scheda. L'allineamento (decisione 26): `request_align` mette
+in coda il controllo di un lavoro, `apply_align` ne registra il risultato (solo codici) quando lo svuotatore lo
+chiude; un lavoro di cui la scheda porta un'altra macchina è **ceduto** e `refresh` non mette in coda niente per
+lui finché `claim` non lo riprende."""
 from __future__ import annotations
 
 import hashlib
 import json
 import math
+import re
+import secrets
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -42,6 +50,11 @@ CARD_AT_PREFIX = "board_card_at:"
 LEAD_SEEN_PREFIX = "board_lead_seen:"
 # Decisione 25: le differenze da segnalare per lavoro (`{"<id del lavoro>": [codici]}`); `other_machine` = ceduto.
 REPORTED_KEY = "board_reported"
+# Decisione 25: l'id opaco di questa macchina (otto cifre esadecimali) e i lavori che ha rivendicato (`claim`: solo
+# loro ricevono `Macchina`, D3), `{"<id del lavoro>": true}`.
+MACHINE_KEY = "board_machine"
+CLAIMED_KEY = "board_claimed"
+_MACHINE_ID = re.compile(r"[0-9a-f]{8}")
 # D1: i tipi di evento del lavoro che superano un veto degli effetti, quelli che un subagente non può produrre:
 # l'atto dell'utente, l'avvio di una sessione, i cambi di fase e gli eventi dei soli comandi del coordinatore
 # (`sync` e `finish`, `cli_calls._COORDINATOR_ONLY`). Gli eventi nati dagli hook (`commit`, `receipt`, `cost`,
@@ -327,6 +340,8 @@ def _values(conn, work_row, items: list[WaitItem], answered: set | None = None) 
         "Token (migliaia)": {"number": tokens // 1000 if boardview.is_count(tokens) else 0},
         "PR": {"text": boardview.pr_label(summary["pr_number"], phase, work_row["closed_reason"])},
         "Ultima attività": {"text": _minute_or_none(last["at"]) if last is not None else boardview.NONE_LABEL},
+        # D3: `Macchina` solo per un lavoro rivendicato da questa macchina; per gli altri il campo non si manda.
+        **({boardview.MACHINE_FIELD: {"text": machine_id(conn)}} if _claimed(conn, work) else {}),
     }
 
 
@@ -403,12 +418,177 @@ def submit_card(conn, state, cfg, repo_key: str, work_issue: int, target_issue: 
         memory.flush()
 
 
-def _ceded(conn, work: int) -> bool:
+def ceded(conn, work: int) -> bool:
     """Un lavoro ceduto a un'altra macchina (decisione 25): `other_machine` tra le sue differenze in
     `board_reported`."""
     reported = _meta(conn, REPORTED_KEY)
     codes = reported.get(str(work)) if isinstance(reported, dict) else None
     return isinstance(codes, list) and "other_machine" in codes
+
+
+
+# --- la macchina e l'allineamento (decisioni 25 e 26) ----------------------------------------------------------------
+
+def machine_id(conn) -> str:
+    """L'id di questa macchina: otto cifre esadecimali da `secrets`, scelte la prima volta e tenute in `meta`
+    (`board_machine`). Mai dal nome dell'host o dell'utente: è l'unico segno della macchina che esce su GitHub."""
+    current = _meta(conn, MACHINE_KEY)
+    if isinstance(current, str) and _MACHINE_ID.fullmatch(current):
+        return current
+    with tx(conn):
+        # Rilettura nella transazione: due processi insieme scelgono lo stesso id.
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (MACHINE_KEY,)).fetchone()
+        try:
+            current = load_json(row["value"], f"meta.{MACHINE_KEY}") if row is not None else None
+        except DbError:
+            current = None
+        if isinstance(current, str) and _MACHINE_ID.fullmatch(current):
+            return current
+        made = secrets.token_hex(4)
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (MACHINE_KEY, json.dumps(made)))
+    return made
+
+
+def _claimed(conn, work: int) -> bool:
+    claimed = _meta(conn, CLAIMED_KEY)
+    return isinstance(claimed, dict) and claimed.get(str(work)) is True
+
+
+def _edit_meta(conn, key: str, change) -> None:
+    """Riscrive il dizionario di `meta` sotto `key` con `change(valore)`, riletto in una transazione (due processi
+    insieme non si cancellano le voci); un dizionario vuoto toglie la chiave."""
+    with tx(conn):
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        try:
+            value = load_json(row["value"], f"meta.{key}", dict) if row is not None else {}
+        except DbError:
+            value = {}
+        change(value)
+        if value:
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                         (key, json.dumps(value, ensure_ascii=False, sort_keys=True)))
+        else:
+            conn.execute("DELETE FROM meta WHERE key = ?", (key,))
+
+
+def _set_reported(conn, work: int, codes: list[str]) -> None:
+    def change(value):
+        if codes:
+            value[str(work)] = list(codes)
+        else:
+            value.pop(str(work), None)
+    _edit_meta(conn, REPORTED_KEY, change)
+
+
+def _forget_work(conn, work: int) -> None:
+    """Un lavoro chiuso: via le sue differenze da segnalare e il segno della rivendicazione."""
+    for key in (REPORTED_KEY, CLAIMED_KEY):
+        _edit_meta(conn, key, lambda value: value.pop(str(work), None))
+
+
+def reported(conn) -> dict[int, list[str]]:
+    """Le differenze da segnalare dei lavori aperti, per id del lavoro, solo codici di `boardview.DIFFERENCE_CODES`.
+    Solo `SELECT`."""
+    value = _meta(conn, REPORTED_KEY)
+    if not isinstance(value, dict):
+        return {}
+    open_works = {row[0] for row in conn.execute("SELECT id FROM work_items WHERE phase <> 'closed'")}
+    out = {}
+    for work, codes in value.items():
+        if not work.isdigit() or int(work) not in open_works or not isinstance(codes, list):
+            continue
+        known = [code for code in boardview.DIFFERENCE_CODES if code in codes]
+        if known:
+            out[int(work)] = known
+    return dict(sorted(out.items()))
+
+
+def board_on(conn, state, cfg, repo_key: str) -> bool:
+    """Le bacheche lavorano su questo repo: token presente, `[board] enabled`, repo di github.com e dell'account."""
+    return boardtoken.status(state)[0] == "present" and bool(cfg.get("board.enabled")) \
+        and outbound.repo_slug(repo_key) is not None and repo_key not in ghqueue.foreign(conn)
+
+
+def _work_tick(conn, work: int) -> int:
+    """Il `seq` dell'ultimo evento del lavoro che non è `sync` (0 senza)."""
+    row = conn.execute("SELECT seq FROM events WHERE work = ? AND type <> 'sync' ORDER BY seq DESC LIMIT 1",
+                       (work,)).fetchone()
+    return row["seq"] if row is not None else 0
+
+
+def request_align(conn, state, cfg, work_row, *, now, session: str | None = None):
+    """Mette in coda l'allineamento del lavoro (decisione 26): `issue` e `tick`; con la scheda (`[board]
+    project_board` e `has_card`) la bacheca e la colonna che la scheda deve avere; per un lavoro rivendicato l'id
+    della macchina. «Rifallo anche se è uguale»: se `submit` dà `kept` (nessun evento del lavoro dall'ultimo
+    allineamento: è cambiato GitHub) la voce chiusa si riapre, anche abbandonata. Dà il risultato di `submit`, o
+    `None` se le bacheche sono spente per il repo o il payload è già stato rifiutato dal filtro."""
+    repo_key, work, issue = work_row["repo_key"], work_row["id"], work_row["issue"]
+    if not board_on(conn, state, cfg, repo_key):
+        return None
+    payload = {"issue": issue, "tick": _work_tick(conn, work)}
+    if cfg.get("board.project_board") and has_card(conn, repo_key, work_row):
+        phase = work_row["phase"]
+        payload["project"] = _project_title(repo_key)
+        payload["status"] = boardview.column(phase, boardview.shown_turn(phase, wait_items(conn, work_row)))
+    if _claimed(conn, work):
+        payload["machine"] = machine_id(conn)
+    memory = _Refused(conn, repo_key)
+    try:
+        result = _submit(conn, state, cfg, "align", repo_key, issue, payload, memory, work=work, now=now,
+                         session=session)
+    finally:
+        memory.flush()
+    if result is not None and result.outcome == "kept":
+        ghqueue.reopen(conn, result.key, now=now, include_abandoned=True)
+    return result
+
+
+def claim(conn, state, cfg, work_row, *, now, session: str | None = None):
+    """Questa macchina prende il lavoro (decisione 25; la chiamano `start` e `adopt`): lo toglie dai ceduti, lo segna
+    come rivendicato (`Macchina` sulla scheda), mette in coda la scheda intera riaprendo le voci già chiuse (anche
+    abbandonate: lo chiede l'utente) e poi l'allineamento, che per O2 e O3 parte nello stesso svuotamento dopo le
+    scritture della scheda. Niente rete. Dà il risultato di `request_align` (`None` con le bacheche spente)."""
+    repo_key, work, issue = work_row["repo_key"], work_row["id"], work_row["issue"]
+    if not board_on(conn, state, cfg, repo_key):
+        return None
+    machine_id(conn)
+
+    def take(value):
+        codes = value.get(str(work))
+        if isinstance(codes, list):
+            left = [c for c in codes if c != "other_machine"]
+            if left:
+                value[str(work)] = left
+            else:
+                value.pop(str(work), None)
+    _edit_meta(conn, REPORTED_KEY, take)
+    _edit_meta(conn, CLAIMED_KEY, lambda value: value.__setitem__(str(work), True))
+    if cfg.get("board.project_board") and has_card(conn, repo_key, work_row):
+        for result in submit_card(conn, state, cfg, repo_key, issue, issue, card_values(conn, work_row, now=now),
+                                  work=work, now=now, session=session):
+            if result.outcome == "kept":
+                ghqueue.reopen(conn, result.key, now=now, include_abandoned=True)
+    return request_align(conn, state, cfg, work_row, now=now, session=session)
+
+
+def apply_align(conn, item, result, *, now) -> list[dict]:
+    """Il risultato di un allineamento chiuso dallo svuotatore (decisione 26), nella sua transazione: `card_missing`,
+    `status_moved` e `board_missing` si sistemano riaprendo (anche abbandonate) tutte le voci della scheda del
+    lavoro, che ripartono nello stesso svuotamento; `issue_closed`, `other_machine` e `duplicate_board` si segnalano
+    in `board_reported` e non si toccano; con `other_machine` (il lavoro è ceduto) non si sistema niente. Un lavoro
+    senza differenze esce da `board_reported`. Dà le differenze per l'evento `sync`: `[{"code", "action"}]`, con
+    `action` `fixed` o `reported`. Un risultato storto o un codice sconosciuto non entrano."""
+    found = result.get("differences") if isinstance(result, dict) else None
+    if not isinstance(found, list):
+        return []
+    codes = [code for code in boardview.DIFFERENCE_CODES if code in found]
+    fixed = [] if "other_machine" in codes else [c for c in codes if c in boardview.FIXED_DIFFERENCES]
+    if fixed and _project_title(item.repo_key) is not None:
+        for key in _card_keys(item.repo_key, item.issue):
+            ghqueue.reopen(conn, key, now=now, include_abandoned=True)
+    if item.work is not None:
+        _set_reported(conn, item.work, [c for c in codes if c not in fixed])
+    return [{"code": c, "action": "fixed" if c in fixed else "reported"} for c in codes]
 
 
 def wait_signals(conn, state, cfg, repo_key: str, work_row, *, now, progress=None, session: str | None = None,
@@ -421,7 +601,7 @@ def wait_signals(conn, state, cfg, repo_key: str, work_row, *, now, progress=Non
     dell'agente (anche un lavoro chiuso) e la voce a `yes`, `no` con l'episodio della voce. Niente per un lavoro ceduto.
     `answered` e `memory` sono quelli del giro di `refresh`, se c'è; `progress` conta le voci messe in coda. Dà i
     risultati di `submit`."""
-    if _ceded(conn, work_row["id"]):
+    if ceded(conn, work_row["id"]):
         return []
     work, phase, issue = work_row["id"], work_row["phase"], work_row["issue"]
     items = wait_items(conn, work_row, answered)
@@ -530,7 +710,7 @@ def _card_keys(repo_key: str, issue: int) -> list[str]:
             for name in _CARD_FIELDS]
 
 
-def _has_card(conn, repo_key: str, row) -> bool:
+def has_card(conn, repo_key: str, row) -> bool:
     """La scheda del lavoro: taglia media o grande, o una voce `Status` già in coda (un lavoro sceso a piccolo la
     tiene fino a `Fatto`)."""
     if row["size"] in CARD_SIZES:
@@ -605,21 +785,26 @@ def _round(conn, state, cfg, repo_key: str, seen: dict | None, *, now, session, 
     try:
         # Prima i chiusi, poi gli aperti: un lavoro nuovo sulla stessa issue di uno appena chiuso vince.
         for row, is_open in [(r, False) for r in closed] + [(r, True) for r in open_rows]:
-            items = wait_items(conn, row, answered)
-            if is_open:
-                # Anche per un lavoro senza scheda: il segnale d'attesa (`assignee`) vale per tutti (F4).
-                effect_wait = effect_wait or any(i.kind == "effect_veto" and not i.superseded for i in items)
-            if project_board and _has_card(conn, repo_key, row):
-                values = _values(conn, row, items, answered)
-                results = _card(conn, state, cfg, repo_key, row["issue"], row["issue"], values,
-                                memory, work=row["id"], now=now, progress=progress, session=session)
-                submitted += sum(1 for r in results if r.outcome in _SENT)
-            signals = wait_signals(conn, state, cfg, repo_key, row, now=now, progress=progress, session=session,
-                                   answered=answered, memory=memory)
-            submitted += sum(1 for r in signals if r.outcome in _SENT)
-            if not is_open and row["issue"] not in open_issues:
-                for key in _card_keys(repo_key, row["issue"]):
-                    memory.forget(key)
+            # Decisione 25: per un lavoro ceduto a un'altra macchina niente, né scheda né segnali, nemmeno alla fine.
+            if not ceded(conn, row["id"]):
+                items = wait_items(conn, row, answered)
+                if is_open:
+                    # Anche per un lavoro senza scheda: il segnale d'attesa (`assignee`) vale per tutti (F4).
+                    effect_wait = effect_wait or any(i.kind == "effect_veto" and not i.superseded for i in items)
+                if project_board and has_card(conn, repo_key, row):
+                    values = _values(conn, row, items, answered)
+                    results = _card(conn, state, cfg, repo_key, row["issue"], row["issue"], values,
+                                    memory, work=row["id"], now=now, progress=progress, session=session)
+                    submitted += sum(1 for r in results if r.outcome in _SENT)
+                signals = wait_signals(conn, state, cfg, repo_key, row, now=now, progress=progress,
+                                       session=session, answered=answered, memory=memory)
+                submitted += sum(1 for r in signals if r.outcome in _SENT)
+            if not is_open:
+                # Decisione 26: le differenze da segnalare e la rivendicazione di un lavoro chiuso non servono più.
+                _forget_work(conn, row["id"])
+                if row["issue"] not in open_issues:
+                    for key in _card_keys(repo_key, row["issue"]):
+                        memory.forget(key)
         submitted += _repo_card(conn, state, cfg, repo_key, open_rows, bool(closed), memory, now=now,
                                 progress=progress, session=session)
     finally:
@@ -634,8 +819,7 @@ def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
     il giro si rifà una volta, con il `seq` nuovo: i valori calcolati prima dell'evento non restano in coda.
     Un'eccezione lascia `board_seen:` com'era: l'hook dopo rifà il giro."""
     progress = progress if progress is not None else RefreshProgress()
-    if boardtoken.status(state)[0] != "present" or not cfg.get("board.enabled") \
-            or outbound.repo_slug(repo_key) is None or repo_key in ghqueue.foreign(conn):
+    if not board_on(conn, state, cfg, repo_key):
         return RefreshResult(0, 0, True, progress.signals)
     seq = last_event_seq(conn)
     seen = _meta(conn, SEEN_PREFIX + repo_key)

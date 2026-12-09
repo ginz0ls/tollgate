@@ -111,6 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
     bgsub.add_parser("status", help="dice se chiave e chat ci sono e sono sicure, senza leggerle")
     bgsub.add_parser("remove", help="cancella chiave e chat (solo da terminale, con conferma)")
     bdsub.add_parser("sync", help="manda adesso le scritture in coda (rete)")
+    bdsub.add_parser("align", help="confronta i lavori aperti del repo con le bacheche e sistema la "
+                                   "scheda (rete)")
     bdsub.add_parser("drain", help="lo svuotamento staccato che avviano gli hook (rete)")
     bnp = bdsub.add_parser("notify-wait", help="il notificatore staccato degli avvisi su Telegram, "
                                                "che avviano gli hook (rete)")
@@ -300,8 +302,8 @@ def _restore(state) -> int:
 
 def _board(state, args) -> int:
     """`board token …` (C4a, decisione 4) e `board telegram …` (C4b, decisione 27): prima
-    dell'apertura del DB, che non si crea (D12); `board sync|drain|retry|status` (Task 9) aprono il
-    DB da sé."""
+    dell'apertura del DB, che non si crea (D12); `board sync|drain|retry|status` (Task 9) e
+    `board align` (C4b, decisione 26, dalla cartella corrente) aprono il DB da sé."""
     import getpass
     from . import board_cli
     if args.board_cmd == "telegram":
@@ -316,6 +318,8 @@ def _board(state, args) -> int:
             return board_cli.telegram_status(state, out=sys.stdout)
         return board_cli.telegram_remove(state, stdin=sys.stdin, ask=input, out=sys.stdout,
                                          err=sys.stderr)
+    if args.board_cmd == "align":
+        return board_cli.align(state, Path.cwd(), out=sys.stdout, err=sys.stderr)
     if args.board_cmd == "sync":
         return board_cli.sync(state, out=sys.stdout, err=sys.stderr)
     if args.board_cmd == "drain":

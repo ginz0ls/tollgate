@@ -177,6 +177,21 @@ class PrWriteTest(FakeGhCase):
             gh.pr_edit(self.state, self.tmp, 1, body_file=body)
         self.assertEqual(self.read()["prs"][0]["body"], "vecchio")
 
+    def test_flow_gh_error_redacted(self):
+        """C4b-2, sicurezza: lo stderr di `gh` entra nel messaggio dell'errore del flusso (e da lì in un log o in
+        un'uscita) solo redatto: una forma di token di GitHub o di chiave del bot diventa `[token]`."""
+        shapes = ("gh" + "p_" + "A" * 36, "123456" + ":" + "A" * 34)
+        for shape in shapes:
+            with self.subTest(size=len(shape)):
+                failed = subprocess.CompletedProcess(["gh"], 1, "", f"HTTP 401: credenziali {shape} rifiutate\n")
+                with mock.patch.object(gh, "_run", lambda state, repo, args: failed):
+                    with self.assertRaises(gh.GhError) as caught:
+                        gh.pr_edit(self.state, self.tmp, 1, body_file=self.tmp / "b.md")
+                text = str(caught.exception)
+                self.assertFalse(shape in text, "una forma di segreto nel messaggio dell'errore")
+                self.assertIn(ghcli.REDACTED, text)
+                self.assertIn("HTTP 401", text)
+
     def test_edit_number_must_be_an_integer(self):
         body = self.tmp / "b.md"
         body.write_text("x")

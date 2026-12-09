@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from tollgate_core.ghcli import (  # noqa: F401
     GH_ENV, GH_TIMEOUT_S, REQUIRED_CONTEXTS, SENTINEL_TITLE, GhError, decode_json_values, gh_cmd,
-    run as _run, run_json, run_json_lines)
+    redact, run as _run, run_json, run_json_lines)
 from tollgate_gate import github
 
 
@@ -25,7 +25,8 @@ class Issue:
 def _run_checked(state, repo, args) -> None:
     r = _run(state, repo, args)
     if r.returncode != 0:
-        why = r.stderr.strip() or f"uscita {r.returncode}"
+        # Lo stderr di `gh` può portare un token (C4b-2): esce solo redatto.
+        why = redact(r.stderr.strip()) or f"uscita {r.returncode}"
         raise GhError(f"gh {' '.join(args[:2])}: {why}")
 
 

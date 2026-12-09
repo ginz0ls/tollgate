@@ -1,11 +1,12 @@
 """`board token set|status|check|remove` (C4a, decisione 4), `board sync|drain|retry|status`
-(Task 9, decisioni 14 e 17) e `board telegram set|chat|status|remove` (C4b, decisione 27: la chiave
-del bot e la chat, nei loro file accanto al token; come il token, mai nel DB né in un'uscita).
+(Task 9, decisioni 14 e 17), `board telegram set|chat|status|remove` (C4b, decisione 27: la chiave
+del bot e la chat, nei loro file accanto al token; come il token, mai nel DB né in un'uscita) e
+`board align` (C4b, decisione 26: l'allineamento dei lavori aperti del repo corrente).
 
 I comandi del token non aprono il DB con `db.open_db`, che migra: `set` e `remove` tolgono il blocco
 `auth` solo da un DB che c'è già, con una connessione che non migra (D16). `set` e `remove` vogliono
-un terminale (il modello non ne ha uno). Parlano con GitHub solo `token check`, `sync` e `drain`
-(`drain` è lo svuotatore staccato che avvia `ghdrain.kick`), con Telegram solo `telegram chat`.
+un terminale (il modello non ne ha uno). Parlano con GitHub solo `token check`, `sync`, `align` e
+`drain` (`drain` è lo svuotatore staccato che avvia `ghdrain.kick`), con Telegram solo `telegram chat`.
 Nessuna uscita contiene il valore del token, della chiave del bot o della chat."""
 from __future__ import annotations
 
@@ -16,7 +17,8 @@ import sys
 import time
 import unicodedata
 
-from . import boards, boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths, telegram
+from . import (boards, boardtoken, clock, config, db, ghcli, ghdrain, ghqueries, ghqueue, git, paths,
+               telegram)
 
 # Decisione 2 di C4b: con `project` senza `repo` GitHub non aggiunge un'issue di un repo privato né
 # collega la bacheca al repo (C4b S6, S10). Chi prende il file prende l'accesso pieno a tutti i repo.
@@ -277,6 +279,13 @@ def telegram_status(state, *, out) -> int:
     """`board telegram status`: solo `lstat` dei due file (e del token delle bacheche), mai il
     contenuto; 0 solo se attivi. Senza il token delle bacheche nessun avviso parte (decisioni 19 e
     29): con chiave e chat a posto lo dice, con il rimedio."""
+    line = _telegram_line(state)
+    print(line, file=out)
+    return 0 if line == TELEGRAM_ON else 1
+
+
+def _telegram_line(state) -> str:
+    """La riga dello stato degli avvisi (`board telegram status` e `board status`): solo `lstat`."""
     key, key_reason = boardtoken.status(state, boardtoken.TG_BOT)
     chat, chat_reason = boardtoken.status(state, boardtoken.TG_CHAT)
     token = boardtoken.status(state)[0]
@@ -294,8 +303,7 @@ def telegram_status(state, *, out) -> int:
                 f"{_board_command('token status')}")
     else:
         line = TELEGRAM_ON
-    print(line, file=out)
-    return 0 if line == TELEGRAM_ON else 1
+    return line
 
 
 def telegram_remove(state, *, stdin, ask, out, err) -> int:
@@ -342,17 +350,21 @@ _OFF_LINES = {
 
 def sync(state, *, out, err) -> int:
     """`board sync`: svuota adesso, con `force` (decisione 14), e dice come è andata in una riga."""
-    kind, reason = boardtoken.status(state)
-    if kind != "present":
-        print(_status_line(kind, reason), file=err)
-        return 1
-    if boardtoken.read(state) is None:
-        print("token delle bacheche: non leggibile", file=err)
+    if not _token_ready(state, err):
         return 1
     result = ghdrain.drain(state, budget=ghdrain.SYNC_BUDGET_S, force=True)
     if result.locked:
         print("bacheche: svuotamento già in corso", file=out)
         return 0
+    _drained(state, result, out)
+    if result.blocked is not None:
+        print(_BLOCK_LINES[result.blocked](result.until), file=err)
+        return 1
+    return 0
+
+
+def _drained(state, result, out) -> None:
+    """La riga di `board sync` e `board align` dopo lo svuotamento."""
     conn = db.open_db(state)
     try:
         waiting = ghqueue.summary(conn, now=clock.now(), token="present")["pending"]
@@ -362,10 +374,111 @@ def sync(state, *, out, err) -> int:
     # la coda piena non sono «tutto fatto».
     print(f"bacheche: {result.done} scritte, {result.retry} da riprovare, "
           f"{result.abandoned + result.skipped} abbandonate, {waiting} in attesa", file=out)
+
+
+def _token_ready(state, err) -> bool:
+    kind, reason = boardtoken.status(state)
+    if kind != "present":
+        print(_status_line(kind, reason), file=err)
+        return False
+    if boardtoken.read(state) is None:
+        print("token delle bacheche: non leggibile", file=err)
+        return False
+    return True
+
+
+def _align_repo(state, cwd, err):
+    """Il repo di `board align`: `(repo_key, configurazione)` dalla cartella corrente (l'`origin`
+    e `tollgate.toml` del ramo predefinito, come `start`), o `None` con la riga del perché."""
+    top = git.toplevel(cwd)
+    main = git.main_worktree(top) if top is not None else None
+    url = git.origin_url(main) if main is not None else None
+    if not url:
+        print("bacheche: la cartella corrente non è in un repo con il remote origin", file=err)
+        return None
+    ref = git.default_ref(main)
+    if ref is None:
+        print("bacheche: origin non ha un ramo predefinito", file=err)
+        return None
+    try:
+        cfg = config.load_config(state, main, ref)
+    except config.ConfigError as e:
+        print(f"bacheche: configurazione non valida: {e}", file=err)
+        return None
+    return paths.repo_key(url), cfg
+
+
+def align(state, cwd, *, out, err) -> int:
+    """`board align` (C4b, decisione 26): per ogni lavoro aperto del repo corrente la scheda e il
+    segnale d'attesa (un lavoro ceduto non ne ha), poi l'allineamento (`boards.request_align`, che
+    rifà anche un controllo uguale); svuota come `board sync` (`force`, `SYNC_BUDGET_S`) e stampa le
+    differenze trovate da questo comando. Non rivendica i lavori (`Macchina` no: lo fanno `start` e
+    `adopt`). Esce con 1 se lo svuotamento è già in corso, se un allineamento resta trattenuto
+    dietro una scrittura della scheda ferma o se la coda resta ferma."""
+    if not _token_ready(state, err):
+        return 1
+    found = _align_repo(state, cwd, err)
+    if found is None:
+        return 1
+    key, cfg = found
+    conn = db.open_db(state)
+    try:
+        now = clock.now()
+        if not boards.board_on(conn, state, cfg, key):
+            print(f"bacheche: {key}: bacheche spente per questo repo ({_board_command('status')})",
+                  file=err)
+            return 1
+        rows = conn.execute("SELECT * FROM work_items WHERE repo_key = ? AND phase <> 'closed' "
+                            "ORDER BY issue, id", (key,)).fetchall()
+        start = conn.execute("SELECT coalesce(max(seq), 0) FROM events").fetchone()[0]
+        for row in rows:
+            if not boards.ceded(conn, row["id"]):
+                if cfg.get("board.project_board") and boards.has_card(conn, key, row):
+                    boards.submit_card(conn, state, cfg, key, row["issue"], row["issue"],
+                                       boards.card_values(conn, row, now=now), work=row["id"],
+                                       now=now)
+                boards.wait_signals(conn, state, cfg, key, row, now=now)
+            boards.request_align(conn, state, cfg, row, now=now)
+    finally:
+        conn.close()
+    result = ghdrain.drain(state, budget=ghdrain.SYNC_BUDGET_S, force=True)
+    if result.locked:
+        print("bacheche: svuotamento già in corso: le differenze arrivano con quello; rilancia "
+              f"{_board_command('align')} fra poco", file=out)
+        return 1
+    _drained(state, result, out)
+    conn = db.open_db(state)
+    try:
+        issues = {row["id"]: row["issue"] for row in rows}
+        found_lines, aligned = [], 0
+        for event in conn.execute("SELECT work, data FROM events WHERE type = 'sync' AND seq > ? "
+                                  "ORDER BY seq", (start,)).fetchall():
+            data = json.loads(event["data"])
+            if data.get("kind") != "align" or data.get("outcome") != "done" \
+                    or event["work"] not in issues:
+                continue
+            aligned += 1
+            for d in data.get("differences") or ():
+                what = "sistemata" if d.get("action") == "fixed" else "da guardare"
+                found_lines.append(f"bacheche: #{issues[event['work']]}: {d.get('code')}, {what}")
+        held = conn.execute(
+            f"SELECT count(DISTINCT work) FROM gh_queue WHERE kind = 'align' AND state = 'pending' "
+            f"AND work IN ({', '.join('?' * len(issues))})", tuple(issues)).fetchone()[0] \
+            if issues else 0
+    finally:
+        conn.close()
+    for line in found_lines:
+        print(line, file=out)
+    if aligned and not found_lines:
+        print(f"bacheche: allineamento: nessuna differenza ({aligned} lavori)", file=out)
     if result.blocked is not None:
+        # Con la coda ferma non parte niente: la riga del blocco dice già il rimedio.
         print(_BLOCK_LINES[result.blocked](result.until), file=err)
         return 1
-    return 0
+    if held:
+        print(f"bacheche: allineamento non fatto per {held} lavori: una scrittura della scheda è "
+              f"ferma ({_board_command('status')})", file=out)
+    return 1 if held else 0
 
 
 def drain_cmd(state) -> int:
@@ -453,6 +566,10 @@ def status(state, *, as_json, out) -> int:
         if not as_json:
             rejected, foreign, doubled = boards.refused(conn), ghqueue.foreign(conn), \
                 boards.duplicates(conn)
+            machine = boards.machine_id(conn)
+            differences = [(conn.execute("SELECT issue FROM work_items WHERE id = ?",
+                                         (work,)).fetchone()[0], codes)
+                           for work, codes in boards.reported(conn).items()]
     finally:
         conn.close()
     if as_json:
@@ -477,4 +594,14 @@ def status(state, *, as_json, out) -> int:
               f"{_board_command('retry')}", file=out)
     for line in _duplicate_lines(doubled):
         print(line, file=out)
+    # C4b, decisioni 24, 25 e 26: la macchina (il valore di `Macchina`), gli avvisi e le
+    # differenze da guardare dei lavori aperti.
+    print(f"questa macchina: {machine}", file=out)
+    print(_telegram_line(state), file=out)
+    failed = (summary.get("notify") or {}).get("abandoned", 0)
+    if failed:
+        print(f"avvisi Telegram non mandati: {failed}: {_board_command('telegram status')}", file=out)
+    for issue, codes in sorted(differences):
+        for code in codes:
+            print(f"bacheche: #{issue}: {code}, da guardare", file=out)
     return 0

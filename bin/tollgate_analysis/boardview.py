@@ -1,6 +1,6 @@
-"""Le regole pure delle bacheche (C4b, decisioni 4, 5, 6 e 9): titoli, colonne, campi, etichette e il turno che le
-bacheche mostrano. Niente stato né I/O: lo usano il produttore (`tollgate_core.boards`) e le operazioni verso GitHub
-(`tollgate_core.ghops`).
+"""Le regole pure delle bacheche (C4b, decisioni 4, 5, 6, 9 e 26): titoli, colonne, campi, etichette, il turno che le
+bacheche mostrano e i codici delle differenze. Niente stato né I/O: lo usano il produttore (`tollgate_core.boards`) e
+le operazioni verso GitHub (`tollgate_core.ghops`).
 
 Il turno di un lavoro chiuso vale `agent` per regola, in un punto solo (`effective_turn`): il nucleo dà `decision`
 anche a un lavoro chiuso con una domanda senza risposta. Il turno mostrato (`shown_turn`) è quello del nucleo
@@ -49,9 +49,13 @@ COLUMN_OPTIONS = (
 )
 
 # I campi creati da tollgate, con il loro tipo. `Status` è il campo incorporato del Project e non sta qui.
+# `Macchina` (C4b, decisione 25) è l'id opaco della macchina che possiede il lavoro: lo riceve solo un lavoro
+# rivendicato da questa macchina (`boards.claim`), e vuoto non è una differenza.
+MACHINE_FIELD = "Macchina"
 WORK_FIELDS = MappingProxyType({
     "Fase": "TEXT", "A chi tocca": "TEXT", "Livello": "TEXT", "Taglia": "TEXT", "Task": "TEXT", "Revisione": "TEXT",
-    "Blocchi": "NUMBER", "Token (migliaia)": "NUMBER", "PR": "TEXT", "Ultima attività": "TEXT"})
+    "Blocchi": "NUMBER", "Token (migliaia)": "NUMBER", "PR": "TEXT", "Ultima attività": "TEXT",
+    MACHINE_FIELD: "TEXT"})
 MAIN_FIELDS = MappingProxyType({
     "Issue chiuse": "TEXT", "Fette": "TEXT", "Fase": "TEXT", "Aspettano te": "NUMBER", "Ultima attività": "TEXT",
     "CI": "TEXT"})
@@ -71,6 +75,14 @@ _WAITING_TURNS = ("user", "decision")
 NOTIFY_LABELS = MappingProxyType({"decision": "aspetta una tua decisione", "user": "tocca a te"})
 
 WAIT_KINDS = ("block", "question", "effect_veto")
+
+# C4b, decisione 26: le differenze tra lo stato locale e GitHub che l'allineamento (`ghops.align`) sa vedere, i soli
+# valori del suo risultato. Le prime tre si sistemano riscrivendo la scheda (`FIXED_DIFFERENCES`); le altre si
+# segnalano e non si toccano: l'issue chiusa su GitHub, la scheda di un'altra macchina (il lavoro è ceduto), più
+# Project con il titolo della bacheca.
+DIFFERENCE_CODES = ("card_missing", "status_moved", "board_missing", "issue_closed", "other_machine",
+                    "duplicate_board")
+FIXED_DIFFERENCES = ("card_missing", "status_moved", "board_missing")
 
 
 @dataclass(frozen=True)
