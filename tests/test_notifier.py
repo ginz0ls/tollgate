@@ -307,6 +307,88 @@ class NotifyLoopTest(NotifierCase):
         self.assertEqual(self.sleeps[24:], [5, 5])
         self.assertEqual(len(self.sends()), 1)
 
+    def test_sent_once_when_outcome_not_recorded(self):
+        """I1 della revisione: dopo un invio riuscito, se l'esito non si scrive (`mark_done` e `mark_failed` che
+        sollevano, come con il disco pieno), l'avviso non riparte: il notificatore ricorda (`id`, `rev`) mandato e
+        riprova solo `mark_done`, poi esce dopo pochi passi falliti di fila."""
+        self.ask()
+        done_calls = []
+
+        def broken_done(*a, **kw):
+            done_calls.append(1)
+            raise DbError("disco pieno")
+
+        def broken_failed(*a, **kw):
+            raise DbError("disco pieno")
+        with mock.patch.object(ghqueue, "mark_done", broken_done), \
+                mock.patch.object(ghqueue, "mark_failed", broken_failed):
+            result = self.loop()
+        self.assertEqual(len(self.sends()), 1)
+        self.assertEqual((result.sent, result.exit_reason), (1, "errors"))
+        self.assertEqual(len(done_calls), ghdrain.NOTIFY_MAX_FAILURES)
+        self.assertEqual(self.row()["state"], "pending")
+        self.assertLessEqual(len(self.errors_log().splitlines()), ghdrain.NOTIFY_MAX_FAILURES)
+        # `mark_done` che fallisce due volte e poi riesce: un invio, la voce `done`, nessun tentativo contato.
+        self.make()
+        self.ask()
+        real, failures = ghqueue.mark_done, []
+
+        def flaky_done(*a, **kw):
+            if len(failures) < 2:
+                failures.append(1)
+                raise DbError("disco pieno")
+            return real(*a, **kw)
+        with mock.patch.object(ghqueue, "mark_done", flaky_done):
+            result = self.loop()
+        self.assertEqual((len(self.sends()), result), (1, NR(sent=1)))
+        row = self.row()
+        self.assertEqual((row["state"], row["attempts"], row["error_class"]), ("done", 0, None))
+        self.assertEqual([s["outcome"] for s in self.syncs()], ["done"])
+
+    def test_notifier_exits_when_steps_keep_failing(self):
+        """I2 della revisione: con un passo che solleva sempre prima di conoscere la voce (il DB che non si apre) il
+        notificatore esce dopo `NOTIFY_MAX_FAILURES` passi falliti di fila, con un registro limitato; K1 lo riavvia
+        al prossimo hook."""
+        self.ask()
+        with mock.patch.object(db, "open_db", side_effect=DbError("DB che non si apre")):
+            result = self.loop()
+        self.assertEqual(result, NR(exit_reason="errors"))
+        self.assertEqual(len(self.errors_log().splitlines()), ghdrain.NOTIFY_MAX_FAILURES)
+        self.assertLess(sum(self.sleeps), boards.NOTIFY_TIMES.life)
+        self.assertEqual(self.spawned, [])
+        self.assertTrue((self.state.root / ghdrain.NOTIFY_EXIT).exists())
+        # Un passo fallito seguito da uno riuscito azzera il conto: con il DB che torna l'avviso parte.
+        self.make()
+        self.ask()
+        real, failures = db.open_db, []
+
+        def flaky_open(*a, **kw):
+            if len(failures) < ghdrain.NOTIFY_MAX_FAILURES - 1:
+                failures.append(1)
+                raise DbError("DB che non si apre")
+            return real(*a, **kw)
+        with mock.patch.object(db, "open_db", flaky_open):
+            self.assertEqual(self.loop(), NR(sent=1))
+
+    def test_life_checked_before_failing_step(self):
+        """I2: il tetto `life` vale anche quando il passo solleva con la voce nota e la registrazione riesce (qui
+        `notify_skip` che solleva sempre): al tetto esce e avvia il successore solo se legge una voce entro
+        `horizon`."""
+        os.environ[TIMES_ENV] = "1,1,600,10"
+        self.ask()
+        with mock.patch.object(boards, "notify_skip", side_effect=RuntimeError("guasto")):
+            result = self.loop()
+        self.assertEqual(result.exit_reason, "life")
+        self.assertLessEqual(sum(self.sleeps), 10 + 1)
+        self.assertEqual(len(self.spawned), 1)
+        # Senza voci leggibili al tetto: nessun successore.
+        self.make()
+        self.ask()
+        with mock.patch.object(boards, "notify_skip", side_effect=RuntimeError("guasto")), \
+                mock.patch.object(ghdrain._Notifier, "upcoming", lambda self: False):
+            result = self.loop()
+        self.assertEqual((result.exit_reason, self.spawned), ("life", []))
+
     def test_stale_without_episode_event(self):
         """Senza l'evento dell'episodio (archiviato: qui un `seq` che non c'è) la voce vale `stale`, con il turno
         ancora dell'utente."""
@@ -430,11 +512,11 @@ class NotifySafetyTest(NotifierCase):
         with mock.patch.object(boards, "notify_skip", skip):
             self.assertEqual(self.loop(), NR(sent=1, retried=1))
         text = self.errors_log()
-        self.assertIn("RuntimeError: guasto con", text)
+        self.assertTrue("RuntimeError: guasto con" in text, "manca la riga dell'errore nel registro")
         self.assertFalse(bot_key() in text, "la chiave del bot è nel registro degli errori")
         self.assertFalse(bot_key().split(":")[1] in text, "parte della chiave nel registro degli errori")
         self.assertFalse(TG_CHAT_ID in text.split(" ", 1)[1], "la chat è nel registro degli errori")
-        self.assertIn(ghcli.REDACTED, text)
+        self.assertTrue(ghcli.REDACTED in text, "il registro non è redatto")
 
     def test_telegram_failure_never_touches_github(self):
         log = self.state.root / "fakegh.jsonl"

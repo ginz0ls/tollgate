@@ -24,8 +24,8 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import (BIN, ROOT, TempState, board_token, make_origin_repo, telegram_calls, telegram_fake,
-                           telegram_files)
+from tests.helpers import (BIN, ROOT, TempState, board_token, make_origin_repo, no_network, telegram_calls,
+                           telegram_fake, telegram_files)
 from tests.hookkit import Lab, sample
 from tests.test_check_stops import pre as question_pre
 from tests.test_ghops import _GQL_NAME, REST_RE, _row
@@ -1970,9 +1970,11 @@ class NotifierProcessTest(unittest.TestCase):
     """I test con processi veri del notificatore (decisione 23): stato, `HOME` e Telegram temporanei, tempi corti da
     `TOLLGATE_NOTIFY_TIMES`, attesa al più 20 s. Ogni processo avviato finisce entro il test: alla fine si aspetta
     che i lucchetti siano liberi e che ogni avvio del notificatore abbia la sua uscita; un processo ancora vivo si
-    ferma per gruppo, dal PID del suo lucchetto (D21), mai per nome."""
+    ferma per gruppo, dal PID del suo lucchetto (D21), mai per nome. `no_network()` copre le chiamate a
+    `notify_loop` nel processo del test (non i processi figli, che rispondono solo al finto a file)."""
 
     def setUp(self):
+        self.enterContext(no_network())
         self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-notify-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.home = self.tmp / "home"

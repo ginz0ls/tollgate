@@ -398,6 +398,26 @@ class CanaryTest(unittest.TestCase):
         self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
         self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
 
+    def test_only_notifier_calls_telegram_ops(self):
+        """I3 della revisione: le operazioni del canale `telegram` (`telegram.OPS`) le chiama solo il notificatore
+        (`ghdrain`), così ogni avviso passa da `check_text`, dal lucchetto del notificatore e da N4."""
+        cases = {
+            "from . import telegram\ntelegram.OPS['notify'].run(1, 2, 3)": {"OPS"},
+            "from tollgate_core import telegram as t\nt.OPS": {"OPS"},
+            "from .telegram import OPS": {"OPS"},
+            "from . import telegram\ntelegram.send(1, 2, 3, 'x')": set(),
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(module_uses(source, "telegram", ("OPS",)), expected)
+        users = [rel for rel, path in bin_sources()
+                 if rel not in ("tollgate_core/telegram.py", "tollgate_core/ghdrain.py")
+                 and module_uses(path.read_text(encoding="utf-8"), "telegram", ("OPS",))]
+        self.assertEqual(users, [], "un modulo usa telegram.OPS senza passare dal notificatore")
+        # Controllo positivo: il notificatore le usa.
+        notifier = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
+        self.assertEqual(module_uses(notifier, "telegram", ("OPS",)), {"OPS"})
+
     def test_clean_covers_every_kind(self):
         # D12: un tipo nuovo senza il suo payload pulito sfuggirebbe ai canarini
         self.assertEqual(set(CLEAN), set(outbound.KINDS))

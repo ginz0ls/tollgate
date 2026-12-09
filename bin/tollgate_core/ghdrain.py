@@ -63,6 +63,9 @@ NOTIFY_KICK_S = 5
 # N2: le prove del lucchetto del notificatore, e l'attesa tra una e l'altra.
 NOTIFY_LOCK_TRIES = 5
 NOTIFY_LOCK_WAIT_S = 0.2
+# N5 (I2 della revisione): il notificatore esce dopo tanti passi falliti di fila senza un fallimento registrato su
+# una voce (DB che non si apre, esito di un invio che non si scrive); K1 lo riavvia al prossimo hook.
+NOTIFY_MAX_FAILURES = 5
 # Al più tanti caratteri del messaggio di un errore in `ERRORS_LOG`.
 ERROR_TEXT_MAX = 500
 # Il limite dei descrittori da chiudere nel nipote.
@@ -490,7 +493,9 @@ class NotifyResult:
     """Le voci `telegram` di un notificatore: `sent` mandate, `skipped` saltate (decisione 23, N4: non sono
     fallimenti), `retried` i fallimenti con un'attesa (ognuno), `abandoned` abbandonate (anche illeggibili o di un repo
     che non è di github.com); `exit_reason` `none` (nessuna voce entro `horizon`), `life` (al tetto, con un
-    successore), `locked` (un altro notificatore), `no_token` (senza token delle bacheche)."""
+    successore se legge una voce entro `horizon`), `locked` (un altro notificatore), `no_token` (senza token delle
+    bacheche), `errors` (`NOTIFY_MAX_FAILURES` passi falliti di fila senza un fallimento registrato). `sent` conta
+    i messaggi partiti, anche se l'esito non si è scritto."""
     sent: int
     skipped: int
     retried: int
@@ -499,7 +504,7 @@ class NotifyResult:
 
 
 # Gli esiti di un passo del notificatore (oltre a un numero di secondi da dormire).
-_EXIT, _LIFE, _AGAIN = "exit", "life", "again"
+_EXIT, _AGAIN = "exit", "again"
 
 
 def _read_line(path: Path) -> str | None:
@@ -526,6 +531,10 @@ class _Notifier:
         self.counts = {"sent": 0, "skipped": 0, "retried": 0, "abandoned": 0}
         self.secrets: tuple = ()
         self.item: ghqueue.QueueItem | None = None      # la voce del passo in corso (N5)
+        # I1 della revisione: (`id`, `rev`) -> risultato delle voci mandate il cui `mark_done` non si è scritto: non
+        # si rimandano, si riprova solo `mark_done`.
+        self.sent: dict[tuple[int, int], dict] = {}
+        self.failures = 0                               # passi falliti di fila senza registrazione (I2)
         self.start = now_fn()
 
     def result(self, reason: str) -> NotifyResult:
@@ -548,26 +557,33 @@ class _Notifier:
             conn.close()
 
     def run(self) -> str:
-        """N3-N6 finché c'è una voce entro `horizon`: `none`, `life` o `no_token`."""
+        """N3-N6 finché c'è una voce entro `horizon`: `none`, `life`, `no_token` o `errors`. Il tetto `life` si
+        guarda prima di ogni passo, anche quando i passi falliscono (I2 della revisione)."""
         while True:
             if boardtoken.status(self.state)[0] != "present":
                 return "no_token"
+            if self.now_fn() >= self.start + timedelta(seconds=self.times.life):
+                return "life"
             self.item = None
             try:
                 outcome = self.step()
             except Exception as e:      # N5: un passo che solleva (non un fallimento d'invio)
-                self.step_failed(e, self.item)
+                if self.step_failed(e, self.item):
+                    self.failures = 0
+                else:
+                    self.failures += 1
+                    if self.failures >= NOTIFY_MAX_FAILURES:
+                        return "errors"
                 self.sleep_fn(self.times.poll)
                 continue
+            self.failures = 0
             if outcome == _EXIT:
                 return "none"
-            if outcome == _LIFE:
-                return "life"
             if outcome != _AGAIN:
                 self.sleep_fn(outcome)
 
     def step(self):
-        """Un passo: `_EXIT`, `_LIFE`, `_AGAIN` o i secondi da dormire. Legge i segreti, abbandona le voci
+        """Un passo: `_EXIT`, `_AGAIN` o i secondi da dormire. Legge i segreti, abbandona le voci
         illeggibili, poi guarda la voce con il `next_at` più vicino (in `self.item`): la salta, la manda o aspetta."""
         bot = boardtoken.read(self.state, boardtoken.TG_BOT)
         chat = boardtoken.read(self.state, boardtoken.TG_CHAT)
@@ -584,12 +600,18 @@ class _Notifier:
             item = self.item = ghqueue.next_notify(conn)
             if item is None:
                 return _EXIT
+            sent = self.sent.get((item.id, item.rev))
+            if sent is not None:
+                # I1: già mandata, l'esito non si era scritto: solo `mark_done`, subito, mai un secondo invio.
+                with tx(conn):
+                    if ghqueue.mark_done(conn, item.id, item.rev, sent, now=now):
+                        _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, now)
+                del self.sent[(item.id, item.rev)]
+                return _AGAIN
             due = clock.parse(item.next_at)
             if due > now + timedelta(seconds=self.times.horizon):
                 self.item = None
                 return _EXIT
-            if now >= self.start + timedelta(seconds=self.times.life):
-                return _LIFE
             if due > now:
                 return min((due - now).total_seconds(), self.times.poll)
             reason = boards.notify_skip(conn, item, now=now, delay=self.times.delay)
@@ -624,6 +646,10 @@ class _Notifier:
             result = telegram.OPS[item.kind].run(cl, target, item.payload)
         except telegram.TelegramError as e:
             failure = e.error_class
+        if failure is None:
+            # Ricordato prima di aprire il DB: se l'esito non si scrive, il passo dopo non rimanda (I1).
+            self.sent[(item.id, item.rev)] = result
+            self.counts["sent"] += 1
         conn = db.open_db(self.state)
         try:
             at = self.now_fn()
@@ -633,7 +659,7 @@ class _Notifier:
             with tx(conn):
                 if ghqueue.mark_done(conn, item.id, item.rev, result, now=at):
                     _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at)
-                    self.counts["sent"] += 1
+            del self.sent[(item.id, item.rev)]
         finally:
             conn.close()
 
@@ -652,14 +678,16 @@ class _Notifier:
                 _sync(conn, item.id, item.kind, item.work, "retry", attempts, error_class, at)
             self.counts["retried"] += 1
 
-    def step_failed(self, error: Exception, item) -> None:
-        """N5: l'eccezione nel registro (redatta con il token, la chiave e la chat) e, se la voce è nota, un
-        fallimento `transient`; se fallisce anche questo, solo il registro."""
+    def step_failed(self, error: Exception, item) -> bool:
+        """N5: l'eccezione nel registro (redatta con il token, la chiave e la chat) e, se la voce è nota e non è già
+        partita, un fallimento `transient`. Dice se il fallimento si è registrato sulla voce: no senza voce, per una
+        voce già mandata (I1: non si conta un tentativo per un avviso arrivato) o se la registrazione fallisce (allora
+        solo il registro)."""
         at = self.now_fn()
         secrets = (boardtoken.read(self.state), *self.secrets)
         log_error(self.state, error, secrets, at)
-        if item is None:
-            return
+        if item is None or (item.id, item.rev) in self.sent:
+            return False
         try:
             conn = db.open_db(self.state)
             try:
@@ -668,6 +696,8 @@ class _Notifier:
                 conn.close()
         except Exception as e:
             log_error(self.state, e, secrets, at)
+            return False
+        return True
 
 
 def notify_loop(state, *, now_fn, sleep_fn, opener=None, spawn=None, stamp: str | None = None) -> NotifyResult:
@@ -675,8 +705,9 @@ def notify_loop(state, *, now_fn, sleep_fn, opener=None, spawn=None, stamp: str 
     `sleep_fn`), poi scrive a ogni uscita l'ora in `NOTIFY_EXIT`; con il lucchetto preso esce con `locked`, e scrive
     l'uscita solo se `stamp` (l'ora d'avvio che `kick_notifier` gli passa) è quella di `NOTIFY_STAMP` (D13). N3-N6 in
     `_Notifier.run`. N7: senza voci entro `horizon` lascia il lucchetto e ricontrolla una volta (con il lucchetto
-    libero lo riprende e ricomincia); al tetto `life` lascia il lucchetto e avvia un successore (`spawn`, di base
-    `_spawn`). I tempi sono di `boards.notify_times` (o `boards.NOTIFY_TIMES`); `opener` va al client Telegram."""
+    libero lo riprende e ricomincia); al tetto `life` lascia il lucchetto e, se legge una voce entro `horizon`, avvia
+    un successore (`spawn`, di base `_spawn`). Dopo `NOTIFY_MAX_FAILURES` passi falliti di fila senza registrazione
+    esce con `errors`. I tempi sono di `boards.notify_times` (o `boards.NOTIFY_TIMES`); `opener` va al client Telegram."""
     spawn = spawn if spawn is not None else _spawn
     paths.ensure_dirs(state)
     times = boards.notify_times(state) or boards.NOTIFY_TIMES
@@ -698,7 +729,9 @@ def notify_loop(state, *, now_fn, sleep_fn, opener=None, spawn=None, stamp: str 
             _release_lock(lock)
             lock = None
             if reason == "life":
-                spawn([sys.executable, "-B", str(db.BIN_PATH), "board", "notify-wait"])
+                # Il successore solo se una voce entro `horizon` si legge (I2: non con il DB guasto).
+                if notifier.upcoming():
+                    spawn([sys.executable, "-B", str(db.BIN_PATH), "board", "notify-wait"])
                 break
             if reason != "none" or not notifier.upcoming():
                 break
