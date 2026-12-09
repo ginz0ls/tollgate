@@ -207,12 +207,19 @@ def _asks_user(stdin_text: str) -> bool:
 
 
 def _kick(conn, state, now, *, urgent: bool = False) -> None:
-    """Lo svuotamento staccato della coda verso GitHub (C4a, decisione 17): non aspetta e non
-    solleva. Importato qui, così un hook senza connessione non carica i moduli della coda. Con
+    """Lo svuotamento staccato della coda verso GitHub (C4a, decisione 17) e il notificatore degli
+    avvisi: non aspetta e non solleva. Importato qui, così un hook senza connessione non carica i moduli della coda. Con
     `urgent` (un segnale sulla bacheca appena messo in coda, K2 di C4b) non guarda il timbro."""
     try:
         from tollgate_core import ghdrain
         ghdrain.kick(conn, state, now=now, urgent=urgent)
+    except Exception:
+        pass
+    # Il notificatore degli avvisi su Telegram (C4b, decisione 23, K1): a parte, anche con un blocco
+    # di GitHub o il timbro dello svuotatore recente.
+    try:
+        from tollgate_core import ghdrain
+        ghdrain.kick_notifier(conn, state, now=now)
     except Exception:
         pass
 
@@ -230,7 +237,7 @@ def _lead_seen(conn, state, event, hook_event: str, now) -> None:
             boards.lead_seen(conn, event.session, now=now)
     except Exception as e:
         from tollgate_core import ghdrain
-        ghdrain.log_error(state, e, None, now)
+        ghdrain.log_error(state, e, (), now)
 
 
 def _board_repo_key(state, work, repo) -> str | None:
@@ -402,7 +409,7 @@ def run_hook(hook_event: str, stdin_text: str, *, env=None, now=None, plugin_roo
                                    session=event.session or None, progress=progress)
             except (Exception, _Timeout) as e:
                 from tollgate_core import ghdrain
-                ghdrain.log_error(state, e, None, now)
+                ghdrain.log_error(state, e, (), now)
         return HookResult(code, out, err)
     except _Timeout:
         return _fail(control, "controllo oltre la scadenza ([hooks] timeout_s)", state.root)

@@ -19,7 +19,8 @@ from pathlib import Path
 from unittest import mock
 
 from tests.flowkit import SESSION as FLOW_SESSION, FlowLab
-from tests.helpers import ROOT, board_token, git as run_git
+from tests.helpers import (ROOT, board_token, git as run_git, no_network, telegram_calls, telegram_fake,
+                           telegram_files)
 from tests.hookkit import SESSION, T0, Lab, sample
 from tests.test_check_effects import approve, mcp
 from tests.test_check_stops import TUID, post as question_post, pre as question_pre
@@ -1142,6 +1143,184 @@ class SignalTest(BoardsCase):
         self.assertLess(names.index("POST repos/prova/flow/issues/7/assignees"), len(names) - 1 -
                         names[::-1].index("RepoCard"))
         self.assertEqual(meta(lab.conn, boards.CARD_AT_PREFIX + REPO), at)
+
+
+class NotifyTest(BoardsCase):
+    """L'avviso dopo 2 minuti (decisioni 20, 23 e 29): la `notify` nasce con l'attesa, prima dell'`assignee`, con
+    `next_at` = ora + 120 s; il notificatore (qui nel processo del test, con l'ora finta) ricalcola al momento
+    dell'invio. Telegram è solo il finto a file, sotto `no_network()`."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(no_network())
+        telegram_files(self)
+        self.fake = telegram_fake(self)
+        os.environ.pop("TOLLGATE_NOTIFY_TIMES", None)
+
+    @staticmethod
+    def notify(lab):
+        row = lab.conn.execute("SELECT payload, state, rev, next_at FROM gh_queue WHERE kind = 'notify'").fetchone()
+        return None if row is None else (json.loads(row["payload"]), row["state"], row["rev"], row["next_at"])
+
+    def notifier(self, lab, start=None):
+        """Il notificatore all'ora finta: parte da `start` (o dall'ora del banco), dorme facendola avanzare."""
+        moment = [start or lab.now]
+
+        def sleep(seconds):
+            moment[0] += timedelta(seconds=seconds)
+        return ghdrain.notify_loop(lab.ts.state, now_fn=lambda: moment[0], sleep_fn=sleep,
+                                   spawn=lambda argv: self.fail("successore avviato"))
+
+    def sends(self):
+        return [c for c in telegram_calls(self.fake) if c["method"] == "sendMessage"]
+
+    def skipped(self, lab):
+        row = lab.conn.execute("SELECT result FROM gh_queue WHERE kind = 'notify'").fetchone()
+        return json.loads(row["result"])
+
+    def test_question_opens_wait_and_notifies(self):
+        lab = self.lab()
+        kicks = self.kicked()
+        self.hook(lab, question_pre(lab))
+        asked = seq_of(lab.conn, "stop_asked")
+        self.assertEqual(assignee(lab.conn)[:2], ({"issue": 7, "on": "yes", "episode": asked}, "pending"))
+        self.assertEqual(self.notify(lab), ({"issue": 7, "reason": "decision", "episode": asked}, "pending", 1,
+                                            clock.fmt(lab.now + timedelta(seconds=120))))
+        self.assertEqual(kicks[-1], True)
+        # Prima la `notify`, poi l'`assignee` (decisione 20).
+        kinds = [r["kind"] for r in lab.conn.execute("SELECT kind FROM gh_queue WHERE kind IN ('notify', "
+                                                     "'assignee') ORDER BY id")]
+        self.assertEqual(kinds, ["notify", "assignee"])
+        row = lab.conn.execute("SELECT repo_key, issue, work FROM gh_queue WHERE kind = 'notify'").fetchone()
+        self.assertEqual(tuple(row), (REPO, 7, lab.work))
+        # Una fase dell'utente senza cose in attesa: `tocca a te`.
+        other = self.lab()
+        advance(other, "review", other.now)
+        advance(other, "pr_open", other.now)
+        self.refresh(other)
+        self.assertEqual(self.notify(other)[0]["reason"], "user")
+
+    def test_one_notify_per_wait(self):
+        lab = self.lab()
+        self.kicked()
+        self.hook(lab, question_pre(lab))
+        first = self.notify(lab)
+        self.event(lab)
+        self.hook(lab, post_bash(lab))
+        self.hook(lab, post_bash(lab), now=lab.now + timedelta(minutes=1))
+        self.assertEqual(self.notify(lab), first)
+        self.assertEqual(lab.conn.execute("SELECT count(*) FROM gh_queue WHERE kind = 'notify'").fetchone()[0], 1)
+
+    def veto(self, lab):
+        self.hook(lab, post_bash(lab))
+        r = self.hook(lab, pre_bash(lab, "ssh a"))
+        self.assertEqual(r.exit, 2)
+        veto = seq_of(lab.conn, "veto")
+        self.assertEqual(self.notify(lab), ({"issue": 7, "reason": "decision", "episode": veto}, "pending", 1,
+                                            clock.fmt(lab.now + timedelta(seconds=120))))
+        return r, lab.now
+
+    def test_effect_notifies_after_delay(self):
+        # Se nel frattempo non succede niente, parte.
+        lab = self.lab()
+        self.kicked()
+        _, at = self.veto(lab)
+        self.assertEqual(self.notifier(lab, at).sent, 1)
+        self.assertEqual(len(self.sends()), 1)
+        # Con l'approvazione prima della scadenza: `done` non mandata, `ended`.
+        lab = self.lab()
+        r, at = self.veto(lab)
+        eid = EID.search(r.stderr).group(1)
+        self.hook(lab, sample("UserPromptExpansion-none", session_id=lab.session, cwd=str(lab.wt),
+                              command_name="tollgate:approve", command_args=f"effect {eid}",
+                              prompt=f"/tollgate:approve effect {eid}"))
+        self.assertEqual(self.notifier(lab, at).skipped, 1)
+        self.assertEqual(self.skipped(lab), {"sent": False, "reason": "ended"})
+        # Con un altro comando del modello prima della scadenza: `ended`.
+        lab = self.lab()
+        _, at = self.veto(lab)
+        self.hook(lab, post_bash(lab, "ls"))
+        self.assertEqual(self.notifier(lab, at).skipped, 1)
+        self.assertEqual(self.skipped(lab), {"sent": False, "reason": "ended"})
+        # D1: solo hook di un subagente dopo il veto, prima della scadenza: l'avviso parte.
+        lab = self.lab()
+        _, at = self.veto(lab)
+        self.hook(lab, sample("PostToolUse-Bash", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
+                              agent_type="general-purpose", tool_input={"command": "ls", "description": "x"},
+                              tool_response={"stdout": "", "stderr": "", "interrupted": False}))
+        self.hook(lab, sample("SubagentStop-none", session_id=lab.session, cwd=str(lab.wt), agent_id="a-prova",
+                              agent_type="general-purpose"))
+        self.assertEqual(self.notifier(lab, at).sent, 1)
+        self.assertEqual(len(self.sends()), 2)
+
+    def test_wait_episode_lower_not_new(self):
+        """La risposta alla domanda più nuova con il blocco ancora aperto: l'episodio scende, nessuna attesa nuova."""
+        lab = self.lab()
+        self.kicked()
+        phases.open_block(lab.conn, lab.ts.state, lab.work, "needs_you", "motivo", now=lab.now)
+        self.refresh(lab)
+        self.hook(lab, question_pre(lab))
+        asked = seq_of(lab.conn, "stop_asked")
+        before = (assignee(lab.conn), self.notify(lab))
+        self.hook(lab, question_post(lab))
+        row = phases.get_work(lab.conn, lab.work)
+        self.assertEqual(boards.wait_signals(lab.conn, lab.ts.state, CFG, REPO, row, now=lab.now), [])
+        self.assertEqual((assignee(lab.conn), self.notify(lab)), before)
+        self.assertEqual(self.notify(lab)[0]["episode"], asked)
+
+    def test_new_episode_renotifies(self):
+        lab = self.lab()
+        self.kicked()
+        phases.open_block(lab.conn, lab.ts.state, lab.work, "needs_you", "motivo", now=lab.now)
+        self.refresh(lab)
+        opened = seq_of(lab.conn, "block_opened")
+        self.assertEqual(self.notify(lab), ({"issue": 7, "reason": "decision", "episode": opened}, "pending", 1,
+                                            clock.fmt(lab.now + timedelta(seconds=120))))
+        # Una domanda dopo un minuto: la `notify` è sostituita e il ritardo ricomincia.
+        self.hook(lab, question_pre(lab), now=lab.now + timedelta(minutes=1))
+        asked = seq_of(lab.conn, "stop_asked")
+        self.assertEqual(self.notify(lab), ({"issue": 7, "reason": "decision", "episode": asked}, "pending", 2,
+                                            clock.fmt(lab.now + timedelta(seconds=120))))
+        at = lab.now
+        # La risposta con il blocco ancora aperto: episodio minore, nessun avviso nuovo; quella pendente va `ended`.
+        self.hook(lab, question_post(lab))
+        self.assertEqual(self.notify(lab)[2], 2)
+        self.assertEqual(self.notifier(lab, at).skipped, 1)
+        self.assertEqual(self.skipped(lab), {"sent": False, "reason": "ended"})
+        self.assertEqual(self.sends(), [])
+
+    def test_refresh_interrupted_between_notify_and_assignee(self):
+        lab = self.lab()
+        self.kicked()
+        real, failed = boards._submit, []
+
+        def submit(conn, state, cfg, kind, *args, **kw):
+            if kind == "assignee" and not failed:
+                failed.append(kind)
+                raise RuntimeError("interrotto")
+            return real(conn, state, cfg, kind, *args, **kw)
+        with mock.patch.object(boards, "_submit", submit):
+            self.hook(lab, question_pre(lab))
+        self.assertEqual(failed, ["assignee"])
+        self.assertIn("RuntimeError: interrotto", (lab.ts.dir / ghdrain.ERRORS_LOG).read_text())
+        first = self.notify(lab)
+        self.assertIsNotNone(first)
+        self.assertIsNone(assignee(lab.conn))
+        # Al giro dopo nascono tutte e due: la `notify` resta quella (stesso episodio, stesso ritardo).
+        self.hook(lab, post_bash(lab))
+        asked = seq_of(lab.conn, "stop_asked")
+        self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": asked})
+        self.assertEqual(self.notify(lab), first)
+
+    def test_no_notify_without_telegram(self):
+        for missing in ("TOLLGATE_TG_BOT_FILE", "TOLLGATE_TG_CHAT_FILE"):
+            with self.subTest(missing=missing), mock.patch.dict(os.environ):
+                os.environ.pop(missing)
+                lab = self.lab()
+                self.kicked()
+                self.hook(lab, question_pre(lab))
+                self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
+                self.assertIsNone(self.notify(lab))
 
 
 class ClosingFlowTest(SyncCase, BoardsCase):

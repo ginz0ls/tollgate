@@ -11,7 +11,8 @@ giro dopo, e un giro interrotto si rifà. Guarda i lavori del repo non chiusi e 
 `[board] project_board`) la ricevono i lavori `medium` e `large` e quelli che ne hanno già una; la scheda del repo
 (bacheca principale) parte al più ogni `REPO_CARD_MIN_S` se cambiano solo `last` e `tick`, subito per un cambio di
 `phase` o una chiusura. Per ogni lavoro guardato, anche senza scheda, il segnale d'attesa (`wait_signals`, decisioni
-20 e 21): l'issue assegnata al login dell'agente finché il turno mostrato aspetta l'utente.
+20 e 21): l'issue assegnata al login dell'agente finché il turno mostrato aspetta l'utente e, con Telegram attivo,
+l'avviso (`notify`, decisioni 23 e 29) che il notificatore manda dopo `delay` se l'attesa dura ancora (`notify_skip`).
 
 Nei campi solo valori da elenchi chiusi (`boardview`), numeri, ore `AAAA-MM-GG HH:MM` e `#<n>`: mai titoli di task,
 rilievi, ruling, note, veti, motivi dei blocchi, percorsi. Un payload rifiutato dal filtro si ricorda per chiave
@@ -21,12 +22,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
+from datetime import timedelta
 
 from tollgate_analysis import boardview, outbound
 from tollgate_analysis.boardview import WaitItem
 
-from . import boardtoken, clock, ghqueue, snapshot
+from . import boardtoken, clock, ghqueue, paths, snapshot
 from .db import DbError, load_json, tx
 
 REPO_CARD_MIN_S = 600
@@ -49,6 +52,23 @@ CARD_SIZES = ("medium", "large")
 _ACCEPTED = ("queued", "kept", "replaced")
 _SENT = ("queued", "replaced")
 _CARD_FIELDS = (boardview.STATUS_FIELD, *boardview.WORK_FIELDS)
+# Decisione 23: un avviso non parte più dopo tanti secondi dalla sua prima scadenza (l'ora dell'evento dell'episodio
+# più `delay`); i ritentativi non la spostano.
+NOTIFY_STALE_S = 1800
+NOTIFY_TIMES_ENV = "TOLLGATE_NOTIFY_TIMES"
+
+
+@dataclass(frozen=True)
+class NotifyTimes:
+    """I tempi degli avvisi su Telegram (decisione 23), in secondi: `delay` dall'inizio dell'attesa all'avviso,
+    `poll` il sonno più lungo del notificatore, `horizon` quanto lontano guarda, `life` la sua vita."""
+    delay: float
+    poll: float
+    horizon: float
+    life: float
+
+
+NOTIFY_TIMES = NotifyTimes(120, 5, 600, 3600)
 
 
 @dataclass(frozen=True)
@@ -192,14 +212,15 @@ class _Refused:
 
 
 def _submit(conn, state, cfg, kind: str, repo_key: str, issue, payload: dict, memory: _Refused, *, work, now,
-            session):
+            session, not_before=None):
     """`submit` con la memoria dei rifiuti: la chiave si calcola con `item_key` sul payload che si passa (i suoi
     campi sono titoli e numeri che `normalize` non cambia). `None` se la chiave è già stata rifiutata con gli stessi
     valori nei campi rifiutati."""
     key = ghqueue.item_key(kind, repo_key, issue, payload)
     if memory.remembered(key, payload):
         return None
-    result = ghqueue.submit(conn, state, cfg, kind, repo_key, issue, payload, work=work, now=now, session=session)
+    result = ghqueue.submit(conn, state, cfg, kind, repo_key, issue, payload, work=work, now=now, session=session,
+                            not_before=not_before)
     memory.note(key, payload, result)
     return result
 
@@ -419,17 +440,88 @@ def wait_signals(conn, state, cfg, repo_key: str, work_row, *, now, progress=Non
         return []
     own = memory is None
     memory = memory if memory is not None else _Refused(conn, repo_key)
+    results = []
     try:
+        # Decisione 20: con un'attesa nuova e Telegram attivo, prima la `notify` (N1: parte fra `delay`), poi
+        # `assignee`. Se il giro si interrompe tra le due, l'episodio della voce `assignee` resta quello vecchio e il
+        # giro dopo le rifà tutte e due (la `notify` uguale resta `kept`, con la sua scadenza).
+        if waiting is not None and _telegram_on(state):
+            reason = boardview.shown_turn(phase, items)
+            notify = _submit(conn, state, cfg, "notify", repo_key, issue,
+                             {"issue": issue, "reason": reason, "episode": waiting}, memory, work=work, now=now,
+                             session=session, not_before=now + timedelta(seconds=_producer_delay(state)))
+            if notify is not None:
+                results.append(notify)
         result = _submit(conn, state, cfg, "assignee", repo_key, issue, payload, memory, work=work, now=now,
                          session=session)
     finally:
         if own:
             memory.flush()
     if result is None:
-        return []
+        return results
     if result.outcome in _SENT and progress is not None:
         progress.signals += 1
-    return [result]
+    return [*results, result]
+
+
+# --- avvisi (decisione 23) -------------------------------------------------------------------------------------------
+
+def notify_times(state) -> NotifyTimes | None:
+    """I tempi degli avvisi: `NOTIFY_TIMES`, o in modo di test quelli di `TOLLGATE_NOTIFY_TIMES`
+    (`"<delay>,<poll>,<horizon>,<life>"`, quattro numeri finiti e positivi); `None` in modo di test con la variabile
+    assente o malformata (vale solo per `ghdrain.kick_notifier`, che allora non avvia niente)."""
+    if not state.test_mode:
+        return NOTIFY_TIMES
+    raw = paths.test_env(state, NOTIFY_TIMES_ENV)
+    if raw is None:
+        return None
+    try:
+        values = [float(part) for part in raw.split(",")]
+    except ValueError:
+        return None
+    if len(values) != 4 or not all(math.isfinite(v) and v > 0 for v in values):
+        return None
+    return NotifyTimes(*values)
+
+
+def _producer_delay(state) -> float:
+    """N1: il ritardo della `notify`, 120 s salvo in modo di test con una `TOLLGATE_NOTIFY_TIMES` valida."""
+    return (notify_times(state) or NOTIFY_TIMES).delay
+
+
+def _telegram_on(state) -> bool:
+    """Gli avvisi su Telegram sono attivi: la chiave del bot e la chat presenti (solo `lstat`)."""
+    return all(boardtoken.status(state, spec)[0] == "present" for spec in (boardtoken.TG_BOT, boardtoken.TG_CHAT))
+
+
+def notify_skip(conn, item, *, now, delay: float = NOTIFY_TIMES.delay) -> str | None:
+    """Perché la `notify` scaduta `item` non parte (decisione 23, N4), o `None`: `ended` se il lavoro non c'è più o è
+    chiuso, se il turno mostrato non aspetta più l'utente, o se l'episodio di adesso è minore di quello della voce (la
+    cosa più nuova si è chiusa); `stale` se l'evento dell'episodio manca (archiviato) o se `now` è oltre la sua ora
+    più `delay` più `NOTIFY_STALE_S`. La chiave e la chat (`no_telegram`) le guarda il notificatore. Solo `SELECT`."""
+    row = conn.execute("SELECT * FROM work_items WHERE id = ?", (item.work,)).fetchone() \
+        if item.work is not None else None
+    if row is None or row["phase"] == "closed":
+        return "ended"
+    items = wait_items(conn, row)
+    if boardview.shown_turn(row["phase"], items) not in ("user", "decision"):
+        return "ended"
+    current = boardview.wait_episode(row["phase"], items, _opened_seq(conn, row["id"], "phase_change", "to",
+                                                                      row["phase"]))
+    episode = item.payload.get("episode")
+    if current is None or (boardview.is_count(episode) and current < episode):
+        return "ended"
+    event = conn.execute("SELECT at FROM events WHERE seq = ?", (episode,)).fetchone() \
+        if boardview.is_count(episode) else None
+    if event is None:
+        return "stale"
+    try:
+        first_due = clock.parse(event["at"]) + timedelta(seconds=delay)
+    except ValueError:
+        return "stale"
+    if now > first_due + timedelta(seconds=NOTIFY_STALE_S):
+        return "stale"
+    return None
 
 
 def _card_keys(repo_key: str, issue: int) -> list[str]:

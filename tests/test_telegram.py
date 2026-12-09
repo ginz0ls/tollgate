@@ -153,8 +153,18 @@ class ClientTest(TelegramCase):
         parts = urlsplit(req.full_url)
         self.assertEqual((parts.query, parts.fragment), ("", ""))
         for piece in ("a?b", "c&d", "#e", "f g", "%2F", "ñ", str(CHAT)):
-            self.assertNotIn(piece, req.full_url)
+            self.assertFalse(piece in req.full_url, "un pezzo del testo o la chat è nell'URL")
         self.assertEqual(json.loads(req.data.decode("utf-8"))["text"], text)
+
+    def test_lone_surrogate_text(self):
+        """Minore M3 del Task 12: un surrogato isolato nel testo non solleva `UnicodeEncodeError` fuori da
+        `TelegramError` (il corpo è JSON in ASCII, con le sequenze `\\u`)."""
+        text = "tollgate: a\ud800b"
+        opener = FakeOpener(ok({"message_id": 1}))
+        telegram.send(self.state, self.bot, CHAT, text, opener=opener)
+        (req,) = opener.requests
+        self.assertTrue(req.data.isascii())
+        self.assertEqual(json.loads(req.data.decode("ascii"))["text"], text)
 
     def test_errors_never_contain_url_or_key(self):
         url = f"https://{telegram.API_HOST}/bot{bot_key()}/sendMessage"

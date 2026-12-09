@@ -20,9 +20,12 @@ import json
 import os
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from . import boardtoken, paths
+from tollgate_analysis import boardview, outbound
+
+from . import boardtoken, ghops, paths
 from .ghcli import Secret
 
 API_HOST = "api.telegram.org"
@@ -215,7 +218,7 @@ def call(state, bot: Secret, method: str, body: dict, *, opener=None,
     import urllib.request
     request = urllib.request.Request(
         f"https://{API_HOST}/bot{key}/{method}",
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST")
     raw, failure = _post(opener, request, timeout)
@@ -276,3 +279,33 @@ def private_messages(updates) -> dict[int, dict]:
 def private_chats(state, bot: Secret, **kw) -> list[int]:
     """Gli `id` delle chat private che hanno scritto al bot (`getUpdates`)."""
     return list(private_messages(call(state, bot, "getUpdates", {}, **kw)))
+
+
+# --- L'avviso della coda (decisioni 23 e 29) ----------------------------------------------------
+
+@dataclass(frozen=True)
+class Bot:
+    """Il client Telegram di un invio (`ghops.Clients.telegram`): la chiave e la chat lette dai file
+    protetti, e l'`opener` (nullo: quello di `call`)."""
+    key: Secret
+    chat: Secret
+    opener: object | None = None
+
+
+def _run_notify(cl, target, payload: dict) -> dict:
+    """Manda l'avviso: il testo di `boardview.notify_text` passa da `outbound.check_text` (un codice
+    → `rejected`, senza chiamare). Dà `{"sent": true, "message_id"}`; ogni errore è un
+    `TelegramError`."""
+    text = boardview.notify_text(target.owner, target.name, payload["issue"], payload["reason"])
+    if outbound.check_text(text, cl.forbidden):
+        raise TelegramError("rejected", None, "testo rifiutato dal filtro")
+    bot = cl.telegram
+    message = send(cl.state, bot.key, bot.chat, text, opener=bot.opener, timeout=cl.timeout)
+    ident = message.get("message_id")
+    if not isinstance(ident, int) or isinstance(ident, bool):
+        raise TelegramError("rejected", 200, "risposta di errore")
+    return {"sent": True, "message_id": ident}
+
+
+# Le operazioni del canale `telegram`: le chiama solo il notificatore (`ghdrain.notify_loop`).
+OPS = {"notify": ghops.Op(_run_notify, "telegram", "safe", uses=("telegram",))}

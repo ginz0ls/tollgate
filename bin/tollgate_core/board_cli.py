@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 import unicodedata
 
 from . import boards, boardtoken, clock, db, ghcli, ghdrain, ghqueries, ghqueue, paths, telegram
@@ -273,15 +274,24 @@ def telegram_chat(state, *, stdin, ask, out, err, opener=None) -> int:
 
 
 def telegram_status(state, *, out) -> int:
-    """`board telegram status`: solo `lstat` dei due file, mai il contenuto; 0 solo se attivi."""
+    """`board telegram status`: solo `lstat` dei due file (e del token delle bacheche), mai il
+    contenuto; 0 solo se attivi. Senza il token delle bacheche nessun avviso parte (decisioni 19 e
+    29): con chiave e chat a posto lo dice, con il rimedio."""
     key, key_reason = boardtoken.status(state, boardtoken.TG_BOT)
     chat, chat_reason = boardtoken.status(state, boardtoken.TG_CHAT)
+    token = boardtoken.status(state)[0]
     if key == "unsafe" or chat == "unsafe":
         line = f"avvisi Telegram: non sicuri ({key_reason or chat_reason})"
     elif key == "absent":
         line = "avvisi Telegram: spenti (manca la chiave del bot)"
     elif chat == "absent":
         line = f"avvisi Telegram: spenti (manca la chat): {_board_command('telegram chat')}"
+    elif token == "absent":
+        line = ("avvisi Telegram: spenti (manca il token delle bacheche): "
+                f"{_board_command('token set')}")
+    elif token != "present":
+        line = ("avvisi Telegram: spenti (token delle bacheche non sicuro): "
+                f"{_board_command('token status')}")
     else:
         line = TELEGRAM_ON
     print(line, file=out)
@@ -364,7 +374,19 @@ def drain_cmd(state) -> int:
     try:
         ghdrain.drain(state, budget=ghdrain.DRAIN_BUDGET_S, force=False)
     except Exception as e:
-        ghdrain.log_error(state, e, None, clock.now())
+        ghdrain.log_error(state, e, (), clock.now())
+        return 1
+    return 0
+
+
+def notify_wait_cmd(state, stamp: str | None = None) -> int:
+    """`board notify-wait [--stamp <ora>]`: il notificatore staccato degli avvisi su Telegram (C4b,
+    decisione 23), con l'ora vera e i sonni veri; `stamp` è l'ora d'avvio scritta da chi l'ha avviato
+    (D13). Stdout e stderr sono `/dev/null`: un errore inatteso va in `board-errors.log`, redatto."""
+    try:
+        ghdrain.notify_loop(state, now_fn=clock.now, sleep_fn=time.sleep, stamp=stamp)
+    except Exception as e:
+        ghdrain.log_error(state, e, (), clock.now())
         return 1
     return 0
 

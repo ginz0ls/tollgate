@@ -627,7 +627,9 @@ class ChannelCase(QueueCase):
 class ChannelTest(ChannelCase):
     def test_kind_channel(self):
         self.assertEqual(outbound.CHANNELS, ("github", "telegram"))
-        self.assertTrue(all(k.channel == "github" for name, k in KINDS.items() if name != "prova_tg"))
+        # Sul canale `telegram` solo l'avviso (decisione 29) e il tipo di prova.
+        self.assertEqual({name for name, k in KINDS.items() if k.channel != "github"}, {"notify", "prova_tg"})
+        self.assertEqual(KINDS["notify"].channel, "telegram")
         self.assertEqual(PROVA_TG.channel, "telegram")
         with self.assertRaises(ValueError):
             outbound.Kind({"a": "int"}, frozenset({"a"}), ("a",), "keep", channel="posta")

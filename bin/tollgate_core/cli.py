@@ -112,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
     bgsub.add_parser("remove", help="cancella chiave e chat (solo da terminale, con conferma)")
     bdsub.add_parser("sync", help="manda adesso le scritture in coda (rete)")
     bdsub.add_parser("drain", help="lo svuotamento staccato che avviano gli hook (rete)")
+    bnp = bdsub.add_parser("notify-wait", help="il notificatore staccato degli avvisi su Telegram, "
+                                               "che avviano gli hook (rete)")
+    bnp.add_argument("--stamp", help=argparse.SUPPRESS)
     brp = bdsub.add_parser("retry", help="rimette in attesa le scritture abbandonate")
     brp.add_argument("--id", type=_positive, metavar="N", help="solo la voce N della coda")
     bsp = bdsub.add_parser("status", help="stato della coda delle scritture")
@@ -317,6 +320,8 @@ def _board(state, args) -> int:
         return board_cli.sync(state, out=sys.stdout, err=sys.stderr)
     if args.board_cmd == "drain":
         return board_cli.drain_cmd(state)
+    if args.board_cmd == "notify-wait":
+        return board_cli.notify_wait_cmd(state, args.stamp)
     if args.board_cmd == "retry":
         return board_cli.retry(state, args.id, out=sys.stdout)
     if args.board_cmd == "status":

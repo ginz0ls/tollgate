@@ -24,8 +24,10 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import BIN, ROOT, TempState, make_origin_repo
+from tests.helpers import (BIN, ROOT, TempState, board_token, make_origin_repo, telegram_calls, telegram_fake,
+                           telegram_files)
 from tests.hookkit import Lab, sample
+from tests.test_check_stops import pre as question_pre
 from tests.test_ghops import _GQL_NAME, REST_RE, _row
 from tollgate_analysis import boardview, outbound
 from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue
@@ -37,6 +39,13 @@ REPO_KEY = "github.com/prova/flow"
 CONFIG_TOML = 'schema_version = 1\n[gate]\nmode = "detect"\n'
 CFG = config.load_config_text(CONFIG_TOML)
 DRAIN_ARGV = [sys.executable, "-B", str(BIN / "tollgate"), "board", "drain"]
+NOTIFY_ARGV = [sys.executable, "-B", str(BIN / "tollgate"), "board", "notify-wait"]
+# I tempi corti del notificatore nei test con processi veri: `delay`, `poll`, `horizon`, `life` (decisione 23).
+SHORT_TIMES = "2,0.1,10,30"
+TIMES_ENV = "TOLLGATE_NOTIFY_TIMES"
+# Il `_spawn` vero, preso prima che un test lo sostituisca.
+REAL_SPAWN = ghdrain._spawn
+ORIGIN = "https://github.com/prova/flow.git"
 
 
 class Tty(io.StringIO):
@@ -1494,7 +1503,7 @@ class DrainRobustnessTest(DrainCase):
     def test_errors_log_unencodable_text(self):
         # F3 della revisione finale: un carattere che `utf-8` non scrive (un surrogato, da un percorso con byte
         # non validi) non fa sollevare `log_error`, così l'esito dell'hook non cambia (decisione 12).
-        ghdrain.log_error(self.state, ValueError("percorso a\udcffb"), None, clock.now())
+        ghdrain.log_error(self.state, ValueError("percorso a\udcffb"), (), clock.now())
         line = (self.ts.dir / ghdrain.ERRORS_LOG).read_text(encoding="utf-8")
         self.assertTrue(line.endswith(" ValueError: percorso a\\udcffb\n"), line)
 
@@ -1825,6 +1834,360 @@ class HookDoesNotWaitTest(DrainCase):
         self.assertIn("repos/prova/flow/issues/7/assignees", self.paths_of("assignees_add"))
         self.assertEqual(self.item(ident)["state"], "done")
         self.assertTrue(wait_for(lambda: not alive(pid), 10))
+
+
+class KickNotifierTest(DrainCase):
+    """K1 (decisione 23): `kick_notifier`, separato da `kick`, con `_spawn` sostituito."""
+
+    def setUp(self):
+        super().setUp()
+        self.key, self.chat = telegram_files(self)
+        os.environ[ghdrain.KICK_ENV] = "1"
+        os.environ[TIMES_ENV] = SHORT_TIMES
+        self.spawned = []
+        patch = mock.patch.object(ghdrain, "_spawn", self.spawned.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def notify(self, at, *, issue=7, episode=1):
+        return ghqueue.submit(self.conn, self.state, CFG, "notify", REPO_KEY, issue,
+                              {"issue": issue, "reason": "decision", "episode": episode}, work=None, now=self.t0,
+                              not_before=at)
+
+    def kick(self, now) -> bool:
+        return ghdrain.kick_notifier(self.conn, self.state, now=now)
+
+    def argv(self, now):
+        return [*NOTIFY_ARGV[:2], str(db.BIN_PATH), "board", "notify-wait", "--stamp", clock.fmt(now)]
+
+    def test_kick_notifier_rule(self):
+        now = self.t0
+        self.assertFalse(self.kick(now))                                       # nessuna voce
+        self.notify(now + timedelta(seconds=5))
+        self.assertTrue(self.kick(now))
+        self.assertEqual(self.spawned, [self.argv(now)])
+        self.assertEqual((self.ts.dir / ghdrain.NOTIFY_STAMP).read_text().strip(), clock.fmt(now))
+        # Il timbro senza uscita tiene fermi gli avvii dei 5 s dopo; da qui ogni caso scrive l'uscita.
+        self.assertFalse(self.kick(now + timedelta(seconds=1)))
+
+        def exited(at):
+            (self.ts.dir / ghdrain.NOTIFY_EXIT).write_text(clock.fmt(at) + "\n")
+        later = now + timedelta(seconds=1)
+        exited(later)
+        # Notificatore vivo (lucchetto preso): nessun secondo.
+        fd = os.open(self.ts.dir / ghdrain.NOTIFY_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertFalse(self.kick(later))
+        os.close(fd)
+        # Senza chiave o senza chat, con la voce non ancora scaduta: nessun avvio.
+        for spec in (boardtoken.TG_BOT, boardtoken.TG_CHAT):
+            with self.subTest(missing=spec.env), mock.patch.dict(os.environ):
+                os.environ.pop(spec.env)
+                self.assertFalse(self.kick(later))
+        # Senza chiave ma con la voce già scaduta: sì (N4 la chiude con `no_telegram`).
+        with mock.patch.dict(os.environ):
+            os.environ.pop(boardtoken.TG_BOT.env)
+            self.assertTrue(self.kick(now + timedelta(seconds=6)))
+        exited(now + timedelta(seconds=6))
+        # Senza il token delle bacheche: no.
+        with mock.patch.dict(os.environ):
+            os.environ.pop(boardtoken.TOKEN_ENV)
+            self.assertFalse(self.kick(now + timedelta(seconds=7)))
+        # Una `notify` oltre `horizon` (10 s): no.
+        self.conn.execute("UPDATE gh_queue SET next_at = ? WHERE kind = 'notify'",
+                          (clock.fmt(now + timedelta(seconds=30)),))
+        self.assertFalse(self.kick(now + timedelta(seconds=8)))
+        self.assertTrue(self.kick(now + timedelta(seconds=21)))
+        exited(now + timedelta(seconds=21))
+        # Con un blocco di GitHub (e il timbro dello svuotatore recente): sì.
+        ghqueue.set_block(self.conn, "auth", until=None, strikes=1)
+        (self.ts.dir / ghdrain.STAMP_FILE).write_text(clock.fmt(now + timedelta(seconds=22)) + "\n")
+        self.assertTrue(self.kick(now + timedelta(seconds=22)))
+        exited(now + timedelta(seconds=22))
+        # In modo di test senza `TOLLGATE_NOTIFY_TIMES`, o con un valore malformato, o senza
+        # `TOLLGATE_BOARD_KICK`: no.
+        for env, value in ((TIMES_ENV, None), (TIMES_ENV, "2,0.1,10"), (TIMES_ENV, "a,b,c,d"),
+                           (TIMES_ENV, "2,0,10,30"), (ghdrain.KICK_ENV, None)):
+            with self.subTest(env=env, value=value), mock.patch.dict(os.environ):
+                if value is None:
+                    os.environ.pop(env)
+                else:
+                    os.environ[env] = value
+                self.assertFalse(self.kick(now + timedelta(seconds=23)))
+        self.assertEqual(len(self.spawned), 4)
+        # Non solleva mai: un `_spawn` che fallisce, una connessione chiusa.
+        with mock.patch.object(ghdrain, "_spawn", side_effect=OSError("fork")):
+            self.assertFalse(self.kick(now + timedelta(seconds=40)))
+        closed = db.open_db(self.state)
+        closed.close()
+        self.assertFalse(ghdrain.kick_notifier(closed, self.state, now=now + timedelta(seconds=60)))
+
+    def test_kick_notifier_crash_guard(self):
+        now = self.t0
+        self.notify(now + timedelta(seconds=5))
+        stamp, exit_file = self.ts.dir / ghdrain.NOTIFY_STAMP, self.ts.dir / ghdrain.NOTIFY_EXIT
+        # Un avvio scritto da `kick` 2 s fa, senza uscita: no.
+        stamp.write_text(clock.fmt(now - timedelta(seconds=2)) + "\n")
+        self.assertFalse(self.kick(now))
+        # Con l'uscita scritta dopo: sì.
+        exit_file.write_text(clock.fmt(now - timedelta(seconds=1)) + "\n")
+        self.assertTrue(self.kick(now))
+        self.assertEqual(len(self.spawned), 1)
+        # Un'uscita più vecchia del timbro non vale.
+        exit_file.write_text(clock.fmt(now - timedelta(seconds=10)) + "\n")
+        self.assertFalse(self.kick(now + timedelta(seconds=1)))
+        # Un `board notify-wait` che muore all'import (processo vero, mai l'uscita scritta) non riparte al hook dopo,
+        # e riparte passati i 5 s.
+        exit_file.unlink()
+        pids = self.tmp / "pids"
+        dying = [sys.executable, "-B", "-c",
+                 "import os, sys; open(sys.argv[1], 'a').write(f'{os.getpid()}\\n'); raise SystemExit(1)", str(pids)]
+        with mock.patch.object(ghdrain, "_spawn", lambda argv: REAL_SPAWN(dying)):
+            at = now + timedelta(seconds=30)
+            self.assertTrue(self.kick(at))
+            self.assertTrue(wait_for(pids.exists, 10), "il processo non è partito")
+            self.assertTrue(wait_for(lambda: not alive(int(pids.read_text().split()[0])), 10))
+            self.assertFalse(self.kick(at + timedelta(seconds=1)))
+            self.assertFalse(self.kick(at + timedelta(seconds=4)))
+            self.assertTrue(self.kick(at + timedelta(seconds=ghdrain.NOTIFY_KICK_S)))
+        self.assertFalse(exit_file.exists())
+        # D13: un notificatore che trova il lucchetto preso scrive l'uscita solo se il timbro è il suo.
+        fd = os.open(self.ts.dir / ghdrain.NOTIFY_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        stamp.write_text(clock.fmt(now) + "\n")
+        slept = []
+        for mine, written in ((clock.fmt(now - timedelta(seconds=1)), False), (None, False),
+                              (clock.fmt(now), True)):
+            with self.subTest(stamp=mine):
+                result = ghdrain.notify_loop(self.state, now_fn=lambda: now, sleep_fn=slept.append, stamp=mine)
+                self.assertEqual(result, ghdrain.NotifyResult(0, 0, 0, 0, "locked"))
+                self.assertEqual(exit_file.exists(), written)
+        self.assertEqual(slept, [0.2] * 15)
+
+
+class NotifierProcessTest(unittest.TestCase):
+    """I test con processi veri del notificatore (decisione 23): stato, `HOME` e Telegram temporanei, tempi corti da
+    `TOLLGATE_NOTIFY_TIMES`, attesa al più 20 s. Ogni processo avviato finisce entro il test: alla fine si aspetta
+    che i lucchetti siano liberi e che ogni avvio del notificatore abbia la sua uscita; un processo ancora vivo si
+    ferma per gruppo, dal PID del suo lucchetto (D21), mai per nome."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tollgate-notify-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        board_token(self)
+        telegram_files(self)
+        self.fake = telegram_fake(self)
+        self.data, self.log = self.tmp / "data.json", self.tmp / "log.jsonl"
+        self.data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo", "projects": [], "open_issues": [_row(7)]}))
+        env = mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "file",
+            "TOLLGATE_GH": str(FAKEGH), "TOLLGATE_FAKEGH_DATA": str(self.data), "TOLLGATE_FAKEGH_LOG": str(self.log),
+            ghdrain.KICK_ENV: "1", TIMES_ENV: SHORT_TIMES, "PYTHONWARNINGS": "error::ResourceWarning"})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        self.lab = Lab(origin_url=ORIGIN)
+        self.addCleanup(self.lab.close)
+        from tests.test_notifier import github
+        github(self.lab)
+        self.root = self.lab.ts.dir
+        self.addCleanup(self.settle)
+
+    # --- processi ---------------------------------------------------------------------------------------------------
+
+    def lock_free(self, name) -> bool:
+        path = self.root / name
+        if not path.exists():
+            return True
+        fd = os.open(path, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    def quiet(self) -> bool:
+        """Nessun processo del test vivo o in partenza: lucchetti liberi, lo svuotatore avviato ha preso (e lasciato)
+        il suo lucchetto, ogni avvio del notificatore ha l'uscita scritta dopo."""
+        if not (self.lock_free(ghdrain.LOCK_FILE) and self.lock_free(ghdrain.NOTIFY_LOCK)):
+            return False
+        if (self.root / ghdrain.STAMP_FILE).exists() and not (self.root / ghdrain.LOCK_FILE).exists():
+            return False
+        stamp, done = self.root / ghdrain.NOTIFY_STAMP, self.root / ghdrain.NOTIFY_EXIT
+        if stamp.exists() and (not done.exists() or done.read_text().strip() < stamp.read_text().strip()):
+            return False
+        return True
+
+    def settle(self, seconds=20):
+        ok = wait_for(self.quiet, seconds, step=0.1)
+        time.sleep(0.3)
+        ok = ok and self.quiet()
+        if not ok:
+            for name in (ghdrain.LOCK_FILE, ghdrain.NOTIFY_LOCK):
+                text = (self.root / name).read_text().strip() if (self.root / name).exists() else ""
+                if text.isdigit():
+                    stop_group(int(text))
+        self.assertTrue(ok, "un processo del test è rimasto vivo")
+
+    def popen(self, argv=NOTIFY_ARGV, times=SHORT_TIMES):
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, env=dict(os.environ, TOLLGATE_STATE=str(self.root), **{TIMES_ENV: times}),
+                             start_new_session=True)
+
+        def finish():
+            if p.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+        self.addCleanup(finish)
+        return p
+
+    def run_hook(self, payload, event="PreToolUse"):
+        r = subprocess.run([str(ROOT / "hooks" / "run"), event], input=json.dumps(payload), capture_output=True,
+                           text=True, env=dict(os.environ, TOLLGATE_STATE=str(self.root)), cwd=str(self.lab.wt),
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def ask_in_process(self, tuid="toolu_01DOMANDA", times=SHORT_TIMES):
+        """Una domanda con il hook nel processo del test, senza avvii: la `notify` scade fra `delay` di `times`."""
+        with mock.patch.dict(os.environ, {TIMES_ENV: times}):
+            r = self.lab.hook(question_pre(self.lab, tool_use_id=tuid), now=clock.now())
+        self.assertEqual(r.exit, 0, r.stderr)
+
+    def sends(self):
+        return [c for c in telegram_calls(self.fake) if c["method"] == "sendMessage"]
+
+    def gh_paths(self):
+        if not self.log.exists():
+            return []
+        return [" ".join(json.loads(line)["argv"][-1:]) for line in self.log.read_text().splitlines()]
+
+    def notify_due(self) -> float:
+        row = self.lab.conn.execute("SELECT next_at FROM gh_queue WHERE kind = 'notify'").fetchone()
+        return clock.parse(row["next_at"]).timestamp()
+
+    # --- test -------------------------------------------------------------------------------------------------------
+
+    def test_notify_from_single_hook(self):
+        born = time.time()
+        self.run_hook(question_pre(self.lab))
+        due = self.notify_due()
+        self.assertGreaterEqual(due, born + 2 - 0.01)
+        # A metà di `delay` il registro è vuoto (se il hook non ha già passato quel punto).
+        half = born + 1
+        if time.time() < half:
+            time.sleep(half - time.time())
+        if time.time() < due - 0.3:
+            self.assertEqual(self.sends(), [])
+        self.assertTrue(wait_for(lambda: self.sends(), 20), "nessun avviso mandato")
+        [sent] = self.sends()
+        self.assertGreaterEqual(sent["at"], due)
+        self.assertEqual(sent["body"]["text"],
+                         "tollgate: aspetta una tua decisione: https://github.com/prova/flow/issues/7")
+        self.settle()
+        self.assertEqual(len(self.sends()), 1)
+        row = self.lab.conn.execute("SELECT state, result FROM gh_queue WHERE kind = 'notify'").fetchone()
+        self.assertEqual((row["state"], json.loads(row["result"])["sent"]), ("done", True))
+
+    def test_signal_after_finished_drainer(self):
+        from tests.test_boards import post_bash
+        self.run_hook(post_bash(self.lab), "PostToolUse")
+        self.settle()
+        time.sleep(2)
+        self.run_hook(question_pre(self.lab))
+        self.assertTrue(wait_for(lambda: "repos/prova/flow/issues/7/assignees" in self.gh_paths()
+                                 and self.sends(), 20), "segnale o avviso mancante")
+        self.settle()
+        self.assertEqual(len(self.sends()), 1)
+
+    def test_one_notifier_one_send(self):
+        self.ask_in_process()
+        procs = [self.popen(), self.popen()]
+        for p in procs:
+            out, err = p.communicate(timeout=20)
+            self.assertEqual((p.returncode, out, err), (0, "", ""))
+        self.assertEqual(len(self.sends()), 1)
+        self.settle()
+
+    def test_notifier_exits(self):
+        exit_file = self.root / ghdrain.NOTIFY_EXIT
+        t0 = time.monotonic()
+        p = self.popen()
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, out, err), (0, "", ""))
+        self.assertLess(time.monotonic() - t0, 10, "il notificatore senza voci non è uscito subito")
+        self.assertTrue(exit_file.exists())
+        # Con una voce: la manda ed esce appena non ne ha altre entro `horizon`.
+        self.ask_in_process()
+        p = self.popen()
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, out, err), (0, "", ""))
+        self.assertEqual(len(self.sends()), 1)
+        self.assertFalse(alive(p.pid))
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(-1, os.WNOHANG)
+
+    def test_notifier_retries_lock_briefly(self):
+        import threading
+        self.ask_in_process()
+        fd = os.open(self.root / ghdrain.NOTIFY_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        timer = threading.Timer(0.3, os.close, (fd,))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        result = ghdrain.notify_loop(self.lab.ts.state, now_fn=clock.now, sleep_fn=time.sleep)
+        timer.join()
+        self.assertEqual(result, ghdrain.NotifyResult(1, 0, 0, 0, "none"))
+        # Tenuto oltre 1 s: esce con `locked`, senza mandare.
+        self.ask_in_process("toolu_02DOMANDA")
+        fd = os.open(self.root / ghdrain.NOTIFY_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            t0 = time.monotonic()
+            result = ghdrain.notify_loop(self.lab.ts.state, now_fn=clock.now, sleep_fn=time.sleep)
+            self.assertLess(time.monotonic() - t0, 5)
+        finally:
+            os.close(fd)
+        self.assertEqual(result.exit_reason, "locked")
+        self.assertEqual(len(self.sends()), 1)
+        # La voce resta per il prossimo notificatore.
+        self.assertEqual(ghdrain.notify_loop(self.lab.ts.state, now_fn=clock.now, sleep_fn=time.sleep).sent, 1)
+
+    def test_notifier_pid_in_lock(self):
+        self.ask_in_process()
+        p = self.popen()
+        lock = self.root / ghdrain.NOTIFY_LOCK
+        self.assertTrue(wait_for(lambda: lock.exists() and lock.read_text().strip() == str(p.pid), 10),
+                        "il notificatore non ha scritto il suo PID nel lucchetto")
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, err), (0, ""))
+        self.assertEqual(lock.read_text(), "")
+
+    def test_sync_not_blocked_by_notifier(self):
+        # La voce scade fra 60 s: il notificatore resta vivo durante `board sync`; poi la scadenza si anticipa.
+        long_times = "60,0.1,120,300"
+        self.ask_in_process(times=long_times)
+        p = self.popen(times=long_times)
+        lock = self.root / ghdrain.NOTIFY_LOCK
+        self.assertTrue(wait_for(lambda: lock.exists() and lock.read_text().strip() == str(p.pid), 10))
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(board_cli.sync(self.lab.ts.state, out=out, err=err), 0, err.getvalue())
+        self.assertNotIn("già in corso", out.getvalue())
+        self.assertIn("repos/prova/flow/issues/7/assignees", self.gh_paths())
+        self.assertIsNone(p.poll(), "il notificatore è uscito prima della prova")
+        self.lab.conn.execute("UPDATE gh_queue SET next_at = ? WHERE kind = 'notify'", (clock.fmt(clock.now()),))
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, err), (0, ""))
+        self.assertEqual(len(self.sends()), 1)
 
 
 if __name__ == "__main__":

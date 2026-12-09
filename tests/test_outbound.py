@@ -8,15 +8,16 @@ import unittest
 
 from tests.test_outbound_canaries import canary_state
 from tollgate_analysis import boardview, outbound, prbody
-from tollgate_core import ghcli, ghops, ghqueue
+from tollgate_core import ghcli, ghops, ghqueue, telegram
 
 UPSERT = {"project": "keep", "field": "keep", "item": "keep", "draft": "replace",
           "field_value": "replace", "assignee": "replace", "issue": "keep", "sub_issue": "keep",
-          "blocked_by": "keep", "comment": "keep", "repo_card": "replace"}
+          "blocked_by": "keep", "comment": "keep", "repo_card": "replace", "notify": "replace"}
 KEY_FIELDS = {"project": ("title",), "field": ("project", "name"), "item": ("project", "issue"),
               "draft": ("project",), "field_value": ("project", "target", "issue", "field"),
               "assignee": ("issue",), "issue": ("slot",), "sub_issue": ("parent", "child"),
-              "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot"), "repo_card": ("main",)}
+              "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot"), "repo_card": ("main",),
+              "notify": ("issue",)}
 # `repo_card.phase`: un'etichetta di `boardview.PHASE_LABELS` o vuota (nessun lavoro aperto), un elenco chiuso.
 PHASE_ENUM = "enum:" + "|".join(("", *boardview.PHASE_LABELS.values()))
 FIELDS = {
@@ -34,6 +35,8 @@ FIELDS = {
     "blocked_by": {"issue": "int", "blocking": "int"},
     "comment": {"issue": "int", "body": "text", "slot": "title"},
     "repo_card": {"main": "title", "repo": "title", "phase": PHASE_ENUM, "last": "stamp", "tick": "int"},
+    # C4b, decisione 29: l'avviso su Telegram.
+    "notify": {"issue": "int", "reason": "enum:decision|user", "episode": "int"},
 }
 
 
@@ -43,7 +46,9 @@ class KindsTest(unittest.TestCase):
 
     def test_kinds_match_ops(self):
         # `ghops` lo importa il test: il modulo puro non importa niente di tollgate fuori dal suo pacchetto.
-        self.assertEqual(set(outbound.KINDS), set(ghops.OPS))
+        self.assertEqual(set(outbound.KINDS), set(ghops.OPS) | set(telegram.OPS))
+        self.assertFalse(set(ghops.OPS) & set(telegram.OPS))
+        self.assertEqual({k for k, v in outbound.KINDS.items() if v.channel == "telegram"}, set(telegram.OPS))
         self.assertEqual({k: v.upsert for k, v in outbound.KINDS.items()}, UPSERT)
         self.assertEqual(ghops.OPS["repo_card"], ghops.Op(ghops.OPS["repo_card"].run, "board", "check_first",
                                                            ("board", "agent")))
@@ -66,7 +71,7 @@ class KindsTest(unittest.TestCase):
                 self.assertTrue(set(kind.key_fields) <= set(kind.fields))
                 optional = {"field": {"options"}, "field_value": {"issue"},
                             "assignee": {"episode"}}.get(name, set())
-                self.assertEqual(kind.channel, "github")
+                self.assertEqual(kind.channel, "telegram" if name == "notify" else "github")
                 self.assertIsInstance(kind.required, frozenset)
                 self.assertEqual(kind.required, frozenset(kind.fields) - optional)
 

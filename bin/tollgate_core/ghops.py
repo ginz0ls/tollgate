@@ -57,12 +57,16 @@ _clock = time.monotonic
 @dataclass
 class Clients:
     """I due `gh` di uno svuotamento: `board` è il token delle bacheche (nullo se manca), l'agente non ha token.
-    `cache` vale per la durata di uno svuotamento."""
+    `cache` vale per la durata di uno svuotamento. Per il canale `telegram` (C4b, decisione 23) il notificatore passa
+    per nome `telegram` (`telegram.Bot`: chiave, chat e `opener`) e `forbidden` (`outbound.Forbidden` della
+    macchina, per `outbound.check_text` del testo prima dell'invio); lo svuotatore li lascia nulli."""
     state: object
     board: ghcli.Secret | None
     tmpdir: Path
     timeout: float
     cache: dict = field(default_factory=dict)
+    telegram: object | None = None
+    forbidden: object | None = None
 
 
 class CallFailed(Exception):

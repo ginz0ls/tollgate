@@ -82,6 +82,11 @@ KINDS: dict[str, Kind] = {
     # attività, `tick` l'ultimo evento che non è `sync`.
     "repo_card": _kind({"main": "title", "repo": "title", "phase": "enum:" + "|".join(("", *PHASE_LABELS.values())),
                         "last": "stamp", "tick": "int"}, ("main",), "replace"),
+    # C4b (decisione 29): l'avviso su Telegram dopo 2 minuti d'attesa, uno per lavoro (la chiave è l'issue);
+    # `reason` è il turno mostrato, `episode` l'episodio d'attesa che l'ha messo. Il testo lo compone
+    # `boardview.notify_text` al momento dell'invio e passa da `check_text`.
+    "notify": _kind({"issue": "int", "reason": "enum:decision|user", "episode": "int"}, ("issue",), "replace",
+                    channel="telegram"),
 }
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.
@@ -234,6 +239,12 @@ def _string_codes(text: str, forbidden: Forbidden) -> list[str]:
         if re.search(r"(?<![^\W_])" + re.escape(name) + r"(?![^\W_])", lowered):
             found.append(code)
     return found
+
+
+def check_text(text: str, forbidden: Forbidden) -> list[str]:
+    """I codici delle regole sulle stringhe per un testo che esce intero (l'avviso su Telegram, decisione 29), senza
+    doppioni, nell'ordine in cui si trovano. Lista vuota: il testo può uscire."""
+    return list(dict.fromkeys(_string_codes(text, forbidden)))
 
 
 def _strings(value):

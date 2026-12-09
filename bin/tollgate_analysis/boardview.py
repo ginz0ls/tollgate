@@ -67,6 +67,8 @@ TURN_LABELS = MappingProxyType({"user": "te", "agent": "agente", "decision": "un
 _CI_LABELS = {"SUCCESS": "verde", "FAILURE": "rossa", "ERROR": "rossa", "PENDING": "in corso", "EXPECTED": "in corso"}
 _CI_NONE = "nessuna"
 _WAITING_TURNS = ("user", "decision")
+# Decisione 29: le parole dell'avviso su Telegram per il turno mostrato.
+NOTIFY_LABELS = MappingProxyType({"decision": "aspetta una tua decisione", "user": "tocca a te"})
 
 WAIT_KINDS = ("block", "question", "effect_veto")
 
@@ -173,3 +175,8 @@ def pr_label(number: int | None, phase: str, closed_reason: str | None) -> str:
     if phase != "closed":
         return f"#{number} aperta"
     return f"#{number} unita" if closed_reason == "merged" else f"#{number} chiusa"
+
+
+def notify_text(owner: str, name: str, issue: int, reason: str) -> str:
+    """Il testo dell'avviso su Telegram (decisione 29): il turno in parole e il link all'issue del lavoro."""
+    return f"tollgate: {NOTIFY_LABELS[reason]}: https://github.com/{owner}/{name}/issues/{issue}"

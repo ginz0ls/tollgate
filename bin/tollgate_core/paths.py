@@ -14,10 +14,11 @@ SENTINEL = ".tollgate-test"
 # `1` permette di avviare lo svuotamento della coda in modo di test (C4a, decisione 32).
 # `TOLLGATE_TG_BOT_FILE` e `TOLLGATE_TG_CHAT_FILE`: i file della chiave del bot e della chat dei
 # test; `TOLLGATE_TG_FAKE`: il finto Telegram a file, l'unico che risponde in modo di test (C4b,
-# decisioni 27 e 28).
+# decisioni 27 e 28); `TOLLGATE_NOTIFY_TIMES`: i tempi del notificatore degli avvisi,
+# `"<delay>,<poll>,<horizon>,<life>"` in secondi (decisione 23).
 TEST_ENVS = ("TOLLGATE_STATE", "TOLLGATE_GH", "TOLLGATE_TEST_CONFIG", "TOLLGATE_GH_RETRY_DELAYS",
              "TOLLGATE_BOARD_TOKEN_FILE", "TOLLGATE_BOARD_KICK", "TOLLGATE_TG_BOT_FILE",
-             "TOLLGATE_TG_CHAT_FILE", "TOLLGATE_TG_FAKE")
+             "TOLLGATE_TG_CHAT_FILE", "TOLLGATE_TG_FAKE", "TOLLGATE_NOTIFY_TIMES")
 
 
 def program_command(bin_path) -> str:

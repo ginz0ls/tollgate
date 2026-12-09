@@ -290,8 +290,24 @@ def due(conn, *, now, force: bool = False) -> list[QueueItem]:
             for row, payload in _due_rows(conn, now, force)]
 
 
+def next_notify(conn) -> QueueItem | None:
+    """La voce del canale `telegram` `pending` con il `next_at` più vicino, di un tipo conosciuto e con il payload
+    leggibile (decisione 23, N3): nessun ordine per gruppo, e una voce `github` ferma non la trattiene. Le illeggibili
+    le dà `broken(conn, "telegram")`. Solo `SELECT`."""
+    where, params = _in_channel("telegram")
+    for row in conn.execute(f"SELECT {_COLUMNS} FROM gh_queue WHERE state = 'pending' AND {where} "
+                            "ORDER BY next_at, id", params).fetchall():
+        try:
+            payload = load_json(row["payload"], "gh_queue.payload", dict)
+        except DbError:
+            continue
+        return QueueItem(row["id"], row["kind"], row["key"], row["repo_key"], row["issue"], row["work"], payload,
+                         row["rev"], row["state"], row["attempts"], row["next_at"], row["error_class"])
+    return None
+
+
 def _row(conn, ident: int):
-    row = conn.execute("SELECT id, attempts, state FROM gh_queue WHERE id = ?", (ident,)).fetchone()
+    row = conn.execute("SELECT id, attempts, state, rev FROM gh_queue WHERE id = ?", (ident,)).fetchone()
     if row is None:
         raise ValueError(f"voce {ident} inesistente nella coda")
     return row
@@ -307,14 +323,15 @@ def mark_done(conn, ident: int, rev: int, result: dict, *, now) -> bool:
         return cur.rowcount == 1
 
 
-def mark_failed(conn, ident: int, error_class: str, *, now, count: bool = True) -> str:
-    """`retry`, `abandoned`, o `ignored` su una voce non `pending` (nessuna scrittura). Con `count` falso (limite di
-    frequenza, accesso negato, rete assente sotto `force`) scrive solo la classe: niente tentativo, niente attesa,
-    mai un abbandono. Una classe fuori elenco la rifiuta il `CHECK` della tabella (`IntegrityError`)."""
+def mark_failed(conn, ident: int, error_class: str, *, now, count: bool = True, rev: int | None = None) -> str:
+    """`retry`, `abandoned`, o `ignored` su una voce non `pending` o, con `rev` dato, sostituita dopo la lettura
+    (decisione 23, N4 bis: un fallimento non sposta l'attesa di un valore nuovo), senza scrivere niente. Con `count`
+    falso (limite di frequenza, accesso negato, rete assente sotto `force`) scrive solo la classe: niente tentativo,
+    niente attesa, mai un abbandono. Una classe fuori elenco la rifiuta il `CHECK` della tabella (`IntegrityError`)."""
     at = clock.fmt(now)
     with tx(conn):
         row = _row(conn, ident)
-        if row["state"] != "pending":
+        if row["state"] != "pending" or (rev is not None and row["rev"] != rev):
             return "ignored"
         if not count:
             conn.execute("UPDATE gh_queue SET error_class = ?, updated_at = ? WHERE id = ?",

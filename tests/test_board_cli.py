@@ -671,6 +671,14 @@ class TelegramTest(TelegramCase):
         self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chat): "
                                             f"{program} board telegram chat\n"))
         self.put_chat()
+        # Senza il token delle bacheche nessun avviso parte (minore M4 del Task 11): una riga con il rimedio.
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca il token delle bacheche): "
+                                            f"{program} board token set\n"))
+        self.assertEqual(self.set_token(), 0)
+        os.chmod(self.path, 0o644)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (token delle bacheche non sicuro): "
+                                            f"{program} board token status\n"))
+        os.chmod(self.path, 0o600)
         self.assertEqual(self.status(), (0, "avvisi Telegram: attivi\n"))
         os.chmod(self.chat_path, 0o644)
         self.assertEqual(self.status(), (1, "avvisi Telegram: non sicuri (mode)\n"))
@@ -897,7 +905,7 @@ class TelegramChatTest(TelegramCase):
         self.reset()
         self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
         self.assertIn("rejected", self.err.getvalue())
-        self.assertNotIn("api.telegram.org", self.text())
+        self.assertFalse("api.telegram.org" in self.text(), "un URL di Telegram è in un'uscita")
         self.assertFalse(bot_key() in self.text(), "la chiave è in un'uscita")
         # senza la variabile del file della chat: rifiuto prima di salvare
         self.use_fake([_update(1)])

@@ -182,6 +182,44 @@ class QueueLineTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(session.queue_line(given, PROG), line)
 
+    def test_session_line_notify_failures(self):
+        """C4b, decisione 24: le `notify` abbandonate (un fallimento vero; le saltate vanno `done` e non contano), una
+        riga sola con il rimedio della parte più grave."""
+        def given(notify, **kw):
+            return {**summary(**kw), "notify": {"pending": 5, "abandoned": notify}}
+        cases = (
+            (given(0), None),
+            (given(1), f"tollgate: bacheche: 1 avviso Telegram non mandato: {PROG} board telegram status"),
+            (given(3, abandoned=2),
+             f"tollgate: bacheche: 2 scritte abbandonate, 3 avvisi Telegram non mandati: {PROG} board telegram status"),
+            (given(2, state="blocked", reason="auth", abandoned=1),
+             "tollgate: bacheche: 1 scritta abbandonata, coda ferma: token rifiutato, 2 avvisi Telegram non mandati: "
+             f"{PROG} board token set"),
+            (given(2, state="off", reason="no_token"),
+             f"tollgate: bacheche: 2 avvisi Telegram non mandati: {PROG} board telegram status"),
+        )
+        for value, line in cases:
+            with self.subTest(line=line):
+                self.assertEqual(session.queue_line(value, PROG), line)
+        # Una riga sola anche attraverso il hook: una voce `github` e una `notify` abbandonate, il blocco `auth`.
+        board_token(self)
+        lab = Lab()
+        self.addCleanup(lab.close)
+        put(lab.conn, 5, abandon=True)
+        key = ghqueue.item_key("notify", "github.com/o/r", 5, {"issue": 5})
+        ghqueue._enqueue(lab.conn, "notify", "github.com/o/r", 5, {"issue": 5, "reason": "user", "episode": 1},
+                         work=None, upsert="replace", key=key, now=T0)
+        ident = lab.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (key,)).fetchone()[0]
+        for _ in range(ghqueue.MAX_ATTEMPTS):
+            ghqueue.mark_failed(lab.conn, ident, "transient", now=T0)
+        ghqueue.set_block(lab.conn, "auth", until=None, strikes=1)
+        r = lab.hook(sample("SessionStart-none", session_id=lab.session, cwd=str(lab.wt)))
+        lines = board_lines(json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("tollgate: bacheche: 1 scritta abbandonata, coda ferma: token rifiutato, "
+                                            "1 avviso Telegram non mandato: "), lines[0])
+        self.assertTrue(lines[0].endswith(" board token set"), lines[0])
+
     def test_no_line_when_clean(self):
         for given in (summary(), summary("off", "no_token")):
             with self.subTest(given=given):

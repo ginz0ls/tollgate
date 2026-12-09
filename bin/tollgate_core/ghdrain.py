@@ -20,7 +20,12 @@ fermano tutto lo svuotamento. Il blocco si decide dal client della chiamata fall
 (`CallFailed.client`), mai da quello dell'operazione. Dell'errore restano solo la classe nella coda e negli eventi
 `sync`; un'eccezione che non è `CallFailed` va in `ERRORS_LOG` con il tipo e il messaggio redatto. Una voce di un
 repo di un altro account (`ghops.ForeignRepo`, decisione 18 di C4b) non è un fallimento: si chiude senza invio
-(`ghqueue.FOREIGN_RESULT`) e segna il repo (`ghqueue.set_foreign`)."""
+(`ghqueue.FOREIGN_RESULT`) e segna il repo (`ghqueue.set_foreign`).
+
+Le voci del canale `telegram` (gli avvisi, C4b decisione 23) le manda solo il notificatore, `board notify-wait`
+(`notify_loop`), con un suo lucchetto (`NOTIFY_LOCK`): lo avvia `kick_notifier` alla fine di un hook, con lo stesso
+doppio `fork`. Dorme fino alla scadenza della voce più vicina, senza il DB aperto, ed esce quando non ne ha entro
+`horizon`."""
 from __future__ import annotations
 
 import fcntl
@@ -35,7 +40,7 @@ from typing import Callable
 
 from tollgate_analysis import boardview, outbound
 
-from . import boardtoken, clock, db, ghcli, ghops, ghqueue, paths
+from . import boards, boardtoken, clock, db, ghcli, ghops, ghqueue, paths, telegram
 from .db import tx
 from .events import record_event
 
@@ -48,6 +53,16 @@ LOCK_FILE = "board-drain.lock"
 STAMP_FILE = "board-drain.stamp"
 ERRORS_LOG = "board-errors.log"
 KICK_ENV = "TOLLGATE_BOARD_KICK"
+# Il notificatore degli avvisi su Telegram (C4b, decisione 23): il suo lucchetto, l'ora d'avvio scritta da
+# `kick_notifier` e l'ora d'uscita scritta dal notificatore.
+NOTIFY_LOCK = "board-notify.lock"
+NOTIFY_STAMP = "board-notify.stamp"
+NOTIFY_EXIT = "board-notify.exit"
+# K1: nessun avvio se l'ultimo ha meno di tanti secondi e non ha un'uscita scritta dopo.
+NOTIFY_KICK_S = 5
+# N2: le prove del lucchetto del notificatore, e l'attesa tra una e l'altra.
+NOTIFY_LOCK_TRIES = 5
+NOTIFY_LOCK_WAIT_S = 0.2
 # Al più tanti caratteri del messaggio di un errore in `ERRORS_LOG`.
 ERROR_TEXT_MAX = 500
 # Il limite dei descrittori da chiudere nel nipote.
@@ -85,10 +100,11 @@ class DrainResult:
     locked: bool = False
 
 
-def log_error(state, error: BaseException, secret, at) -> None:
-    """Una riga in `ERRORS_LOG`: l'ora, il tipo dell'eccezione e il messaggio redatto (mai il valore del token),
-    senza caratteri di controllo e al più `ERROR_TEXT_MAX` caratteri."""
-    secrets = (secret,) if secret is not None else ()
+def log_error(state, error: BaseException, secrets: tuple, at) -> None:
+    """Una riga in `ERRORS_LOG`: l'ora, il tipo dell'eccezione e il messaggio redatto (mai il valore dei segreti di
+    `secrets`, i `Secret` del token, della chiave del bot e della chat; i nulli non contano), senza caratteri di
+    controllo e al più `ERROR_TEXT_MAX` caratteri."""
+    secrets = tuple(s for s in secrets if s is not None)
     text = "".join(" " if unicodedata.category(c) == "Cc" else c for c in ghcli.redact(str(error), secrets))
     text = text[:ERROR_TEXT_MAX]
     try:
@@ -136,9 +152,10 @@ def _held_by_first_wait(conn, item: ghqueue.QueueItem, at) -> bool:
     return failed_at + timedelta(seconds=ghqueue.RETRY_DELAYS_S[0]) > at
 
 
-def _take_lock(state):
-    """Il descrittore del lucchetto con il PID scritto, o `None` se lo tiene un altro svuotatore."""
-    fd = os.open(state.root / LOCK_FILE, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+def _take_lock(state, name: str = LOCK_FILE):
+    """Il descrittore del lucchetto `name` (quello dello svuotatore, o `NOTIFY_LOCK`) con il PID scritto, o `None`
+    se lo tiene un altro processo."""
+    fd = os.open(state.root / name, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -182,7 +199,7 @@ def drain(state, *, budget: float, force: bool, now=None) -> DrainResult:
                 if boardtoken.status(state)[0] == "present":
                     # Un file sicuro con un contenuto che `set` non accetterebbe: `kick` non avvia per questo.
                     log_error(state, ValueError("token delle bacheche non leggibile: rifallo con board token set"),
-                              None, now if now is not None else clock.now())
+                              (), now if now is not None else clock.now())
                 return DrainResult(0, 0, 0, 0, None, None)
             conn = db.open_db(state)
             run = _Run(state, conn, secret, deadline=deadline, force=force, now=now)
@@ -271,7 +288,7 @@ class _Run:
                 try:
                     outcome, effect, whole = _one(conn, self.cl, self.state, item, force=self.force, at=at)
                 except Exception as e:      # in qualunque punto della voce: la voce fallisce, gli altri gruppi vanno
-                    log_error(self.state, e, self.secret, at())
+                    log_error(self.state, e, (self.secret,), at())
                     outcome, effect, whole = _failed(conn, item, ("transient", False, None, None), force=self.force,
                                                      at=at())
                 if effect != HELD:
@@ -392,7 +409,7 @@ def _failed(conn, item: ghqueue.QueueItem, failure: tuple, *, force: bool, at) -
         elif cls == "auth":
             # Il client della chiamata fallita: `item` e `field_value` leggono l'issue con l'agente.
             ghqueue.set_block(conn, "auth" if client == "board" else "auth_agent", until=None, strikes=1)
-        outcome = ghqueue.mark_failed(conn, item.id, cls, now=at, count=count)
+        outcome = ghqueue.mark_failed(conn, item.id, cls, now=at, count=count, rev=item.rev)
         if outcome == "ignored":
             return None, FAILED, whole
         attempts = _row(conn, item.id)["attempts"]
@@ -464,3 +481,297 @@ def _spawn(argv: list[str]) -> None:
         os.execv(argv[0], argv)
     finally:
         os._exit(127)
+
+
+# --- Il notificatore degli avvisi su Telegram (C4b, decisione 23) ------------------------------------------------
+
+@dataclass(frozen=True)
+class NotifyResult:
+    """Le voci `telegram` di un notificatore: `sent` mandate, `skipped` saltate (decisione 23, N4: non sono
+    fallimenti), `retried` i fallimenti con un'attesa (ognuno), `abandoned` abbandonate (anche illeggibili o di un repo
+    che non è di github.com); `exit_reason` `none` (nessuna voce entro `horizon`), `life` (al tetto, con un
+    successore), `locked` (un altro notificatore), `no_token` (senza token delle bacheche)."""
+    sent: int
+    skipped: int
+    retried: int
+    abandoned: int
+    exit_reason: str
+
+
+# Gli esiti di un passo del notificatore (oltre a un numero di secondi da dormire).
+_EXIT, _LIFE, _AGAIN = "exit", "life", "again"
+
+
+def _read_line(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+
+
+def _write_exit(state, at) -> None:
+    """N2: l'ora d'uscita del notificatore in `NOTIFY_EXIT` (K1 la confronta con `NOTIFY_STAMP`)."""
+    try:
+        (state.root / NOTIFY_EXIT).write_text(clock.fmt(at) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+class _Notifier:
+    """Un notificatore: i tempi, l'orologio, i contatori e i segreti dell'ultimo passo (per redigere il registro).
+    Il DB si apre e si chiude a ogni passo e intorno a ogni invio (N6)."""
+
+    def __init__(self, state, times: boards.NotifyTimes, now_fn, sleep_fn, opener):
+        self.state, self.times, self.now_fn, self.sleep_fn, self.opener = state, times, now_fn, sleep_fn, opener
+        self.counts = {"sent": 0, "skipped": 0, "retried": 0, "abandoned": 0}
+        self.secrets: tuple = ()
+        self.item: ghqueue.QueueItem | None = None      # la voce del passo in corso (N5)
+        self.start = now_fn()
+
+    def result(self, reason: str) -> NotifyResult:
+        c = self.counts
+        return NotifyResult(c["sent"], c["skipped"], c["retried"], c["abandoned"], reason)
+
+    def upcoming(self) -> bool:
+        """N7: una voce `telegram` `pending` entro `horizon` (un'eccezione vale come nessuna)."""
+        try:
+            conn = db.open_db(self.state)
+        except Exception:
+            return False
+        try:
+            item = ghqueue.next_notify(conn)
+            return item is not None and clock.parse(item.next_at) <= \
+                self.now_fn() + timedelta(seconds=self.times.horizon)
+        except Exception:
+            return False
+        finally:
+            conn.close()
+
+    def run(self) -> str:
+        """N3-N6 finché c'è una voce entro `horizon`: `none`, `life` o `no_token`."""
+        while True:
+            if boardtoken.status(self.state)[0] != "present":
+                return "no_token"
+            self.item = None
+            try:
+                outcome = self.step()
+            except Exception as e:      # N5: un passo che solleva (non un fallimento d'invio)
+                self.step_failed(e, self.item)
+                self.sleep_fn(self.times.poll)
+                continue
+            if outcome == _EXIT:
+                return "none"
+            if outcome == _LIFE:
+                return "life"
+            if outcome != _AGAIN:
+                self.sleep_fn(outcome)
+
+    def step(self):
+        """Un passo: `_EXIT`, `_LIFE`, `_AGAIN` o i secondi da dormire. Legge i segreti, abbandona le voci
+        illeggibili, poi guarda la voce con il `next_at` più vicino (in `self.item`): la salta, la manda o aspetta."""
+        bot = boardtoken.read(self.state, boardtoken.TG_BOT)
+        chat = boardtoken.read(self.state, boardtoken.TG_CHAT)
+        self.secrets = (bot, chat)
+        conn = db.open_db(self.state)
+        try:
+            now = self.now_fn()
+            for ident, rev in ghqueue.broken(conn, "telegram"):
+                row = _row(conn, ident)
+                with tx(conn):
+                    if ghqueue.abandon(conn, ident, now=now, rev=rev):
+                        _sync(conn, ident, row["kind"], row["work"], "abandoned", row["attempts"], None, now)
+                        self.counts["abandoned"] += 1
+            item = self.item = ghqueue.next_notify(conn)
+            if item is None:
+                return _EXIT
+            due = clock.parse(item.next_at)
+            if due > now + timedelta(seconds=self.times.horizon):
+                self.item = None
+                return _EXIT
+            if now >= self.start + timedelta(seconds=self.times.life):
+                return _LIFE
+            if due > now:
+                return min((due - now).total_seconds(), self.times.poll)
+            reason = boards.notify_skip(conn, item, now=now, delay=self.times.delay)
+            if reason is None and (bot is None or chat is None):
+                reason = "no_telegram"
+            if reason is not None:
+                with tx(conn):
+                    if ghqueue.mark_done(conn, item.id, item.rev, {"sent": False, "reason": reason}, now=now):
+                        _sync(conn, item.id, item.kind, item.work, "skipped", item.attempts, None, now,
+                              reason=reason)
+                        self.counts["skipped"] += 1
+                return _AGAIN
+            slug = outbound.repo_slug(item.repo_key)
+            if item.kind not in telegram.OPS or slug is None:
+                with tx(conn):
+                    if ghqueue.abandon(conn, item.id, now=now, rev=item.rev):
+                        _sync(conn, item.id, item.kind, item.work, "abandoned", item.attempts, None, now)
+                        self.counts["abandoned"] += 1
+                return _AGAIN
+        finally:
+            conn.close()
+        self.send(item, slug, bot, chat)
+        return _AGAIN
+
+    def send(self, item: ghqueue.QueueItem, slug: tuple[str, str], bot, chat) -> None:
+        """L'invio, con il DB chiuso (N6), poi l'esito con il `rev` letto (`mark_done`, N4 bis `mark_failed`)."""
+        cl = ghops.Clients(self.state, None, self.state.root / "tmp", telegram.TIMEOUT_S, {},
+                           telegram=telegram.Bot(bot, chat, self.opener), forbidden=ghqueue.forbidden_now())
+        target = ghops.Target(slug[0], slug[1], item.repo_key, item.issue, item.key, last_error=item.error_class)
+        failure = None
+        try:
+            result = telegram.OPS[item.kind].run(cl, target, item.payload)
+        except telegram.TelegramError as e:
+            failure = e.error_class
+        conn = db.open_db(self.state)
+        try:
+            at = self.now_fn()
+            if failure is not None:
+                self.record_failure(conn, item, failure, at)
+                return
+            with tx(conn):
+                if ghqueue.mark_done(conn, item.id, item.rev, result, now=at):
+                    _sync(conn, item.id, item.kind, item.work, "done", item.attempts, None, at)
+                    self.counts["sent"] += 1
+        finally:
+            conn.close()
+
+    def record_failure(self, conn, item: ghqueue.QueueItem, error_class: str, at) -> None:
+        """Un fallimento con le attese di C4a e il `rev` letto: sostituita nel frattempo, `ignored` e niente evento."""
+        with tx(conn):
+            outcome = ghqueue.mark_failed(conn, item.id, error_class, now=at, rev=item.rev)
+            if outcome == "ignored":
+                return
+            attempts = _row(conn, item.id)["attempts"]
+            if outcome == "abandoned":
+                _sync(conn, item.id, item.kind, item.work, "abandoned", attempts, error_class, at)
+                self.counts["abandoned"] += 1
+                return
+            if item.error_class is None:        # il primo `retry` della voce, non ogni tentativo
+                _sync(conn, item.id, item.kind, item.work, "retry", attempts, error_class, at)
+            self.counts["retried"] += 1
+
+    def step_failed(self, error: Exception, item) -> None:
+        """N5: l'eccezione nel registro (redatta con il token, la chiave e la chat) e, se la voce è nota, un
+        fallimento `transient`; se fallisce anche questo, solo il registro."""
+        at = self.now_fn()
+        secrets = (boardtoken.read(self.state), *self.secrets)
+        log_error(self.state, error, secrets, at)
+        if item is None:
+            return
+        try:
+            conn = db.open_db(self.state)
+            try:
+                self.record_failure(conn, item, "transient", at)
+            finally:
+                conn.close()
+        except Exception as e:
+            log_error(self.state, e, secrets, at)
+
+
+def notify_loop(state, *, now_fn, sleep_fn, opener=None, spawn=None, stamp: str | None = None) -> NotifyResult:
+    """Il notificatore (`board notify-wait`, decisione 23). N2: prende `NOTIFY_LOCK` (5 prove ogni 0,2 s, con
+    `sleep_fn`), poi scrive a ogni uscita l'ora in `NOTIFY_EXIT`; con il lucchetto preso esce con `locked`, e scrive
+    l'uscita solo se `stamp` (l'ora d'avvio che `kick_notifier` gli passa) è quella di `NOTIFY_STAMP` (D13). N3-N6 in
+    `_Notifier.run`. N7: senza voci entro `horizon` lascia il lucchetto e ricontrolla una volta (con il lucchetto
+    libero lo riprende e ricomincia); al tetto `life` lascia il lucchetto e avvia un successore (`spawn`, di base
+    `_spawn`). I tempi sono di `boards.notify_times` (o `boards.NOTIFY_TIMES`); `opener` va al client Telegram."""
+    spawn = spawn if spawn is not None else _spawn
+    paths.ensure_dirs(state)
+    times = boards.notify_times(state) or boards.NOTIFY_TIMES
+    lock = None
+    for _ in range(NOTIFY_LOCK_TRIES):
+        lock = _take_lock(state, NOTIFY_LOCK)
+        if lock is not None:
+            break
+        sleep_fn(NOTIFY_LOCK_WAIT_S)
+    if lock is None:
+        if stamp is not None and _read_line(state.root / NOTIFY_STAMP) == stamp:
+            _write_exit(state, now_fn())
+        return NotifyResult(0, 0, 0, 0, "locked")
+    notifier = _Notifier(state, times, now_fn, sleep_fn, opener)
+    reason = "none"
+    try:
+        while True:
+            reason = notifier.run()
+            _release_lock(lock)
+            lock = None
+            if reason == "life":
+                spawn([sys.executable, "-B", str(db.BIN_PATH), "board", "notify-wait"])
+                break
+            if reason != "none" or not notifier.upcoming():
+                break
+            lock = _take_lock(state, NOTIFY_LOCK)
+            if lock is None:            # un altro notificatore: la voce la manda lui
+                break
+    finally:
+        if lock is not None:
+            _release_lock(lock)
+        _write_exit(state, now_fn())
+    return notifier.result(reason)
+
+
+def _notify_started_recently(state, now) -> bool:
+    """K1: un avvio (`NOTIFY_STAMP`) di meno di `NOTIFY_KICK_S` secondi fa senza un'uscita (`NOTIFY_EXIT`) scritta
+    dopo."""
+    try:
+        started = clock.parse(_read_line(state.root / NOTIFY_STAMP) or "")
+    except ValueError:
+        return False
+    if (now - started).total_seconds() >= NOTIFY_KICK_S:
+        return False
+    try:
+        exited = clock.parse(_read_line(state.root / NOTIFY_EXIT) or "")
+    except ValueError:
+        return True
+    return exited < started
+
+
+def _lock_free(state, name: str) -> bool:
+    """Una prova non bloccante del lucchetto, subito rilasciata (il notificatore che nasce in quell'istante riprova,
+    N2). Non tocca il PID scritto."""
+    path = state.root / name
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return True
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def kick_notifier(conn, state, *, now) -> bool:
+    """K1 (decisione 23): avvia `board notify-wait --stamp <ora>` se il token delle bacheche è presente, c'è una voce
+    `telegram` `pending` con `next_at` entro `horizon`, la chiave e la chat sono presenti oppure quella voce è già
+    scaduta (N4 la chiude con `no_telegram`), il lucchetto del notificatore è libero (guardato per primo, D13) e non
+    c'è un avvio di meno di `NOTIFY_KICK_S` s senza un'uscita scritta dopo. Non guarda i blocchi di GitHub né il
+    timbro dello svuotatore. L'ora d'avvio la scrive qui, prima di `_spawn`. In modo di test solo con
+    `TOLLGATE_BOARD_KICK=1` e una `TOLLGATE_NOTIFY_TIMES` valida. Non solleva mai: dice se l'ha avviato."""
+    try:
+        times = boards.notify_times(state)
+        if times is None or (state.test_mode and paths.test_env(state, KICK_ENV) != "1"):
+            return False
+        if boardtoken.status(state)[0] != "present":
+            return False
+        item = ghqueue.next_notify(conn)
+        if item is None:
+            return False
+        due = clock.parse(item.next_at)
+        if due > now + timedelta(seconds=times.horizon):
+            return False
+        if due > now and not all(boardtoken.status(state, spec)[0] == "present"
+                                 for spec in (boardtoken.TG_BOT, boardtoken.TG_CHAT)):
+            return False
+        if not _lock_free(state, NOTIFY_LOCK) or _notify_started_recently(state, now):
+            return False
+        stamp = clock.fmt(now)
+        (state.root / NOTIFY_STAMP).write_text(stamp + "\n", encoding="utf-8")
+        _spawn([sys.executable, "-B", str(db.BIN_PATH), "board", "notify-wait", "--stamp", stamp])
+        return True
+    except Exception:
+        return False
