@@ -1,9 +1,12 @@
 """La documentazione d'uso resta allineata al codice e alla spec (decisione 19 di P5)."""
 import re
 import unittest
+from unittest import mock
 
 from tests.helpers import ROOT
-from tollgate_core import board_cli, events
+from tollgate_analysis import boardview
+from tollgate_checks import session
+from tollgate_core import board_cli, boardtoken, db, events, paths
 
 SPEC = ROOT / "docs" / "superpowers" / "specs" / "2026-10-08-tollgate-nucleo-design.md"
 USO = ROOT / "docs" / "uso"
@@ -176,9 +179,7 @@ class DocsTest(unittest.TestCase):
         # i limiti scritti (decisioni 4, 6, 11, 12) e le parole che `board status` e `board retry` stampano.
         for needle in ("[board] project_board", "Aspetta te", "Aspettano te", "· tollgate", "vista «Board»",
                        "rifiutate dal filtro", "ramo predefinito", "lavori già aperti", "board token remove",
-                       "la prima volta", "fino a C4b-2 tollgate non assegna: il numero conta solo le assegnazioni "
-                       "fatte da te", "si scrivono sopra la stessa scheda", "fino al prossimo evento",
-                       "aperti prima sono chiusi",
+                       "la prima volta", "fino al prossimo evento", "aperti prima sono chiusi",
                        # le colonne e i campi, con i nomi del codice
                        "Da fare", "In corso", "In revisione", "Fatto", "A chi tocca", "Token (migliaia)",
                        "Issue chiuse", "Fette", "Ultima attività", "`CI`",
@@ -222,25 +223,122 @@ class DocsTest(unittest.TestCase):
                 self.assertIn(f": {short} ", line)
                 self.assertIn(f"(una sola: `{short}`)", text)
 
+    def test_boards_page_part2(self):
+        """C4b-2 (Task 15): gli avvisi (assegnazione, 2 minuti, notificatore), Telegram, più computer e
+        l'allineamento, con i costi detti; via le frasi «fino a C4b-2 …» della parte 1."""
+        text = (USO / "bacheche.md").read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        for needle in ("board align", "board telegram set", "board telegram chat", "board telegram status",
+                       "board telegram remove", "2 minuti", "questa macchina", "torna com'era", "avviso doppio",
+                       "api.telegram.org", "rispondi solo in chat",
+                       # gli avvisi: storia dell'issue, notificatore, scadenza, Esc, bacheca senza Telegram
+                       "storia dell'issue", "board notify-wait", "nei prossimi 10 minuti", "entro 30 minuti",
+                       "chiusa con Esc", "anche senza Telegram", "solo letture",
+                       # i costi del giro di correzione del Task 13 (N1, N2)
+                       "un avviso in più", "puoi perdere l'avviso",
+                       # Telegram: facoltativo, chiave mai in chat, link col nome del repo, niente token, blocchi
+                       "facoltativ", "Non incollare mai la chiave nella chat di Claude", "@BotFather",
+                       "nome del repo", "senza il token delle bacheche", "blocchi di GitHub",
+                       "non è una cassaforte", "un altro programma", "con un proxy",
+                       # più computer, `Macchina` (D3: undici campi e i lavori aperti prima) e l'allineamento
+                       "`Macchina`", "undici campi", "aperto prima dell'aggiornamento", "cede",
+                       "`card_missing`", "`status_moved`", "`board_missing`", "`issue_closed`",
+                       "`other_machine`", "`duplicate_board`", "sistemata", "da guardare",
+                       # D1 bis: il veto di un subagente
+                       "finché il coordinatore non riprende", "di norma alla fine del subagente"):
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in flat, needle)
+        for old in ("fino a C4b-2 tollgate non assegna", "si scrivono sopra la stessa scheda", "i dieci campi",
+                    "Fino a C4b-2", "fino a C4b-2", "Stampa quattro righe, più"):
+            with self.subTest(old=old):
+                self.assertNotIn(old, flat)
+        gestionale = (USO / "gestionale.md").read_text(encoding="utf-8")
+        for needle in ("`differences`", "`notify`", "`ended`", "`stale`", "`no_telegram`", "`assignee`",
+                       "`align`", "`fixed`", "`reported`"):
+            with self.subTest(gestionale=needle):
+                self.assertIn(needle, gestionale)
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        for needle in ("board align", "board telegram", "board telegram status"):
+            with self.subTest(comandi=needle):
+                self.assertIn(needle, comandi)
+        self.assertNotIn("l'unico comando che lancia", comandi)
+
+    def test_boards_page_lines_match_code(self):
+        """Le righe nuove stampate dal codice (`board telegram status`, `board status`, `board align`, la riga
+        d'avvio, il testo dell'avviso) stanno nella pagina come le scrive il codice, con `<programma>` al posto
+        del programma (come fa `test_boards_page` per le righe dei rifiuti e dei doppioni)."""
+        text = (USO / "bacheche.md").read_text(encoding="utf-8")
+        program = paths.program_command(db.BIN_PATH)
+        # `board telegram status` (e la riga di `board status`): ogni ramo di `_telegram_line`, con `lstat` finto.
+        cases = [("present", "present", "present", None),
+                 ("absent", "present", "present", None),
+                 ("present", "absent", "present", None),
+                 ("present", "present", "absent", None),
+                 ("present", "present", "unsafe", None),
+                 ("unsafe", "present", "present", "<motivo>")]
+        for key, chat, token, reason in cases:
+            def fake(state, spec=boardtoken.BOARD, _v={boardtoken.TG_BOT.name: (key, reason),
+                                                       boardtoken.TG_CHAT.name: (chat, None),
+                                                       boardtoken.BOARD.name: (token, None)}):
+                return _v[spec.name]
+            with mock.patch.object(boardtoken, "status", fake):
+                line = board_cli._telegram_line(None).replace(program, "<programma>")
+            with self.subTest(telegram=line):
+                self.assertIn(f"`{line}`", text)
+        self.assertIn(f"`{board_cli.TELEGRAM_ON}`", text)
+        self.assertIn(board_cli.CHAT_TEST_TEXT, text)
+        # Il testo dell'avviso (decisione 29), per i due motivi.
+        for reason in boardview.NOTIFY_LABELS:
+            line = boardview.notify_text("<proprietario>", "<repo>", "<n>", reason)
+            with self.subTest(notify=reason):
+                self.assertIn(f"`{line}`", text)
+        # La riga d'avvio delle bacheche con gli avvisi e le differenze (`session.queue_line`).
+        base = {"abandoned": 0, "state": "on", "reason": None}
+        for summary, reported in (({**base, "notify": {"abandoned": 2}}, {}),
+                                  ({**base, "notify": {"abandoned": 1}}, {}),
+                                  ({**base, "notify": {}}, {7: ["issue_closed", "other_machine"]}),
+                                  ({**base, "notify": {"abandoned": 2}}, {7: ["issue_closed", "other_machine"]})):
+            line = session.queue_line(summary, "<programma>", reported)
+            shown = re.sub(r"(?<=: )2 |(?<=, )2 ", "<n> ", line)
+            with self.subTest(session_line=shown):
+                self.assertIn(f"`{shown}`", text)
+        # `board status` e `board align`: le righe scritte nel codice, con i segnaposto della pagina.
+        source = (ROOT / "bin" / "tollgate_core" / "board_cli.py").read_text(encoding="utf-8")
+        for code, page in (
+                ('f"questa macchina: {machine}"', "questa macchina: <id>"),
+                ('f"avvisi Telegram non mandati: {failed}: {_board_command(\'telegram status\')}"',
+                 "avvisi Telegram non mandati: <n>: <programma> board telegram status"),
+                ('f"bacheche: #{issue}: {code}, da guardare"', "bacheche: #<n>: <codice>, da guardare"),
+                ('what = "sistemata" if d.get("action") == "fixed" else "da guardare"',
+                 "bacheche: #<n>: <codice>, sistemata"),
+                ('f"bacheche: allineamento: nessuna differenza ({aligned} lavori)"',
+                 "bacheche: allineamento: nessuna differenza (<n> lavori)"),
+                ('"bacheche: svuotamento già in corso: le differenze arrivano con quello; rilancia "',
+                 "bacheche: svuotamento già in corso: le differenze arrivano con quello; rilancia "
+                 "<programma> board align fra poco"),
+                ('f"bacheche: allineamento non fatto per {held} lavori: una scrittura della scheda è "',
+                 "bacheche: allineamento non fatto per <n> lavori: una scrittura della scheda è ferma "
+                 "(<programma> board status)")):
+            with self.subTest(code=page):
+                self.assertIn(code, source)
+                self.assertIn(f"`{page}`", text)
+
     def test_boards_page_effect_wait_subagent(self):
-        """F1 della revisione finale (scelta dell'utente del 07/12/2026): la riga del veto degli effetti in «Quando la
-        scheda resta indietro» dice che un subagente chiude l'attesa anche se serve ancora il sì dell'utente."""
+        """D1 (scelta dell'utente del 07/12/2026, rovesciata dal Task 15): la riga del veto degli effetti in «Quando la
+        scheda resta indietro» dice che con un comando fermato da un subagente l'attesa resta finché il coordinatore
+        non riprende; un hook del subagente non la chiude più."""
         text = (USO / "bacheche.md").read_text(encoding="utf-8")
         rows = [line for line in section(text, "### Quando la scheda resta indietro")
                 if line.startswith("- ") and "fermato in attesa del tuo sì" in line]
         self.assertEqual(len(rows), 1)
-        self.assertIn("subagente", rows[0])
-
-    def test_boards_page_part1_only(self):
-        """C4b-1: le pagine d'uso non parlano della parte 2 (avvisi su Telegram, allineamento, campo `Macchina`),
-        salvo le frasi «fino a C4b-2 …» della pagina delle bacheche. Il Task 15 toglie questo test."""
-        for path in (USO / "bacheche.md", USO / "comandi.md", USO / "gestionale.md"):
-            text = path.read_text(encoding="utf-8")
-            for needle in ("telegram", "board align", "notify-wait", "board notify"):
-                with self.subTest(file=path.name, needle=needle):
-                    self.assertNotIn(needle, text.casefold())
-            with self.subTest(file=path.name, needle="Macchina"):
-                self.assertNotIn("Macchina", text)
+        row = " ".join(rows[0].split())
+        for needle in ("subagente", "finché il coordinatore non riprende", "di norma alla fine del subagente",
+                       "non la chiude"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, row)
+        for old in ("appena quel subagente fa qualcos'altro", "Un limite, fino a C4b-2"):
+            with self.subTest(old=old):
+                self.assertNotIn(old, row)
 
     def test_no_page_promises_project_only(self):
         """C4b, decisione 2: il token vuole `project` e `repo`. Nessuna pagina d'uso, né il passo del token di
