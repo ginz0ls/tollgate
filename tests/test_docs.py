@@ -241,17 +241,28 @@ class DocsTest(unittest.TestCase):
                        "nome del repo", "senza il token delle bacheche", "blocchi di GitHub",
                        "non è una cassaforte", "un altro programma", "con un proxy",
                        # più computer, `Macchina` (D3: undici campi e i lavori aperti prima) e l'allineamento
-                       "`Macchina`", "undici campi", "aperto prima dell'aggiornamento", "cede",
+                       "`Macchina`", "undici campi", "aperto prima dell'aggiornamento", "quel computer cede",
+                       # giro 1 (M4, M5, M10): come si fa cedere il vecchio computer, cosa fare delle differenze,
+                       # quando la riga sparisce, «nessuna differenza» e le bacheche spente per un repo di altri
+                       "lancia lì `<programma> board align`", "anche se non l'aveva mai avviato",
+                       "con le bacheche spente", "riapri l'issue", "chiudi il lavoro",
+                       "alla chiusura del lavoro", "almeno un allineamento è riuscito", "repo di un altro account",
                        "`card_missing`", "`status_moved`", "`board_missing`", "`issue_closed`",
                        "`other_machine`", "`duplicate_board`", "sistemata", "da guardare",
                        # D1 bis: il veto di un subagente
-                       "finché il coordinatore non riprende", "di norma alla fine del subagente"):
+                       "finché il coordinatore non riprende", "di norma alla fine del subagente",
+                       # giro 1 (I1): la risposta solo in chat non chiude l'attesa (il wrapper non avvia Python)
+                       "può partire lo stesso", "da sola non chiude l'attesa",
+                       "Se il comando fermato l'ha lanciato un subagente"):
             with self.subTest(needle=needle):
                 self.assertTrue(needle in flat, needle)
         for old in ("fino a C4b-2 tollgate non assegna", "si scrivono sopra la stessa scheda", "i dieci campi",
                     "Fino a C4b-2", "fino a C4b-2", "Stampa quattro righe, più"):
             with self.subTest(old=old):
                 self.assertNotIn(old, flat)
+        # giro 1 (I1, M7): il senso sbagliato della risposta in chat e il soggetto rovesciato del subagente
+        self.assertFalse("la tua risposta chiude l'attesa" in flat, "la risposta in chat non chiude l'attesa")
+        self.assertFalse("Se il comando l'ha fermato un subagente" in flat, "il subagente lancia il comando")
         gestionale = (USO / "gestionale.md").read_text(encoding="utf-8")
         for needle in ("`differences`", "`notify`", "`ended`", "`stale`", "`no_telegram`", "`assignee`",
                        "`align`", "`fixed`", "`reported`"):
@@ -297,6 +308,7 @@ class DocsTest(unittest.TestCase):
         for summary, reported in (({**base, "notify": {"abandoned": 2}}, {}),
                                   ({**base, "notify": {"abandoned": 1}}, {}),
                                   ({**base, "notify": {}}, {7: ["issue_closed", "other_machine"]}),
+                                  ({**base, "notify": {}}, {7: ["issue_closed"]}),
                                   ({**base, "notify": {"abandoned": 2}}, {7: ["issue_closed", "other_machine"]})):
             line = session.queue_line(summary, "<programma>", reported)
             shown = re.sub(r"(?<=: )2 |(?<=, )2 ", "<n> ", line)
@@ -333,7 +345,7 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         row = " ".join(rows[0].split())
         for needle in ("subagente", "finché il coordinatore non riprende", "di norma alla fine del subagente",
-                       "non la chiude"):
+                       "non la chiude", "rispondi solo in chat", "da sola non chiude l'attesa"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, row)
         for old in ("appena quel subagente fa qualcos'altro", "Un limite, fino a C4b-2"):

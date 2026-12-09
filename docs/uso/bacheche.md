@@ -134,7 +134,7 @@ Ogni campo cambiato è una voce della coda e una scrittura su GitHub. La prima v
 
 La scheda del repo, ogni volta che parte, legge da GitHub le issue e i controlli del repo e le schede delle due bacheche (tutte le pagine), poi scrive solo i campi cambiati.
 
-La prima volta costa di più. Una bacheca del repo nuova, con il collegamento, le colonne, gli undici campi e la prima scheda, fa circa 25 scritture. Un lavoro aperto prima dell'aggiornamento che porta `Macchina` resta con quel campo vuoto finché non lo avvii o non lo adotti su un computer. La bacheca principale nuova, con i sei campi e la prima scheda, una quindicina.
+La prima volta costa di più. Una bacheca del repo nuova, con il collegamento, le colonne, gli undici campi e la prima scheda, fa circa 25 scritture. Un lavoro aperto prima dell'aggiornamento che porta `Macchina` ha quel campo vuoto finché non lo avvii o non lo adotti su un computer. La bacheca principale nuova, con i sei campi e la prima scheda, una quindicina.
 
 Una lettura prende al più 30 valori per scheda: bastano ai campi di tollgate e a quelli di GitHub. Se aggiungi molti campi tuoi, alcuni valori possono restare fuori dalla lettura: oltre ai campi tuoi, anche `Taglia` o `Ultima attività` della bacheca del repo, e allora `Fette` sulla bacheca principale può dire `—` o guardare un altro lavoro.
 
@@ -144,7 +144,7 @@ Una lettura prende al più 30 valori per scheda: bastano ai campi di tollgate e 
 - Una PR chiusa senza merge resta «`#n aperta`» finché il lavoro non riparte o non si chiude.
 - Dopo un merge fatto dal sito di GitHub la scheda resta in `Aspetta te` con «`#n aperta`» finché non gira `sync` di quel lavoro (o `start`, `open-pr`, `finish check`). Il rimedio è lanciare `/tollgate:sync`.
 - Una domanda chiusa con Esc tiene la scheda in `Aspetta te` finché il lavoro non riceve un atto o una sessione nuova, o non si chiude. Intanto l'issue resta assegnata, e con Telegram attivo l'avviso parte dopo 2 minuti anche se sei alla tastiera.
-- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché la sessione principale non fa altro o tu non approvi. Se dopo il veto Claude fa solo letture, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto (le letture non contano). Se invece rispondi solo in chat senza approvare, la tua risposta chiude l'attesa: la scheda torna in `In corso` anche se il comando aspetta ancora il tuo sì. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte. Se il comando fermato l'ha lanciato un subagente (un agente che Claude fa lavorare per sé), l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: quello che il subagente fa dopo il veto non la chiude. Il costo: un subagente che dopo il veto cambia strada e va avanti lascia la scheda in `Aspetta te`, l'issue assegnata e l'avviso in partenza dopo 2 minuti, finché il coordinatore (la sessione principale, quella con cui parli) non fa di nuovo qualcosa.
+- Quando un comando con effetti fuori dalla macchina viene fermato in attesa del tuo sì, la scheda va in `Aspetta te` finché Claude non fa un altro comando o atto (un comando Bash, una modifica, un subagente, una domanda) o tu non approvi. Se dopo il veto Claude scrive solo testo o fa solo letture, o tu rispondi solo in chat senza approvare e lui si ferma, la scheda resta in `Aspetta te` fino al suo prossimo comando o atto: la tua risposta da sola non chiude l'attesa, e le letture non contano. La scheda torna indietro quando il comando che chiude l'attesa è finito, non quando parte. Se il comando fermato l'ha lanciato un subagente (un agente che Claude fa lavorare per sé), l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: quello che il subagente fa dopo il veto non la chiude. Il costo: un subagente che dopo il veto cambia strada e va avanti lascia la scheda in `Aspetta te`, l'issue assegnata e l'avviso in partenza dopo 2 minuti, finché il coordinatore (la sessione principale, quella con cui parli) non fa di nuovo qualcosa.
 - Con due versioni di tollgate che usano la stessa cartella di stato (per esempio un aggiornamento a metà), lo svuotamento fatto dalla versione più vecchia non manda le voci di un tipo che non conosce, e con loro si fermano anche le voci dopo dello stesso lavoro: partono quando svuota la versione nuova. Una versione di tollgate più vecchia di queste bacheche invece le abbandona: le rimette in attesa `board retry`.
 
 ### Doppioni
@@ -198,7 +198,7 @@ All'avvio della sessione, la riga delle bacheche dice anche gli avvisi che non s
 - **Il database di tollgate non si scrive.** Se dopo l'invio tollgate non riesce a segnarlo come mandato, ogni nuova partenza del processo degli avvisi può mandare un avviso in più, per al più 30 minuti.
 - **Un guasto breve del database proprio all'ora dell'avviso.** Dopo qualche passo fallito di fila il processo degli avvisi si ferma, e riparte solo al primo hook dopo: se non torni al computer, puoi perdere l'avviso.
 - **Una domanda chiusa con Esc** resta un'attesa finché il lavoro non riceve un atto o una sessione nuova: l'avviso parte anche se sei alla tastiera.
-- **Un comando fermato in attesa del tuo sì.** Se dopo lo stop Claude fa solo letture, l'attesa resta aperta e l'avviso parte. Se rispondi solo in chat senza approvare, la tua risposta chiude l'attesa: l'avviso non parte (o è già partito, se sono passati i 2 minuti) e l'issue non è più assegnata, anche se il comando aspetta ancora il tuo sì. Se il comando l'ha fermato un subagente, l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: l'avviso può partire anche se il subagente nel frattempo è andato avanti.
+- **Un comando fermato in attesa del tuo sì.** Se rispondi solo in chat senza approvare, o se dopo lo stop Claude scrive solo testo o fa solo letture, l'attesa resta aperta: la tua risposta da sola non chiude l'attesa, l'issue resta assegnata e l'avviso può partire lo stesso dopo 2 minuti. L'attesa la chiude il primo comando o atto di Claude dopo (un comando Bash, una modifica, un subagente, una domanda), oppure il tuo sì. Se il comando fermato l'ha lanciato un subagente, l'attesa dura finché il coordinatore non riprende, di norma alla fine del subagente: l'avviso può partire anche se il subagente nel frattempo è andato avanti.
 - **Telegram acceso a metà di un'attesa.** L'avviso si prepara all'inizio dell'attesa: se attivi Telegram dopo, quell'attesa non ti avvisa; la prossima sì.
 
 Nessun avviso, né assegnazione, senza il token delle bacheche, o in un repo con le bacheche spente (`[board] enabled = false`). Con `project_board = false` assegnazione e avvisi restano: si spegne solo la bacheca del repo.
@@ -261,13 +261,13 @@ La protezione è la stessa del token e non è una cassaforte: dove tollgate è a
 
 Ogni computer ha il suo stato di tollgate. Un lavoro lo possiede il computer che l'ha avviato o adottato per ultimo (`/tollgate:start` o `/tollgate:adopt`). Sulla scheda il campo `Macchina` dice quale, con un codice di otto caratteri scelto a caso da ogni computer; `board status` stampa il suo come `questa macchina: <id>`. Il nome del computer non esce mai.
 
-Quando avvii o adotti un lavoro, tollgate rimette in coda la scheda intera con il tuo `Macchina` e controlla la bacheca (l'allineamento qui sotto). Se il controllo di un computer trova sulla scheda il codice di un altro, quel computer cede: smette di scrivere la scheda, di assegnare l'issue e di mandare avvisi per quel lavoro, e lo segnala come `other_machine`. Per riprenderlo su quel computer, rilancia lì `/tollgate:start` per quel lavoro (o adottalo).
+Quando avvii o adotti un lavoro, tollgate rimette in coda la scheda intera con il tuo `Macchina` e poi controlla la bacheca (l'allineamento qui sotto): quel controllo parte dopo la scheda nuova, quindi lì trova il tuo codice. Se invece l'allineamento di un computer trova sulla scheda il codice di un altro, quel computer cede, anche se non l'aveva mai avviato o adottato: smette di scrivere la scheda, di assegnare l'issue e di mandare avvisi per quel lavoro, e lo segnala come `other_machine`. Il vecchio computer se ne accorge solo al suo prossimo allineamento: per farlo smettere subito, lancia lì `<programma> board align` dalla cartella del repo. Per riprendere il lavoro su un computer che ha ceduto, rilancia lì `/tollgate:start` per quel lavoro (o adottalo).
 
-Un lavoro aperto prima dell'aggiornamento resta senza `Macchina` finché non lo avvii o non lo adotti: fino ad allora, due computer con quel lavoro si scrivono sopra la scheda come prima.
+Un lavoro aperto prima dell'aggiornamento resta senza `Macchina` finché non lo avvii o non lo adotti; lo stesso vale per un lavoro avviato con le bacheche spente. Due computer con quel lavoro si scrivono sopra la scheda come prima solo finché nessuno dei due l'ha avviato o adottato dopo l'aggiornamento: quando uno lo fa, l'altro cede al suo prossimo allineamento. `Macchina` vuota non è una differenza.
 
 Il prezzo:
 
-- con lo stesso lavoro aperto davvero su due computer, i due si scrivono sopra la scheda finché un allineamento non fa cedere uno dei due;
+- con lo stesso lavoro aperto davvero su due computer, i due si scrivono sopra la scheda finché sul computer che non lo possiede non lanci `board align`;
 - se un computer assegna l'issue all'inizio di un'attesa e poi continui il lavoro sull'altro, il primo non la toglie più: l'issue resta assegnata finché non ti togli a mano;
 - una differenza si vede al primo svuotamento dopo l'avvio, non prima.
 
@@ -284,7 +284,13 @@ L'allineamento confronta la bacheca con ciò che tollgate sa del lavoro. Legge l
 | `other_machine` | `Macchina` dice un altro computer | da guardare: questo computer cede, e non sistema niente |
 | `duplicate_board` | ci sono due bacheche del repo | da guardare: la doppia si cancella a mano |
 
-«Sistemata» vuol dire che rimette in coda tutte le scritture della scheda, anche quelle abbandonate, e le manda nello stesso svuotamento. Le differenze da guardare restano in `board status` (`bacheche: #<n>: <codice>, da guardare`) e nella riga d'avvio della sessione finché il lavoro è aperto o finché un allineamento non le trova più. `Macchina` vuota non è una differenza, e un lavoro che questo computer non conosce non si guarda.
+«Sistemata» vuol dire che rimette in coda tutte le scritture della scheda, anche quelle abbandonate, e le manda nello stesso svuotamento. Le differenze da guardare restano in `board status` (`bacheche: #<n>: <codice>, da guardare`) e nella riga d'avvio della sessione: `board status` le elenca soltanto. Sparisce una riga quando un altro allineamento (`board align`, o l'avvio o l'adozione del lavoro) non trova più quella differenza, oppure alla chiusura del lavoro. Cosa fare:
+
+- `issue_closed`: se l'issue è stata chiusa per sbaglio, riapri l'issue su GitHub; se il lavoro è finito davvero, chiudi il lavoro con tollgate. Poi `board align`, se il lavoro resta aperto;
+- `other_machine`: niente, se il lavoro ora lo fai sull'altro computer; se lo vuoi riprendere qui, rilancia `/tollgate:start` per quel lavoro (o adottalo), che toglie la differenza;
+- `duplicate_board`: cancella a mano su GitHub la bacheca del repo in più (tollgate usa quella col numero più basso), poi `board align`.
+
+`Macchina` vuota non è una differenza, e un lavoro che questo computer non conosce non si guarda.
 
 ## Accendere e spegnere
 
@@ -353,7 +359,7 @@ All'avvio di una sessione, dove tollgate è attivo, tollgate dà a Claude una ri
 - `tollgate: bacheche: coda ferma: token non sicuro: <programma> board token status` (il comando ti dice il motivo)
 
 - `tollgate: bacheche: 1 avviso Telegram non mandato: <programma> board telegram status` (con più avvisi: `tollgate: bacheche: <n> avvisi Telegram non mandati: <programma> board telegram status`): avvisi abbandonati dopo un errore vero, mai quelli saltati perché l'attesa era finita o erano passati i 30 minuti;
-- `tollgate: bacheche: <n> differenze da guardare: <programma> board status`: le differenze dell'allineamento da guardare tu (vedi [L'allineamento](#lallineamento)), una per codice.
+- `tollgate: bacheche: <n> differenze da guardare: <programma> board status` (una sola: `tollgate: bacheche: 1 differenza da guardare: <programma> board status`): le differenze dell'allineamento da guardare tu (vedi [L'allineamento](#lallineamento)), una per codice. Cosa fare per ciascuna è in [L'allineamento](#lallineamento): `board status` le elenca soltanto.
 
 Se ci sono più cose, stanno nella stessa riga, separate da una virgola, con il rimedio della più grave (prima la coda ferma, poi gli avvisi, poi `board status`): `tollgate: bacheche: 2 scritte abbandonate, coda ferma: token rifiutato: <programma> board token set`, oppure `tollgate: bacheche: <n> avvisi Telegram non mandati, <n> differenze da guardare: <programma> board telegram status`.
 
@@ -433,13 +439,13 @@ Stampa la riga di `board sync` (`bacheche: <n> scritte, <m> da riprovare, <k> ab
 
 - `bacheche: #<n>: <codice>, sistemata` per `card_missing`, `status_moved` e `board_missing`;
 - `bacheche: #<n>: <codice>, da guardare` per `issue_closed`, `other_machine` e `duplicate_board`;
-- `bacheche: allineamento: nessuna differenza (<n> lavori)` se non ne trova.
+- `bacheche: allineamento: nessuna differenza (<n> lavori)` se non ne trova, ma solo se almeno un allineamento è riuscito in questo comando: senza lavori aperti, o se nessun allineamento è partito, questa riga non esce.
 
 Esce con 0, oppure con 1 in questi casi:
 
 - senza token, o con un token non sicuro o non leggibile: le stesse righe di `board sync`;
 - la cartella non è in un repo con il remote `origin`, `origin` non ha un ramo predefinito, o la configurazione del repo non è valida;
-- le bacheche sono spente per quel repo (`[board] enabled = false`);
+- le bacheche sono spente per quel repo: `bacheche: <repo>: bacheche spente per questo repo (<programma> board status)`. Succede con `[board] enabled = false`, per un repo di un altro account e per un repo che non è su github.com;
 - un altro svuotamento è già in corso: `bacheche: svuotamento già in corso: le differenze arrivano con quello; rilancia <programma> board align fra poco`;
 - un allineamento resta fermo dietro una scrittura della scheda che non è partita (l'allineamento aspetta le scritture della scheda dello stesso lavoro): `bacheche: allineamento non fatto per <n> lavori: una scrittura della scheda è ferma (<programma> board status)`;
 - la coda resta ferma: la stessa riga di `board status`.
