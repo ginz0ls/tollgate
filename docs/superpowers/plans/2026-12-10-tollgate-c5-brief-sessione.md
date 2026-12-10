@@ -97,7 +97,7 @@ Nel primo messaggio, in parole semplici e in poche righe:
 I passi esatti stanno nel piano, sezione «Cosa prepara l'utente»: si copiano da lì, uno per volta.
 - **Per l'esecuzione: niente.** Il token delle bacheche è già nel file da C4a. Prima di dirlo il controller lancia `board token status` e `board telegram status` (eccezione 4 delle istruzioni) e, se il token manca o non è sicuro, lo dice nel primo messaggio con i passi di `/tollgate:setup`, uno per uno.
 - **Dopo il merge e l'aggiornamento del plugin:** in ogni repo con tollgate, `/tollgate:init --update`, poi aprire e unire la PR `tollgate-config/0.3.0` quando i controlli sono verdi.
-- **Per scrivere una spec con più fette:** in `## Fette previste`, le fette numerate da 1, una per riga, e `(dopo 2)` o `(dopo 1, 3)` in fondo alla riga di una fetta che deve aspettarne altre.
+- **Per scrivere una spec con più fette:** in `## Fette previste`, le fette numerate da 1, una per riga, e `(dopo 2)` o `(dopo 1, 3)` in fondo alla riga di una fetta che deve aspettarne altre. Senza parentesi ogni fetta aspetta la precedente; con almeno una parentesi, le righe senza aspettano solo la fetta 1.
 
 ## Stato al momento di questo brief (10/12/2026)
 
