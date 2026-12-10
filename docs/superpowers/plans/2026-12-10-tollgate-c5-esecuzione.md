@@ -86,10 +86,12 @@ Lo giudichi tu: una `Ruling:` nel ledger e una voce in `carry.md` per ogni confl
 **Punti da far guardare apposta:**
 - **gli strati**: `slicing` contro `tests/test_layers.py` (niente `boards` importato da `slicing`, niente strati sopra), il gate contro `GATE_CORE_ALLOWED`;
 - **`FINGERPRINT`** (`bin/tollgate_gate/install.py`): il file nuovo `slicing.py` e i file del gate che cambiano, contro i test che scorrono `bin/`; i test che fissano la versione `0.2.0` come corrente (Task 9);
-- **`test_submit_callers_are_covered`** con `slicing` e con i moduli che chiamano `slicing` (`l2acts`, `boards`, `board_cli`, `openpr`, `prstate`, `start`): solo `slicing` chiama `submit`;
+- **`test_submit_callers_are_covered`** con `slicing` e con i moduli che chiamano `slicing` (`l2acts`, `boards`, `board_cli`, `openpr`, `start`, `adopt`, `snapshot`): solo `slicing` chiama `submit`;
 - **l'ordine in `approve_spec`** (decisione 3 del piano): `slice_entries` prima di scrivere l'approvazione, `plan_slices` dopo `set_phase`; e l'ordine in `apply._plan` (decisione 17) contro `approve_plan`;
 - **il punto d'aggancio in `boards.refresh`** (decisione 6): tra `board_on` e l'uscita «nessun evento nuovo», con il costo dell'uscita rapida misurato sulla copia, per hook;
-- **`prstate.detect` e i suoi chiamanti** (Task 7): chi ha `cfg` e chi no;
+- **`slicing.advance` e la chiusura della madre** (Task 7): l'evento `merge_detected` dei lavori chiusi, letto dallo stato locale; `prstate.detect` non cambia;
+- **`board sync` con la cartella** (Task 6): `cli.py`, `_align_repo`, i test di `board sync` fuori da un repo;
+- **`adopt`** (Task 10): dove si aggancia il riconoscimento della fetta, e che un errore di GitHub resti un avviso;
 - **`fakegh`**: le rotte nuove del Task 3 contro i test che oggi lo usano, e che la rotta `…/parent` dia 404 senza madre come dice il piano (supposizione dichiarata);
 - **il gate**: `verdict.py` e `evaluate.py` alle righe del piano, `waiver_issue`, e i test `IssueTest` di `tests/test_gate_evaluate.py`;
 - **`start --spec`** (Task 10): l'ordine delle letture in `start`, il rifiuto senza rete, `StartSpecTest`;
