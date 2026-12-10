@@ -142,6 +142,7 @@ Copiale **nel brief di ogni subagente, al lancio** (l'utente lo considera vincol
 - **Nessun commit senza la suite**, anche per il Task 12 di soli documenti: ogni commit di un task passa da `tests/run` verde con `python3.11` e con `python3`.
 - **Il gate si tocca** (Task 9), solo nei file della «Mappa dei file» del piano; i permessi del workflow del gate no.
 - **`agents/spec-adversary.md`** si tocca solo nel Task 12, solo per la forma `(dopo …)`. Gli altri agenti no.
+- **`spikes/c4/queries.py`** si tocca solo nel Task 4, solo per togliere la riga `issue_close` di `PROBE_REST`. `spikes/c4/probe.py` e `spikes/gh-p4/ghguard.py` no.
 - **`skills/setup/SKILL.md`** non si tocca. `skills/approve/SKILL.md` e `skills/start/SKILL.md` solo nel Task 12.
 - Il worktree e il ramo sono `.claude/worktrees/c5` e `c5-fette`; il commit di ogni task comincia con `tollgate C5:`.
 
