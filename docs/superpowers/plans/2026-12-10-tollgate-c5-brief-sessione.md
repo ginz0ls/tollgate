@@ -11,7 +11,8 @@ In breve, C5 consegna:
 - le sotto-issue 1..n sotto l'issue del lavoro, create da tollgate attraverso la coda di C4a, con le dipendenze tra loro;
 - la PR della fetta 1 che chiude la sua sotto-issue e non l'issue madre, e il gate che la accetta (versione `0.3.0`);
 - la madre chiusa da tollgate dopo il merge dell'ultima fetta;
-- `start --spec` che rifiuta una fetta con una dipendenza non unita e dice quale, anche da un altro computer;
+- `start --spec` che rifiuta una fetta con una dipendenza non unita e dice quale, e `adopt` che riconosce le fette, anche da un altro computer;
+- le schede delle fette sulla bacheca di progetto, in `Da fare`;
 - i campi `slice_of` e `depends_on` della fotografia;
 - i ritocchi rinviati a C5 (`plan` in una transazione, `claim_board`, `_own_repo`, `Reply.errors`, docstring, guardia di `HOLD_WHILE_PENDING`, conferma `si`);
 - le pagine d'uso e la revisione 41 della spec.
@@ -83,8 +84,9 @@ Nel primo messaggio, in parole semplici e in poche righe:
 
 - **La madre è l'issue da cui è partito il lavoro** (decisione 1 del piano). La fetta 1 lavora sul ramo `tg/N` ma la sua PR chiude la sotto-issue S1: per questo il gate cambia (decisione 10) e la versione sale a `0.3.0` (decisione 13). Ogni repo dell'utente si aggiorna una volta con `/tollgate:init --update`.
 - **Le scritture dipendono l'una dall'altra.** Le sotto-issue si creano prima; il collegamento alla madre e le dipendenze partono solo quando i numeri ci sono (decisione 6, `slicing.advance`). Una PR della fetta 1 aspetta che S1 sia creata e collegata (decisione 7).
-- **La madre la chiude tollgate** (decisione 8) solo quando tutte le n fette sono chiuse; un doppione nato da S22 non conta (decisione 12).
-- **`start --spec` legge da GitHub** (decisione 11), così funziona da qualunque computer; senza rete rifiuta, come oggi.
+- **La madre la chiude tollgate** (decisione 8) solo quando tutte le n fette sono chiuse; la voce la mette in coda `slicing.advance` dallo stato locale dopo il merge, così riparte anche se al momento del merge la coda era spenta; un doppione nato da S22 non conta (decisione 12).
+- **La fetta si riconosce da GitHub** (decisioni 11 e 18, `tollgate_flow/slicegh.py`), non dalla cartella dell'approvazione: così `start --spec` e `adopt` funzionano da qualunque computer; senza rete `start --spec` rifiuta, come oggi.
+- **`open-pr` non blocca per sempre** (decisione 7): aspetta solo una scrittura ancora in coda; in ogni altro caso torna a `Closes #N` e lo dice.
 - **Titoli non fidati.** Il titolo di una fetta è testo della spec: va solo nel payload e nel file `--input`, mai in un argomento o in un comando proposto.
 - **Mai visti su GitHub vero** (piano, «Fatti verificati»): il corpo del 201 di una sotto-issue, la chiusura automatica della madre, `Closes` su una sotto-issue, `GET …/parent` con il `GITHUB_TOKEN`. Il piano non ne dipende; il rapporto prima del merge lo dice.
 - **`fakegh` è l'unica verità dei test.** Un finto più gentile del vero fa passare un difetto: il revisore lo cerca, in particolare nella rotta `…/parent` e nella chiusura con `Closes`.
