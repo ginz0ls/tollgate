@@ -8,15 +8,17 @@ import unittest
 
 from tests.test_outbound_canaries import canary_state
 from tollgate_analysis import boardview, outbound, prbody
-from tollgate_core import ghcli, ghops, ghqueue
+from tollgate_core import ghcli, ghops, ghqueue, telegram
 
 UPSERT = {"project": "keep", "field": "keep", "item": "keep", "draft": "replace",
           "field_value": "replace", "assignee": "replace", "issue": "keep", "sub_issue": "keep",
-          "blocked_by": "keep", "comment": "keep", "repo_card": "replace"}
+          "blocked_by": "keep", "comment": "keep", "repo_card": "replace", "notify": "replace",
+          "align": "replace"}
 KEY_FIELDS = {"project": ("title",), "field": ("project", "name"), "item": ("project", "issue"),
               "draft": ("project",), "field_value": ("project", "target", "issue", "field"),
               "assignee": ("issue",), "issue": ("slot",), "sub_issue": ("parent", "child"),
-              "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot"), "repo_card": ("main",)}
+              "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot"), "repo_card": ("main",),
+              "notify": ("issue",), "align": ("issue",)}
 # `repo_card.phase`: un'etichetta di `boardview.PHASE_LABELS` o vuota (nessun lavoro aperto), un elenco chiuso.
 PHASE_ENUM = "enum:" + "|".join(("", *boardview.PHASE_LABELS.values()))
 FIELDS = {
@@ -27,12 +29,18 @@ FIELDS = {
     "draft": {"project": "title", "title": "title", "body": "text"},
     "field_value": {"project": "title", "target": "enum:issue|draft", "issue": "int",
                     "field": "title", "value": "value"},
-    "assignee": {"issue": "int", "on": "enum:yes|no"},
+    # `episode` (D5 di C4b-2): l'episodio d'attesa che ha messo la voce (decisione 21), facoltativo.
+    "assignee": {"issue": "int", "on": "enum:yes|no", "episode": "int"},
     "issue": {"title": "title", "body": "text", "slot": "title"},
     "sub_issue": {"parent": "int", "child": "int"},
     "blocked_by": {"issue": "int", "blocking": "int"},
     "comment": {"issue": "int", "body": "text", "slot": "title"},
     "repo_card": {"main": "title", "repo": "title", "phase": PHASE_ENUM, "last": "stamp", "tick": "int"},
+    # C4b, decisione 29: l'avviso su Telegram.
+    "notify": {"issue": "int", "reason": "enum:decision|user", "episode": "int"},
+    # C4b, decisione 26: l'allineamento di un lavoro; `status` è una colonna, `machine` l'id opaco della macchina.
+    "align": {"project": "title", "issue": "int", "status": "enum:" + "|".join(boardview.COLUMNS),
+              "machine": "machine", "tick": "int"},
 }
 
 
@@ -42,7 +50,9 @@ class KindsTest(unittest.TestCase):
 
     def test_kinds_match_ops(self):
         # `ghops` lo importa il test: il modulo puro non importa niente di tollgate fuori dal suo pacchetto.
-        self.assertEqual(set(outbound.KINDS), set(ghops.OPS))
+        self.assertEqual(set(outbound.KINDS), set(ghops.OPS) | set(telegram.OPS))
+        self.assertFalse(set(ghops.OPS) & set(telegram.OPS))
+        self.assertEqual({k for k, v in outbound.KINDS.items() if v.channel == "telegram"}, set(telegram.OPS))
         self.assertEqual({k: v.upsert for k, v in outbound.KINDS.items()}, UPSERT)
         self.assertEqual(ghops.OPS["repo_card"], ghops.Op(ghops.OPS["repo_card"].run, "board", "check_first",
                                                            ("board", "agent")))
@@ -63,7 +73,9 @@ class KindsTest(unittest.TestCase):
                 self.assertEqual(kind.fields, FIELDS[name])
                 self.assertEqual(kind.key_fields, KEY_FIELDS[name])
                 self.assertTrue(set(kind.key_fields) <= set(kind.fields))
-                optional = {"field": {"options"}, "field_value": {"issue"}}.get(name, set())
+                optional = {"field": {"options"}, "field_value": {"issue"},
+                            "assignee": {"episode"}, "align": {"project", "status", "machine"}}.get(name, set())
+                self.assertEqual(kind.channel, "telegram" if name == "notify" else "github")
                 self.assertIsInstance(kind.required, frozenset)
                 self.assertEqual(kind.required, frozenset(kind.fields) - optional)
 
@@ -92,6 +104,7 @@ GOOD = {
     "blocked_by": {"issue": 1, "blocking": 2},
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
     "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
+    "align": {"project": "flow · tollgate", "issue": 3, "status": "In corso", "machine": "0a1b2c3d", "tick": 9},
 }
 # Un valore cattivo per ogni forma di ogni tipo di campo (`ghops` controlla solo la presenza: il filtro è l'unica
 # difesa sui tipi).
@@ -101,6 +114,8 @@ BAD = {
     "titles": ["a", [5], ["x" * 257], ["a\nb"], ["a"] * 51, None, {"a": "b"}],
     "text": ["x" * 2001, 5, None, ["a"]],
     "enum": ["boh", 1, None, "single_select"],
+    # L'id della macchina (C4b, decisione 25): otto cifre esadecimali minuscole, niente altro.
+    "machine": ["0A1B2C3D", "0a1b2c3", "0a1b2c3d4", "zzzzzzzz", " 0a1b2c3", "0a1b2c3\n", 12345678, None, ["0a1b2c3d"]],
     "stamp": ["2026-11-30", "2026-11-30 14:00:00", "2026-11-30T14:00", "2026-11-30 25:00", "2026-02-30 10:00",
               "2026-11-30 9:05", " 2026-11-30 14:00", 202611301400, None, ["2026-11-30 14:00"]],
     "value": [{"text": "a", "number": 1}, {"date": "25/11/2026"}, {"date": "2026-02-30"}, {"date": "2026-1-5"},
@@ -241,6 +256,14 @@ class StringsTest(unittest.TestCase):
         # La forma dei token è la stessa che `ghcli.redact` toglie dai messaggi.
         self.assertEqual(outbound._TOKEN_SHAPE.pattern, ghcli._TOKEN_SHAPE.pattern)
 
+    def test_token_shapes_equal(self):
+        """C4b, decisione 29: le due forme sono uguali e comprendono la chiave del bot."""
+        self.assertEqual(outbound._TOKEN_SHAPE.pattern, ghcli._TOKEN_SHAPE.pattern)
+        key = "123456" + ":" + "A" * 34
+        self.assertEqual(title("chiave " + key), ["token"])
+        self.assertEqual(title("ore 12:30, issue 123456: fatto"), [])
+        self.assertEqual(ghcli.redact(key), ghcli.REDACTED)
+
     def test_links_and_routes_pass(self):
         for text in ("https://github.com/utente-finto/r/issues/3", "https://github.com/utente-finto/r/pull/4",
                      "https://github.com/o/macchina-finta/pull/4", "vedi https://github.com/o/r/issues/3.",
@@ -255,6 +278,20 @@ class StringsTest(unittest.TestCase):
                 self.assertEqual(title(text), [])
         # Limite dichiarato (decisione 19): attaccato a un `:` un percorso passa.
         self.assertEqual(title("casa:/tmp/a"), [])
+
+    def test_notify_link_carries_account_and_repo(self):
+        """F1 della revisione finale: nell'avviso su Telegram il nome dell'account e del repo passano sempre, dentro il
+        link, anche quando contengono il nome utente o il nome del computer (scelta dell'utente del 30/11/2026); fuori
+        dal link gli stessi nomi si fermano."""
+        forbidden = outbound.Forbidden(home="/home/casa-finta", host="pc-finto", user="utente-finto")
+        for owner, repo in (("prova", "utente-finto"), ("prova", "utente-finto-app"), ("utente-finto", "flow"),
+                            ("prova", "pc-finto")):
+            with self.subTest(owner=owner, repo=repo):
+                text = boardview.notify_text(owner, repo, 7, "decision")
+                self.assertIn(f"https://github.com/{owner}/{repo}/issues/7", text)
+                self.assertEqual(outbound.check_text(text, forbidden), [])
+        self.assertEqual(outbound.check_text("tollgate: utente-finto/flow", forbidden), ["user"])
+        self.assertEqual(outbound.check_text("tollgate: su pc-finto", forbidden), ["host"])
 
     def test_host_key_anywhere(self):
         self.assertIn(outbound.Problem("value", "host"),
@@ -330,6 +367,20 @@ class StringsTest(unittest.TestCase):
         self.assertIn(outbound.Problem("?", "field"), outbound.check("project", {"title": "T", "/tmp/x": 1}, F))
         self.assertIn(outbound.Problem("?", "field"), outbound.check("project", {"title": "T", "utente_finto": 1},
                                                                      outbound.Forbidden("", "", "utente_finto")))
+
+
+class AlignKindTest(unittest.TestCase):
+    def test_align_kind(self):
+        """C4b, decisione 26: `align` porta solo numeri, una colonna, il titolo della bacheca e l'id opaco della
+        macchina; senza bacheca (un lavoro senza scheda) bastano issue e `tick`."""
+        self.assertEqual(outbound.check("align", {"issue": 3, "tick": 0}, F), [])
+        for column in boardview.COLUMNS:
+            with self.subTest(column=column):
+                self.assertEqual(outbound.check("align", {**GOOD["align"], "status": column}, F), [])
+        self.assertTrue(outbound._type_ok("machine", "0123abcd"))
+        self.assertEqual(outbound.check("align", {**GOOD["align"], "machine": "macchina-finta"}, F),
+                         [outbound.Problem("machine", "type"), outbound.Problem("machine", "host")])
+        self.assertEqual(outbound.KINDS["align"].channel, "github")
 
 
 class StampTest(unittest.TestCase):

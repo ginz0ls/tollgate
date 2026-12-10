@@ -16,8 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from tollgate_analysis import approvals, brief, level as levels, naming, worksize
-from tollgate_core import (VERSION, active, clock, config, db, git, phases, sessions, sizes,
-                           subagents)
+from tollgate_core import (VERSION, active, boards, clock, config, db, git, phases, sessions,
+                           sizes, subagents)
 from tollgate_core.paths import State, repo_key
 from tollgate_gate import protection
 
@@ -68,6 +68,16 @@ class _Steps:
                 git.GitError) as e:
             self.failed.append(f"{what}: {e}")
             return FAILED
+
+
+def claim_board(conn, state, cfg, work: int, *, now, session, notes: list[str]) -> None:
+    """La bacheca dopo `start` e `adopt` (C4b, decisione 25): questa macchina prende il lavoro
+    (`boards.claim`: scheda con `Macchina` e allineamento in coda, senza rete). Un errore è un
+    avviso, non una registrazione incompleta: la scheda la rifà il primo hook."""
+    try:
+        boards.claim(conn, state, cfg, phases.get_work(conn, work), now=now, session=session)
+    except (sqlite3.Error, db.DbError, ValueError, OSError) as e:
+        notes.append(f"bacheca non aggiornata: {e}")
 
 
 def _refuse(*reasons: str) -> StartResult:
@@ -238,6 +248,7 @@ def _resume(state, conn, main, ref, cfg, row, session, *, fetched, confirm, reop
         else:
             notes.warnings.append(f"fase {phase}: per correggere rilancia con "
                                   "--reopen-execution")
+    claim_board(conn, state, cfg, work, now=now, session=session, notes=notes.warnings)
     notes.warnings.extend(housekeeping.run(conn, state, cfg, now=now))
     notes.warnings.extend(f"registrazione incompleta: {x}" for x in steps.failed)
     cur = phases.get_work(conn, work)
@@ -510,6 +521,7 @@ def _create(state, conn, main, ref, base_sha, cfg, iss, issue, key, session, lev
     size_line = steps.run("taglia", lambda: sizes.decide(
         conn, work, worksize.Signals(lvl, 0, 0, 1), cause="start", now=now, session=session))
     incomplete = steps.failed
+    claim_board(conn, state, cfg, work, now=now, session=session, notes=notes.warnings)
     notes.warnings.extend(housekeeping.run(conn, state, cfg, now=now))
     notes.warnings.extend(models_check.check(state, main, ref, cfg, environ=os.environ, now=now,
                                              show_cache=False))

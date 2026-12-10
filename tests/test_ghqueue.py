@@ -5,8 +5,10 @@ import json
 import sqlite3
 import unittest
 from datetime import timedelta
+from unittest import mock
 
 from tests.helpers import TempState
+from tollgate_analysis import outbound
 from tollgate_analysis.outbound import KINDS
 from tollgate_core import clock, db, events, ghqueue
 from tollgate_hooks.context import ReadDb
@@ -554,7 +556,7 @@ class BlockAndSummaryTest(QueueCase):
 
     def test_summary_counts(self):
         empty = {"state": "on", "reason": None, "until": None, "pending": 0, "due": 0, "abandoned": 0,
-                 "last_done_at": None}
+                 "last_done_at": None, "notify": {"pending": 0, "abandoned": 0}}
         self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present"), empty)
         _, a1 = self.put("issue", {"title": "T", "body": "B", "slot": "s1"}, issue=12)
         self.put("comment", {"issue": 12, "body": "x", "slot": "c"}, issue=12)
@@ -567,7 +569,7 @@ class BlockAndSummaryTest(QueueCase):
         ghqueue.mark_done(self.conn, self.ident(d2), 1, {"number": 2}, now=T0 + timedelta(seconds=5))
         ghqueue.abandon(self.conn, self.ident(x1), now=T0)
         expected = {"state": "on", "reason": None, "until": None, "pending": 3, "due": 1, "abandoned": 1,
-                    "last_done_at": clock.fmt(T0 + timedelta(seconds=5))}
+                    "last_done_at": clock.fmt(T0 + timedelta(seconds=5)), "notify": {"pending": 0, "abandoned": 0}}
         self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present"), expected)
         # Solo SELECT: la chiamano anche i controlli, con il DB in sola lettura.
         self.assertEqual(ghqueue.summary(ReadDb(self.conn), now=T0, token="present"), expected)
@@ -597,6 +599,202 @@ class BlockAndSummaryTest(QueueCase):
         ghqueue.clear_block(self.conn)
         s = ghqueue.summary(self.conn, now=T0, token="present")
         self.assertEqual((s["state"], s["reason"], s["until"]), ("on", None, None))
+
+
+# Due tipi di prova (C4b, decisioni 22 e 24): uno verso GitHub e uno sul canale `telegram`. Entrano in `KINDS` solo
+# nel test che li chiede, e ne escono in `addCleanup`.
+PROVA = outbound.Kind({"issue": "int", "n": "int"}, frozenset({"issue"}), ("issue",), "replace")
+PROVA_TG = outbound.Kind({"issue": "int", "n": "int"}, frozenset({"issue"}), ("issue",), "replace",
+                         channel="telegram")
+
+
+class ChannelCase(QueueCase):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(KINDS, {"prova": PROVA, "prova_tg": PROVA_TG})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def hold(self, rules):
+        patch = mock.patch.dict(ghqueue.HOLD_WHILE_PENDING, rules)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def keys(self, **kw):
+        return [i.key for i in ghqueue.due(self.conn, now=kw.pop("now", T0), **kw)]
+
+
+class ChannelTest(ChannelCase):
+    def test_kind_channel(self):
+        self.assertEqual(outbound.CHANNELS, ("github", "telegram"))
+        # Sul canale `telegram` solo l'avviso (decisione 29) e il tipo di prova.
+        self.assertEqual({name for name, k in KINDS.items() if k.channel != "github"}, {"notify", "prova_tg"})
+        self.assertEqual(KINDS["notify"].channel, "telegram")
+        self.assertEqual(PROVA_TG.channel, "telegram")
+        with self.assertRaises(ValueError):
+            outbound.Kind({"a": "int"}, frozenset({"a"}), ("a",), "keep", channel="posta")
+
+    def test_channels_are_separate_groups(self):
+        self.assertEqual(ghqueue.group_of("assignee", REPO, 12), (REPO, 12, "github"))
+        self.assertEqual(ghqueue.group_of("prova_tg", REPO, 12), (REPO, 12, "telegram"))
+        self.assertEqual(ghqueue.group_of("prova", REPO, None), (REPO, None, "github"))
+        # Un avviso fermo (fallito, non scaduto) con l'`id` più basso non ferma le schede dello stesso lavoro, e
+        # `due` (lo svuotatore verso GitHub) non lo dà mai, nemmeno sotto `force`.
+        _, tg = self.put("prova_tg", {"issue": 12})
+        _, gh = self.put("assignee", {"issue": 7, "on": "yes"})
+        ghqueue.mark_failed(self.conn, self.ident(tg), "transient", now=T0)
+        self.assertEqual(self.keys(), [gh])
+        self.assertEqual(self.keys(force=True), [gh])
+        self.assertEqual(self.keys(now=T0 + timedelta(days=1)), [gh])
+        # Il contrario: una scheda ferma non trattiene l'avviso (che resta `pending`, tutto suo), e un avviso
+        # in attesa non trattiene un tipo che aspetta un tipo elencato in O2: il gruppo è un altro.
+        ghqueue.mark_failed(self.conn, self.ident(gh), "transient", now=T0)
+        self.assertEqual(self.keys(), [])
+        self.hold({"prova": ("prova_tg",)})
+        _, held = self.put("prova", {"issue": 12})
+        self.assertEqual(self.keys(now=T0 + timedelta(seconds=1)), [])          # dietro la scheda ferma
+        _, free = self.put("prova", {"issue": 13}, issue=13)
+        self.put("prova_tg", {"issue": 13}, issue=13)
+        self.assertEqual(self.keys(), [free])
+        self.assertEqual(self.row(held)["state"], "pending")
+
+    def test_unknown_kind_counts_as_github(self):
+        self.assertEqual(ghqueue.group_of("boh", REPO, 12), (REPO, 12, "github"))
+        self.conn.execute(
+            "INSERT INTO gh_queue (kind, key, repo_key, issue, payload, state, next_at, created_at, updated_at) "
+            "VALUES ('boh', 'boh|x|12', ?, 12, '{}', 'pending', ?, ?, ?)", (REPO, *[clock.fmt(T0)] * 3))
+        _, behind = self.put("assignee", {"issue": 7, "on": "yes"})
+        _, other = self.put("prova_tg", {"issue": 12})
+        # Ferma il gruppo verso GitHub del suo lavoro (decisione 11), non quello dell'avviso, e si conta con GitHub.
+        self.assertEqual(self.keys(force=True), [])
+        s = ghqueue.summary(self.conn, now=T0, token="present")
+        self.assertEqual((s["pending"], s["due"], s["notify"]), (2, 0, {"pending": 1, "abandoned": 0}))
+        self.assertEqual(self.row(other)["state"], "pending")
+        self.conn.execute("UPDATE gh_queue SET state = 'abandoned' WHERE key = 'boh|x|12'")
+        self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present")["abandoned"], 1)
+        # `board retry` senza `--id` lo rimette: è del canale `github`.
+        self.assertEqual(ghqueue.retry(self.conn, None, now=T0), 1)
+        self.assertEqual(self.row("boh|x|12")["state"], "pending")
+        self.assertEqual(self.row(behind)["state"], "pending")
+
+    def test_hold_while_pending(self):
+        self.hold({"prova": ("field_value",)})
+        fv = {"project": "B", "target": "issue", "issue": 12, "field": "Status", "value": {"option": "x"}}
+        _, held = self.put("prova", {"issue": 12})
+        _, after = self.put("field_value", fv)
+        _, other = self.put("prova", {"issue": 13}, issue=13)
+        # La voce trattenuta non parte e non ferma il suo gruppo; quella di un altro lavoro parte.
+        self.assertEqual(self.keys(), [after, other])
+        self.assertEqual(self.keys(force=True), [after, other])
+        self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present")["due"], 2)
+        # Anche con la `field_value` ferma (fallita) dietro di lei: resta trattenuta, senza tentativi.
+        ghqueue.mark_failed(self.conn, self.ident(after), "transient", now=T0)
+        self.assertEqual(self.keys(), [other])
+        r = self.row(held)
+        self.assertEqual((r["state"], r["attempts"], r["error_class"]), ("pending", 0, None))
+        # Chiusa la `field_value`, parte.
+        ghqueue.mark_done(self.conn, self.ident(after), 1, {"id": "x"}, now=T0)
+        self.assertEqual(self.keys(), [held, other])
+        # Una voce non trattiene sé stessa: un tipo che aspetta i suoi simili aspetta solo le altre voci del gruppo
+        # (qui ognuna è sola nel suo).
+        self.hold({"prova": ("prova",)})
+        self.assertEqual(self.keys(), [held, other])
+        self.put("prova", {"issue": 99})          # due voci simili nel gruppo: si aspettano a vicenda
+        self.assertEqual(self.keys(), [other])
+
+
+class ReopenTest(ChannelCase):
+    def test_reopen(self):
+        _, done = self.put("assignee", {"issue": 7, "on": "yes"})
+        self.assertTrue(ghqueue.mark_done(self.conn, self.ident(done), 1, {"number": 7}, now=T0))
+        # Una classe rimasta su una voce chiusa (D7): `reopen` la toglie, come `retry` e `reopen_foreign`.
+        self.conn.execute("UPDATE gh_queue SET error_class = 'transient', attempts = 3 WHERE key = ?", (done,))
+        later = T0 + timedelta(minutes=5)
+        self.assertTrue(ghqueue.reopen(self.conn, done, now=later))
+        r = self.row(done)
+        self.assertEqual((r["state"], r["attempts"], r["rev"], r["next_at"], r["updated_at"], r["error_class"]),
+                         ("pending", 0, 2, clock.fmt(later), clock.fmt(later), None))
+        self.assertEqual(json.loads(r["payload"]), {"issue": 7, "on": "yes"})
+        # Una voce già `pending` non cambia (né `rev` né attesa); una chiave che non c'è nemmeno.
+        self.assertFalse(ghqueue.reopen(self.conn, done, now=later + timedelta(minutes=1)))
+        self.assertEqual((self.row(done)["rev"], self.row(done)["next_at"]), (2, clock.fmt(later)))
+        self.assertFalse(ghqueue.reopen(self.conn, "assignee|x|0|1", now=later))
+        # Una voce abbandonata resta ferma, salvo `include_abandoned`.
+        _, lost = self.put("prova", {"issue": 8}, issue=8)
+        for _ in range(ghqueue.MAX_REJECTED):
+            ghqueue.mark_failed(self.conn, self.ident(lost), "rejected", now=T0)
+        self.assertEqual(self.row(lost)["state"], "abandoned")
+        self.assertFalse(ghqueue.reopen(self.conn, lost, now=later))
+        r = self.row(lost)
+        self.assertEqual((r["state"], r["rev"], r["attempts"], r["error_class"]),
+                         ("abandoned", 1, ghqueue.MAX_REJECTED, "rejected"))
+        self.assertTrue(ghqueue.reopen(self.conn, lost, now=later, include_abandoned=True))
+        r = self.row(lost)
+        self.assertEqual((r["state"], r["rev"], r["attempts"], r["error_class"], r["next_at"]),
+                         ("pending", 2, 0, None, clock.fmt(later)))
+        # Una `rev` nuova: `mark_done` con quella di prima non chiude la voce riaperta.
+        self.assertFalse(ghqueue.mark_done(self.conn, self.ident(lost), 1, {}, now=later))
+
+    def test_prep_roundtrip(self):
+        _, key = self.put("assignee", {"issue": 7, "on": "yes"})
+        self.assertIsNone(ghqueue.prep(self.conn, key))
+        ghqueue.set_prep(self.conn, key, {"was_present": False})
+        self.assertEqual(ghqueue.prep(self.conn, key), {"was_present": False})
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM meta WHERE key = ?",
+                                           (ghqueue.PREP_PREFIX + key,)).fetchone()[0], 1)
+        self.assertEqual(ghqueue.PREP_PREFIX, "gh_prep:")
+        # Solo `SELECT` per leggerlo.
+        self.assertEqual(ghqueue.prep(ReadDb(self.conn), key), {"was_present": False})
+        ghqueue.set_prep(self.conn, key, {"was_present": True})
+        self.assertEqual(ghqueue.prep(self.conn, key), {"was_present": True})
+        # Un «prima» illeggibile vale come assente: lo svuotatore lo rilegge.
+        self.conn.execute("UPDATE meta SET value = '{guasto' WHERE key = ?", (ghqueue.PREP_PREFIX + key,))
+        self.assertIsNone(ghqueue.prep(self.conn, key))
+        ghqueue.clear_prep(self.conn, key)
+        self.assertIsNone(ghqueue.prep(self.conn, key))
+        ghqueue.clear_prep(self.conn, key)              # anche se non c'è
+        with self.assertRaises(ValueError):
+            ghqueue.set_prep(self.conn, key, ["non", "un", "oggetto"])
+
+    def test_summary_and_retry_by_channel(self):
+        self.assertEqual(ghqueue.summary_without_db(token="present")["notify"], {"pending": 0, "abandoned": 0})
+        _, sent = self.put("assignee", {"issue": 7, "on": "yes"})
+        ghqueue.mark_done(self.conn, self.ident(sent), 1, {"number": 7}, now=T0)
+        _, waiting = self.put("prova_tg", {"issue": 12})
+        # Tra gli avvisi abbandonati contano solo quelli di un lavoro aperto (minore 58 della revisione finale).
+        insert = ("INSERT INTO work_items (repo_key, issue, level, phase, created, updated) "
+                  "VALUES (?, ?, 'L1', ?, 'x', 'x')")
+        open_work = self.conn.execute(insert, (REPO, 13, "plan")).lastrowid
+        closed_work = self.conn.execute(insert, (REPO, 16, "closed")).lastrowid
+        _, lost = self.put("prova_tg", {"issue": 13}, issue=13, work=open_work)
+        _, gone = self.put("prova_tg", {"issue": 16}, issue=16, work=closed_work)
+        _, mailed = self.put("prova_tg", {"issue": 14}, issue=14)
+        ghqueue.abandon(self.conn, self.ident(lost), now=T0)
+        ghqueue.abandon(self.conn, self.ident(gone), now=T0)
+        # Un avviso mandato dopo l'ultima scritta su GitHub non è «l'ultima scritta».
+        ghqueue.mark_done(self.conn, self.ident(mailed), 1, {"sent": True}, now=T0 + timedelta(hours=1))
+        s = ghqueue.summary(self.conn, now=T0, token="present")
+        self.assertEqual((s["pending"], s["due"], s["abandoned"], s["last_done_at"], s["notify"]),
+                         (0, 0, 0, clock.fmt(T0), {"pending": 1, "abandoned": 1}))
+        self.assertEqual(ghqueue.summary(ReadDb(self.conn), now=T0, token="absent")["notify"],
+                         {"pending": 1, "abandoned": 1})
+        # `retry` senza `--id` rimette solo le voci `github`; con `--id` qualunque voce.
+        _, gh_lost = self.put("assignee", {"issue": 8, "on": "yes"}, issue=15)
+        ghqueue.abandon(self.conn, self.ident(gh_lost), now=T0)
+        self.assertEqual(ghqueue.retry(self.conn, None, now=T0), 1)
+        self.assertEqual((self.row(gh_lost)["state"], self.row(lost)["state"]), ("pending", "abandoned"))
+        self.assertEqual(ghqueue.retry(self.conn, self.ident(lost), now=T0), 1)
+        self.assertEqual(self.row(lost)["state"], "pending")
+        self.assertEqual(ghqueue.summary(self.conn, now=T0, token="present")["notify"],
+                         {"pending": 2, "abandoned": 0})
+
+    def test_broken_by_channel(self):
+        _, gh = self.put("assignee", {"issue": 7, "on": "yes"})
+        _, tg = self.put("prova_tg", {"issue": 12}, issue=13)
+        self.conn.execute("UPDATE gh_queue SET payload = '{guasto'")
+        self.assertEqual(ghqueue.broken(self.conn), [(self.ident(gh), 1)])
+        self.assertEqual(ghqueue.broken(self.conn, "github"), [(self.ident(gh), 1)])
+        self.assertEqual(ghqueue.broken(self.conn, "telegram"), [(self.ident(tg), 1)])
 
 
 class SyncEventTest(QueueCase):

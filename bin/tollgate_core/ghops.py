@@ -57,12 +57,16 @@ _clock = time.monotonic
 @dataclass
 class Clients:
     """I due `gh` di uno svuotamento: `board` è il token delle bacheche (nullo se manca), l'agente non ha token.
-    `cache` vale per la durata di uno svuotamento."""
+    `cache` vale per la durata di uno svuotamento. Per il canale `telegram` (C4b, decisione 23) il notificatore passa
+    per nome `telegram` (`telegram.Bot`: chiave, chat e `opener`) e `forbidden` (`outbound.Forbidden` della
+    macchina, per `outbound.check_text` del testo prima dell'invio); lo svuotatore li lascia nulli."""
     state: object
     board: ghcli.Secret | None
     tmpdir: Path
     timeout: float
     cache: dict = field(default_factory=dict)
+    telegram: object | None = None
+    forbidden: object | None = None
 
 
 class CallFailed(Exception):
@@ -88,7 +92,8 @@ class ForeignRepo(CallFailed):
 class Target:
     """Dove va una voce: il repo, il lavoro (`issue`), la chiave della voce e, per `field_value` su una bozza, la
     chiave della voce `draft` (`ref_key`). I numeri da colpire su GitHub stanno nel payload. `last_error` è la classe
-    del fallimento prima di questo tentativo (`QueueItem.error_class`, decisione 10), nulla per una voce nuova."""
+    del fallimento prima di questo tentativo (`QueueItem.error_class`, decisione 10), nulla per una voce nuova.
+    `prepared` è il «prima» della voce (`Op.prepare`, C4b decisione 21), nullo senza; si passa per nome."""
     owner: str
     name: str
     repo_key: str
@@ -96,17 +101,21 @@ class Target:
     key: str
     ref_key: str | None = None
     last_error: str | None = None
+    prepared: dict | None = None
 
 
 @dataclass(frozen=True)
 class Op:
     """`run(cl, target, payload) -> result`; `client` è quello della scrittura; `repeat` dice come si ripete; `uses`
     i client che l'operazione chiama (nullo: solo `client`), da cui `ghdrain` decide quale blocco toglie un successo
-    (F5, decisione 10)."""
+    (F5, decisione 10). `prepare(cl, target, payload)` legge com'era prima di scrivere (C4b, decisione 21): lo
+    svuotatore lo chiama solo se la chiave non ha già un «prima» salvato, salva un risultato non nullo prima di `run`
+    e lo passa in `Target.prepared`."""
     run: Callable[[Clients, Target, dict], dict]
     client: str
     repeat: str
     uses: tuple[str, ...] | None = None
+    prepare: Callable[[Clients, Target, dict], dict | None] | None = None
 
     @property
     def clients(self) -> tuple[str, ...]:
@@ -768,16 +777,90 @@ def update_repo_card(cl: Clients, target: Target, payload: dict) -> dict:
             "duplicate_cards": max(len(cards) - 1, 0)}
 
 
-def set_assignee(cl: Clients, repo: tuple[str, str], issue: int, on: bool) -> dict:
-    """Assegna o toglie il login dell'agente. `POST assignees` ignora in silenzio chi non si può assegnare (201
-    senza il login): con `on` la lista della risposta deve contenerlo, altrimenti `rejected`."""
+def align(cl: Clients, target: Target, payload: dict) -> dict:
+    """L'allineamento di un lavoro (decisione 26 di C4b): legge l'issue, la bacheca del payload senza crearla
+    (`find_project`) e la sua scheda (`BoardItems`), e dà solo codici di `boardview.DIFFERENCE_CODES`, nel loro
+    ordine: mai un valore letto da GitHub. Senza `project` nel payload (un lavoro senza scheda) guarda solo l'issue;
+    senza `status` non confronta la colonna; una `Macchina` piena e diversa da `machine` (o con `machine` assente: un
+    lavoro non rivendicato) è `other_machine`, una `Macchina` vuota non è una differenza. Non scrive mai. Prima di tutto il controllo dell'account (decisione 18).
+    L'issue si legge ogni volta (non dalla `cache`): un'altra voce dello stesso svuotamento può averla letta prima
+    che l'utente la chiudesse."""
+    issue, = _args(payload, "align", "issue")
+    _own_repo(cl, target)
+    answer = _rest(cl, "issue_get", owner=target.owner, name=target.name, number=issue)
+    state, node_id = answer.get("state"), answer.get("node_id")
+    if not isinstance(state, str) or not isinstance(node_id, str):
+        raise answer.shape()
+    found = set()
+    if state.lower() == "closed":
+        found.add("issue_closed")
+    title = payload.get("project")
+    if title is not None:
+        project = find_project(cl, title)
+        if project is None:
+            found.add("board_missing")
+        else:
+            if project.get("duplicates", 0):
+                found.add("duplicate_board")
+            card = next((node for node in _board_items(cl, project)
+                         if isinstance(node.get("content"), dict) and node["content"].get("id") == node_id), None)
+            if card is None:
+                found.add("card_missing")
+            else:
+                values = _values(card)
+                if "status" in payload and values.get(boardview.STATUS_FIELD) != payload["status"]:
+                    found.add("status_moved")
+                # Una `Macchina` piena e diversa da quella del payload è di un'altra macchina, anche per un lavoro
+                # non rivendicato qui (senza `machine`): quel lavoro cede (decisione 25, rilievo I1).
+                other = values.get(boardview.MACHINE_FIELD)
+                if isinstance(other, str) and other and other != payload.get("machine"):
+                    found.add("other_machine")
+    return {"differences": [code for code in boardview.DIFFERENCE_CODES if code in found]}
+
+
+def _assignees(cl: Clients, repo: tuple[str, str], issue: int) -> list[str]:
+    """I login assegnati all'issue, letti ogni volta (`issue_get`): mai in `Clients.cache`, così un `no` nello stesso
+    svuotamento di un `yes` li rilegge (decisione 21 di C4b)."""
+    answer = _rest(cl, "issue_get", owner=repo[0], name=repo[1], number=issue)
+    assigned = answer.get("assignees")
+    if not isinstance(assigned, list):
+        raise answer.shape()
+    return [a.get("login") for a in assigned if isinstance(a, dict)]
+
+
+def assignee_prepare(cl: Clients, target: Target, payload: dict) -> dict | None:
+    """Il «prima» di una voce `assignee` (decisione 21 di C4b): con `on = yes` se il login dell'agente era già tra gli
+    assegnati (`{"was_present"}`), letto prima di scrivere; con `on = no` niente. Prima di tutto il controllo
+    dell'account (decisione 18)."""
+    issue, on = _args(payload, "assignee", "issue", "on")
+    _own_repo(cl, target)
+    if on != "yes":
+        return None
+    return {"was_present": viewer(cl, "agent").login in _assignees(cl, _repo(target), issue)}
+
+
+def set_assignee(cl: Clients, repo: tuple[str, str], issue: int, on: bool, *, prepared: dict | None = None) -> dict:
+    """Assegna o toglie il login dell'agente, guardando prima gli assegnati (decisione 21 di C4b). Con `on` lo aggiunge
+    solo se manca: `POST assignees` ignora in silenzio chi non si può assegnare (201 senza il login), quindi la lista
+    della risposta deve contenerlo, altrimenti `rejected`. Senza `on` lo toglie solo se tollgate l'aveva messo (un
+    «prima» con `was_present` falso) e c'è ancora: senza «prima», o con il login già assegnato prima dell'attesa,
+    nessuna chiamata. Dopo una scrittura la lettura di `RepoCard` in cache è vecchia (conta gli assegnati): si toglie,
+    così la scheda del repo riaperta nello stesso svuotamento (`ghdrain.AFTER_DONE`) rilegge."""
     login = viewer(cl, "agent").login
-    op = "assignees_add" if on else "assignees_remove"
-    answer = _rest(cl, op, body={"assignees": [login]}, owner=repo[0], name=repo[1], number=issue)
     if on:
-        assigned = answer.get("assignees")
-        if not isinstance(assigned, list) or login not in [a.get("login") for a in assigned if isinstance(a, dict)]:
-            raise CallFailed("rejected", "agent", status=answer.status, what=f"{op}: assegnazione ignorata")
+        if login not in _assignees(cl, repo, issue):
+            answer = _rest(cl, "assignees_add", body={"assignees": [login]}, owner=repo[0], name=repo[1],
+                           number=issue)
+            assigned = answer.get("assignees")
+            if not isinstance(assigned, list) or login not in [a.get("login") for a in assigned
+                                                               if isinstance(a, dict)]:
+                raise CallFailed("rejected", "agent", status=answer.status,
+                                 what="assignees_add: assegnazione ignorata")
+            cl.cache.pop(("repo_card", *repo), None)
+    elif isinstance(prepared, dict) and prepared.get("was_present") is False \
+            and login in _assignees(cl, repo, issue):
+        _rest(cl, "assignees_remove", body={"assignees": [login]}, owner=repo[0], name=repo[1], number=issue)
+        cl.cache.pop(("repo_card", *repo), None)
     return {"number": issue, "assigned": on}
 
 
@@ -886,7 +969,8 @@ def _run_assignee(cl, t, p):
     issue, on = _args(p, "assignee", "issue", "on")
     if on not in ("yes", "no"):
         raise CallFailed("rejected", "agent", what="assignee: `on` non è yes né no")
-    return set_assignee(cl, _repo(t), issue, on == "yes")
+    _own_repo(cl, t)                # decisione 18: prima di ogni lettura e scrittura dell'issue
+    return set_assignee(cl, _repo(t), issue, on == "yes", prepared=t.prepared)
 
 
 def _run_issue(cl, t, p):
@@ -914,19 +998,26 @@ def _run_repo_card(cl, t, p):
     return update_repo_card(cl, t, p)
 
 
+def _run_align(cl, t, p):
+    _args(p, "align", "issue", "tick")
+    return align(cl, t, p)
+
+
 # `client` è quello della scrittura, `repeat` come si ripete (D11); il blocco si decide da `CallFailed.client`.
 # `item` e `field_value` leggono l'issue con il `gh` dell'agente (`_issue`), `repo_card` il repo (`RepoCard`) e il
-# `Viewer` dell'agente (decisione 18): usano tutti e due i client (F5, decisione 10).
+# `Viewer` dell'agente (decisione 18), `align` l'issue e il `Viewer` dell'agente e la bacheca con il token: usano
+# tutti e due i client (F5, decisione 10). `align` non scrive: `board` è il client delle sue letture della bacheca.
 OPS: dict[str, Op] = {
     "project": Op(_run_project, "board", "check_first"),
     "field": Op(_run_field, "board", "check_first"),
     "item": Op(_run_item, "board", "safe", ("board", "agent")),
     "draft": Op(_run_draft, "board", "check_first"),
     "field_value": Op(_run_field_value, "board", "safe", ("board", "agent")),
-    "assignee": Op(_run_assignee, "agent", "safe"),
+    "assignee": Op(_run_assignee, "agent", "safe", prepare=assignee_prepare),
     "issue": Op(_run_issue, "agent", "check_first"),
     "sub_issue": Op(_run_sub_issue, "agent", "read_first"),
     "blocked_by": Op(_run_blocked_by, "agent", "read_first"),
     "comment": Op(_run_comment, "agent", "check_first"),
     "repo_card": Op(_run_repo_card, "board", "check_first", ("board", "agent")),
+    "align": Op(_run_align, "board", "safe", ("board", "agent")),
 }

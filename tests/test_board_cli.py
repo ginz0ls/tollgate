@@ -10,13 +10,16 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.helpers import BIN, ROOT, TempState
-from tollgate_core import board_cli, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue, paths
+from tests.helpers import BIN, ROOT, TempState, no_network
+from tests.test_boards import BoardsCase
+from tollgate_core import (board_cli, boards, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue,
+                           paths)
 from tollgate_core.paths import State
 
 TOKEN = "PROVA-123"
@@ -342,8 +345,8 @@ class QueueCommandsTest(BoardCase):
         self.addCleanup(sleep.stop)
         self.data.write_text(json.dumps({
             "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
-            "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8)], "projects": [],
-            "api_rate_limit": {"POST repos/prova/flow/issues/99/assignees": {"status": 422}}}))
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8), _issue(99)],
+            "projects": [], "api_rate_limit": {"POST repos/prova/flow/issues/99/assignees": {"status": 422}}}))
         self.now = clock.parse(clock.fmt(clock.now() - timedelta(hours=1)))
 
     def open(self):
@@ -395,12 +398,17 @@ class QueueCommandsTest(BoardCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), ghqueue.summary(conn, now=clock.now(), token="present"))
         self.assertEqual(json.loads(out)["abandoned"], 2)
+        # Decisione 24: gli avvisi hanno i loro contatori, e `--json` resta uguale a `summary`.
+        self.assertEqual(json.loads(out)["notify"], {"pending": 0, "abandoned": 0})
         program = paths.program_command(db.BIN_PATH)
+        machine = boards.machine_id(conn)
         self.assertEqual(self.run_main("board", "status"), (0, (
             "bacheche: coda attiva\n"
             "voci in attesa: 0 (da mandare adesso: 0)\n"
             f"voci abbandonate: 2: per rimetterle in attesa {program} board retry\n"
-            "ultima scritta: nessuna\n"), ""))
+            "ultima scritta: nessuna\n"
+            f"questa macchina: {machine}\n"
+            "avvisi Telegram: spenti (manca la chiave del bot)\n"), ""))
         self.assertEqual(self.run_main("board", "retry", "--id", str(ident)),
                          (0, "bacheche: 1 voce rimessa in attesa\n", ""))
         self.assertEqual(conn.execute("SELECT state, attempts FROM gh_queue WHERE id = ?", (ident,)).fetchone()[:],
@@ -573,6 +581,513 @@ class QueueCommandsTest(BoardCase):
         self.assertNotIn("blocco della coda", self.text())
         self.assertEqual(empty.db_path.read_bytes(), b"")
 
+
+def bot_key() -> str:
+    """La chiave del bot dei test, costruita a pezzi: mai una forma di chiave come letterale."""
+    return "123456" + ":" + "A" * 34
+
+
+CHAT = "424242"
+
+
+class TelegramCase(BoardCase):
+    """`board telegram set|chat|status|remove` (C4b, decisione 27): i due file solo nelle
+    variabili di test, in una cartella temporanea. Sotto `no_network()` (vincoli globali): anche
+    se mancassero il modo di test o il finto, `telegram.call` non raggiungerebbe la rete."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(no_network())
+        self.key_path = self.tmp / "conf" / boardtoken.TG_BOT.name
+        self.chat_path = self.tmp / "conf" / boardtoken.TG_CHAT.name
+        env = mock.patch.dict(os.environ, {boardtoken.TG_BOT.env: str(self.key_path),
+                                           boardtoken.TG_CHAT.env: str(self.chat_path)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def set_key(self, value=None, *, tty=True):
+        return board_cli.telegram_set(self.state, stdin=Tty(tty),
+                                      ask=asker(bot_key() if value is None else value),
+                                      out=self.out, err=self.err)
+
+    def put_chat(self, value=CHAT):
+        boardtoken.write(self.state, value, boardtoken.TG_CHAT)
+
+    def remove(self, *answers, tty=True):
+        return board_cli.telegram_remove(self.state, stdin=Tty(tty), ask=asker(*answers),
+                                         out=self.out, err=self.err)
+
+    def status(self):
+        self.reset()
+        code = board_cli.telegram_status(self.state, out=self.out)
+        return code, self.out.getvalue()
+
+
+class TelegramTest(TelegramCase):
+    def test_telegram_set_needs_tty(self):
+        code = self.set_key(AssertionError("ask chiamato"), tty=False)
+        self.assertEqual(code, 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board telegram set", self.err.getvalue())
+        self.assertNotIn("board token", self.err.getvalue())
+        self.assertEqual(self.out.getvalue(), "")
+        self.assertFalse(self.key_path.exists())
+        # D12: `_no_tty` prende il comando intero, anche per il token
+        self.reset()
+        self.assertEqual(self.set_token(tty=False), 1)
+        self.assertIn("board token set", self.err.getvalue())
+
+    def test_telegram_set_writes_file(self):
+        self.assertEqual(self.set_key(), 0, self.text())
+        self.assertTrue(self.key_path.read_text() == bot_key(), "contenuto diverso")
+        self.assertEqual(stat.S_IMODE(self.key_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.key_path.parent.stat().st_mode), 0o700)
+        self.assertIn("chiave del bot salvata", self.out.getvalue())
+        self.assertFalse(self.chat_path.exists())
+        self.assertFalse(self.path.exists(), "toccato il file del token")
+        self.assertFalse(self.state.db_path.exists())
+        for value, needle in (("", "vuota"), ("123456" + ":" + "A" * 249, "255"),
+                              ("ab" + bot_key(), "forma"), (bot_key() + "/x", "forma"),
+                              (bot_key() + " ", "forma")):
+            with self.subTest(needle=needle, size=len(value)):
+                self.reset()
+                self.assertEqual(self.set_key(value), 1)
+                self.assertIn(needle, self.err.getvalue())
+                self.assertFalse(value and value in self.text(), "valore in un'uscita")
+                self.assertTrue(self.key_path.read_text() == bot_key(), "chiave sovrascritta")
+        for exc in (EOFError(), KeyboardInterrupt()):
+            with self.subTest(exc=type(exc).__name__):
+                self.reset()
+                self.assertEqual(self.set_key(exc), 1)
+                self.assertIn("non salvata", self.err.getvalue())
+        os.environ.pop(boardtoken.TG_BOT.env)
+        self.reset()
+        self.assertEqual(self.set_key(), 1)
+        self.assertIn("rifiuto", self.err.getvalue())
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_telegram_status_lines(self):
+        program = paths.program_command(db.BIN_PATH)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chiave del bot)\n"))
+        self.put_chat()
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chiave del bot)\n"))
+        self.chat_path.unlink()
+        self.assertEqual(self.set_key(), 0)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chat): "
+                                            f"{program} board telegram chat\n"))
+        self.put_chat()
+        # Senza il token delle bacheche nessun avviso parte (minore M4 del Task 11): una riga con il rimedio.
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca il token delle bacheche): "
+                                            f"{program} board token set\n"))
+        self.assertEqual(self.set_token(), 0)
+        os.chmod(self.path, 0o644)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (token delle bacheche non sicuro): "
+                                            f"{program} board token status\n"))
+        os.chmod(self.path, 0o600)
+        self.assertEqual(self.status(), (0, "avvisi Telegram: attivi\n"))
+        os.chmod(self.chat_path, 0o644)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: non sicuri (mode)\n"))
+        os.chmod(self.chat_path, 0o600)
+        self.key_path.unlink()
+        self.key_path.symlink_to(self.chat_path)
+        self.assertEqual(self.status(), (1, "avvisi Telegram: non sicuri (symlink)\n"))
+        self.key_path.unlink()
+        self.assertEqual(self.status(), (1, "avvisi Telegram: spenti (manca la chiave del bot)\n"))
+        # solo `lstat`: il contenuto non si apre
+        self.assertEqual(self.set_key(), 0)
+
+        def refuse_open(*a, **kw):
+            raise AssertionError("status ha aperto un file")
+        with mock.patch("builtins.open", refuse_open), mock.patch.object(os, "open", refuse_open):
+            self.assertEqual(self.status(), (0, "avvisi Telegram: attivi\n"))
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_telegram_remove_both(self):
+        self.assertEqual(self.set_key(), 0)
+        self.put_chat()
+        self.reset()
+        self.assertEqual(self.remove(AssertionError("ask chiamato"), tty=False), 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board telegram remove", self.err.getvalue())
+        self.assertEqual(self.out.getvalue(), "")
+        for answer in ("no", "", EOFError(), KeyboardInterrupt(), "si", "SI"):
+            with self.subTest(answer=answer):
+                self.reset()
+                self.assertEqual(self.remove(answer), 1)
+                self.assertTrue(self.key_path.exists() and self.chat_path.exists())
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0, self.text())
+        self.assertFalse(self.key_path.exists())
+        self.assertFalse(self.chat_path.exists())
+        self.assertIn("chiave del bot cancellata", self.out.getvalue())
+        self.assertIn("chat cancellata", self.out.getvalue())
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0)
+        self.assertIn("assenti, niente da cancellare", self.out.getvalue())
+        # solo la chat: si cancella lo stesso
+        self.put_chat()
+        self.reset()
+        self.assertEqual(self.remove("sì"), 0)
+        self.assertFalse(self.chat_path.exists())
+        self.assertEqual(self.out.getvalue(), "chat cancellata\n")
+        self.assertFalse(self.state.db_path.exists())
+        # senza le due variabili: due righe di rifiuto, uscita 1, niente cancellato altrove
+        self.assertEqual(self.set_key(), 0)
+        os.environ.pop(boardtoken.TG_BOT.env)
+        os.environ.pop(boardtoken.TG_CHAT.env)
+        self.reset()
+        self.assertEqual(self.remove("sì"), 1)
+        refusals = self.err.getvalue().splitlines()
+        self.assertEqual(len(refusals), 2, self.err.getvalue())
+        self.assertTrue(all(x.startswith("rifiuto: ") for x in refusals))
+        self.assertEqual(self.out.getvalue(), "")
+        self.assertTrue(self.key_path.exists())
+
+    def test_telegram_outputs_never_contain_key(self):
+        key = bot_key()
+        self.set_key()
+        board_cli.telegram_status(self.state, out=self.out)
+        self.set_key(key + " ")
+        self.set_key(key + "/x")
+        self.set_key(key, tty=False)
+        self.put_chat()
+        board_cli.telegram_status(self.state, out=self.out)
+        os.chmod(self.key_path, 0o644)
+        board_cli.telegram_status(self.state, out=self.out)
+        os.chmod(self.key_path, 0o600)
+        self.remove("sì")
+        codes = []
+        for argv in (["board", "telegram", "status"], ["board", "telegram", "set"],
+                     ["board", "telegram", "remove"]):
+            code, out, err = CliWiringTest.run_main(self, *argv)
+            codes.append(code)
+            self.out.write(out)
+            self.err.write(err)
+        self.assertEqual(codes, [1, 1, 1])
+        self.assertFalse(key in self.text(), "la chiave è comparsa in un'uscita")
+        self.assertFalse(key.split(":")[1] in self.text(), "parte della chiave in un'uscita")
+        self.assertFalse(CHAT in self.text(), "la chat è comparsa in un'uscita")
+
+
+def _update(uid, chat_id=int(CHAT), text="ciao", kind="private", **chat):
+    return {"update_id": uid, "message": {"message_id": uid, "date": 1, "text": text,
+                                          "chat": {"id": chat_id, "type": kind, **chat}}}
+
+
+class TelegramChatTest(TelegramCase):
+    """`board telegram chat` (C4b, decisione 27): l'unica chat privata di `getUpdates`, mostrata
+    solo sul terminale, salvata dopo `sì`, poi il messaggio di prova. Telegram è il finto a file."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = self.tmp / "telegram.json"
+        env = mock.patch.dict(os.environ, {"TOLLGATE_TG_FAKE": str(self.fake)})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def use_fake(self, updates):
+        self.fake.write_text(json.dumps({"bot": bot_key(), "updates": updates}))
+
+    def fake_calls(self):
+        return json.loads(self.fake.read_text()).get("calls", [])
+
+    def chat(self, *answers, tty=True):
+        return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+                                       out=self.out, err=self.err)
+
+    def test_chat_saves_and_sends_test(self):
+        self.assertEqual(self.set_key(), 0)
+        name = "\x1b[2J\x1b]0;titolo\x07Ada"
+        last = "Lovelace\x1b[31m\r\n" + "\u202e" + "N" * 5000
+        username = "ada_" + "u" * 5000
+        text = "\x1b[1;1H\x08ultimo " + "T" * 5000
+        self.use_fake([_update(1, text="vecchio", first_name="Ada"),
+                       _update(2, text=text, first_name=name, last_name=last, username=username)])
+        # un'altra risposta: non salva e non manda niente
+        for answer in ("no", "", "si", EOFError(), KeyboardInterrupt()):
+            with self.subTest(answer=answer):
+                self.reset()
+                self.assertEqual(self.chat(answer), 1)
+                self.assertIn("annullato", self.out.getvalue())
+                self.assertFalse(self.chat_path.exists())
+                self.assertEqual([c["method"] for c in self.fake_calls()
+                                  if c["method"] != "getUpdates"], [])
+        self.reset()
+        self.assertEqual(self.chat("sì"), 0, self.text())
+        self.assertTrue(self.chat_path.read_text() == CHAT, "chat salvata diversa")
+        self.assertEqual(stat.S_IMODE(self.chat_path.stat().st_mode), 0o600)
+        sent = [c for c in self.fake_calls() if c["method"] == "sendMessage"]
+        self.assertEqual([(c["body"], c["bot_ok"]) for c in sent],
+                         [({"chat_id": int(CHAT), "text": "tollgate: avvisi attivi"}, True)])
+        shown = self.text()
+        lines = self.out.getvalue().splitlines()
+        values = {}
+        for prefix in ("chat: ", "utente: ", "ultimo messaggio: "):
+            values[prefix] = next(x for x in lines if x.startswith(prefix))[len(prefix):]
+        # nome, utente e ultimo messaggio, senza caratteri di controllo né di formato, al più 80
+        # caratteri ciascuno
+        self.assertIn("Ada Lovelace", values["chat: "])
+        self.assertTrue(values["utente: "].startswith("@ada_u"), values["utente: "][:20])
+        self.assertIn("ultimo T", values["ultimo messaggio: "])
+        self.assertEqual({k: len(v) for k, v in values.items()},
+                         {"chat: ": 80, "utente: ": 80, "ultimo messaggio: ": 80})
+        self.assertNotIn("vecchio", shown)
+        self.assertFalse(any(unicodedata.category(c) in ("Cc", "Cf") for c in shown if c != "\n"),
+                         "carattere di controllo in un'uscita")
+        self.assertIn("chat salvata", shown)
+        self.assertIn("tollgate: avvisi attivi", shown)
+        self.assertFalse(CHAT in shown, "l'id della chat è in un'uscita")
+        self.assertFalse(bot_key() in shown, "la chiave è in un'uscita")
+        # il nome non finisce in nessun file (salvo i dati del finto, scritti dal test)
+        for root in (self.ts.dir, self.tmp, self.home):
+            for f in root.rglob("*"):
+                if f.is_file() and f != self.fake:
+                    data = f.read_bytes()
+                    self.assertFalse(b"NNNN" in data or b"Lovelace" in data or b"ada_u" in data,
+                                     f"nome della chat in {f.name}")
+        self.assertFalse((self.ts.dir / ghdrain.ERRORS_LOG).exists())
+        self.assertFalse(self.state.db_path.exists())
+
+    def test_chat_shown_without_surrogates(self):
+        """Minore 25: chiunque può scrivere al bot; un surrogato solitario (categoria `Cs`, arriva da un `\\ud800` nel
+        JSON) nel nome o nel messaggio non arriva al terminale, dove la codifica in UTF-8 fallirebbe."""
+        self.assertEqual(board_cli._shown("Ada\ud800 Love\udfffl"), "Ada Love l")
+        self.assertEqual(self.set_key(), 0)
+        self.use_fake([_update(1, text="ciao\ud83d", first_name="Ada\udc00", last_name="Lovelace")])
+        self.assertEqual(self.chat("sì"), 0, self.text())
+        shown = self.out.getvalue()
+        self.assertFalse(any(unicodedata.category(c) == "Cs" for c in shown), "surrogato in un'uscita")
+        shown.encode("utf-8")
+
+    def test_chat_send_failure_after_save(self):
+        self.assertEqual(self.set_key(), 0)
+        data = {"bot": bot_key(), "updates": [_update(1)], "fail": [None, 500]}
+        self.fake.write_text(json.dumps(data))
+        self.assertEqual(self.chat("sì"), 1)
+        self.assertTrue(self.chat_path.read_text() == CHAT, "chat non salvata")
+        self.assertIn("messaggio di prova non mandato", self.err.getvalue())
+        self.assertIn("board telegram chat", self.err.getvalue())
+
+    def test_chat_none_asks_to_write(self):
+        self.assertEqual(self.set_key(), 0)
+        for updates in ([], [_update(1, chat_id=-100123, kind="group")],
+                        [{"update_id": 1,
+                          "channel_post": {"chat": {"id": -1, "type": "channel"}}}]):
+            with self.subTest(n=len(updates)):
+                self.use_fake(updates)
+                self.reset()
+                self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+                err = self.err.getvalue()
+                self.assertIn("scrivi un messaggio al tuo bot e rilancia", err)
+                self.assertIn("altro programma", err)
+                self.assertIn("crea un bot nuovo solo per tollgate", err)
+                self.assertFalse(self.chat_path.exists())
+
+    def test_chat_refuses_two_private_chats(self):
+        self.assertEqual(self.set_key(), 0)
+        self.use_fake([_update(1, first_name="Ada"), _update(2, chat_id=31337, first_name="Eve"),
+                       _update(3, first_name="Ada")])
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        err = self.err.getvalue()
+        self.assertIn("al bot ha scritto anche qualcun altro", err)
+        self.assertIn("crea con @BotFather un bot nuovo solo per tollgate", err)
+        self.assertNotIn("Eve", self.text())
+        self.assertNotIn("31337", self.text())
+        self.assertFalse(self.chat_path.exists())
+        self.assertEqual([c["method"] for c in self.fake_calls()], ["getUpdates"])
+
+    def test_chat_needs_tty_and_key(self):
+        self.use_fake([_update(1)])
+        # senza terminale: niente chiamate
+        self.assertEqual(self.chat(AssertionError("ask chiamato"), tty=False), 1)
+        self.assertIn("serve un terminale", self.err.getvalue())
+        self.assertIn("board telegram chat", self.err.getvalue())
+        self.assertEqual(self.fake_calls(), [])
+        # senza chiave del bot: il rimedio è `board telegram set`
+        self.reset()
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        self.assertIn("board telegram set", self.err.getvalue())
+        self.assertEqual(self.fake_calls(), [])
+        # chiave non sicura: come assente
+        self.assertEqual(self.set_key(), 0)
+        os.chmod(self.key_path, 0o644)
+        self.reset()
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        self.assertIn("board telegram status", self.err.getvalue())
+        self.assertEqual(self.fake_calls(), [])
+        os.chmod(self.key_path, 0o600)
+        # Telegram che non risponde: rifiuto con la classe, senza URL né chiave
+        self.fake.write_text(json.dumps({"bot": bot_key(), "updates": [], "fail": [401]}))
+        self.reset()
+        self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+        self.assertIn("rejected", self.err.getvalue())
+        self.assertFalse("api.telegram.org" in self.text(), "un URL di Telegram è in un'uscita")
+        self.assertFalse(bot_key() in self.text(), "la chiave è in un'uscita")
+        # senza la variabile del file della chat: rifiuto prima di salvare
+        self.use_fake([_update(1)])
+        os.environ.pop(boardtoken.TG_CHAT.env)
+        self.reset()
+        self.assertEqual(self.chat("sì"), 1)
+        self.assertIn("rifiuto", self.err.getvalue())
+        self.assertEqual([c["method"] for c in self.fake_calls()], ["getUpdates"])
+        self.assertFalse(self.state.db_path.exists())
+
+
+class TelegramCliTest(TelegramCase):
+    run_main = CliWiringTest.run_main
+
+    def test_telegram_commands_dispatch_without_db(self):
+        """D12: il ramo `telegram` di `cli._board` viene prima dell'apertura del DB."""
+        self.assertEqual(self.run_main("board", "telegram", "status"),
+                         (1, "avvisi Telegram: spenti (manca la chiave del bot)\n", ""))
+        for sub in ("set", "remove", "chat"):
+            with self.subTest(sub=sub):
+                code, out, err = self.run_main("board", "telegram", sub)
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f"board telegram {sub}", err)
+                self.assertIn("serve un terminale", err)
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                cli.main(["board", "telegram"])
+        with mock.patch.object(db, "open_db", side_effect=AssertionError("DB aperto")):
+            self.assertEqual(self.run_main("board", "telegram", "status")[0], 1)
+        self.assertFalse(self.state.db_path.exists())
+        self.assertFalse(self.key_path.exists())
+
+
+class AlignCommandTest(BoardsCase):
+    """`board align` e `board status` della parte 2 (C4b, decisioni 25 e 26), sul banco di `test_boards` (repo con
+    l'`origin` di github.com, stato di test, token `PROVA-123`) e su `fakegh` nel processo del test."""
+
+    def setUp(self):
+        super().setUp()
+        self.case = self
+        self.out, self.err = io.StringIO(), io.StringIO()
+
+    def align(self, lab):
+        self.out, self.err = io.StringIO(), io.StringIO()
+        return board_cli.align(lab.ts.state, lab.main, out=self.out, err=self.err)
+
+    def issue_on_github(self, data, **values):
+        value = json.loads(data.read_text())
+        value["open_issues"][0].update(values)
+        data.write_text(json.dumps(value))
+
+    def names(self, log):
+        return self.case.gh_names(log)
+
+    def test_board_align_aligns_same_command(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.case.refresh(lab)                      # la scheda in coda, `pending`
+        self.issue_on_github(data, state="closed")
+        self.assertEqual(self.align(lab), 0, self.out.getvalue() + self.err.getvalue())
+        from tests.test_boards import card_then_align
+        sets, read = card_then_align(log, data)
+        self.assertTrue(sets)
+        self.assertLess(max(sets), read)
+        self.assertIn("bacheche: #7: issue_closed, da guardare", self.out.getvalue())
+        self.assertEqual(boards.reported(lab.conn), {lab.work: ["issue_closed"]})
+        # `board align` non rivendica: il lavoro non è segnato come rivendicato, e l'id di questa macchina sta nel
+        # payload solo per il confronto con `Macchina` (minore 60 della revisione finale).
+        self.assertEqual(json.loads(lab.conn.execute(
+            "SELECT payload FROM gh_queue WHERE kind = 'align'").fetchone()[0])["machine"], boards.machine_id(lab.conn))
+        self.assertNotIn(str(lab.work), boards._meta(lab.conn, boards.CLAIMED_KEY) or {})
+
+    def test_board_align_twice_rereads(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.case.refresh(lab)
+        self.assertEqual(self.align(lab), 0, self.out.getvalue() + self.err.getvalue())
+        self.assertIn("bacheche: allineamento: nessuna differenza (1 lavori)", self.out.getvalue())
+        # La scheda tolta a mano su GitHub, nessun evento locale: il secondo comando rilegge lo stesso.
+        value = json.loads(data.read_text())
+        board = next(p for p in value["projects"] if p["title"] == "flow · tollgate")
+        board["items"] = []
+        data.write_text(json.dumps(value))
+        log.unlink()
+        self.assertEqual(self.align(lab), 0, self.out.getvalue() + self.err.getvalue())
+        self.assertIn("BoardItems", self.names(log))
+        self.assertIn("bacheche: #7: card_missing, sistemata", self.out.getvalue())
+        # Sistemata nello stesso comando: la scheda c'è di nuovo.
+        board = next(p for p in json.loads(data.read_text())["projects"] if p["title"] == "flow · tollgate")
+        self.assertEqual(len(board["items"]), 1)
+        self.assertEqual(boards.reported(lab.conn), {})
+
+    def test_board_align_reports_held(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        value = json.loads(data.read_text())
+        value["api_rate_limit"] = {"POST graphql SetField": {"status": 422}}
+        data.write_text(json.dumps(value))
+        self.case.refresh(lab)
+        self.assertEqual(self.align(lab), 1)
+        self.assertIn("bacheche: allineamento non fatto per 1 lavori: una scrittura della scheda è ferma "
+                      f"({paths.program_command(db.BIN_PATH)} board status)", self.out.getvalue())
+        # L'allineamento non è partito: trattenuto, senza tentativi (la lettura di `BoardItems` nel registro è quella
+        # della scheda del repo, per `Fette`).
+        row = lab.conn.execute("SELECT state, attempts FROM gh_queue WHERE kind = 'align'").fetchone()
+        self.assertEqual(tuple(row), ("pending", 0))
+
+    def test_board_align_lock_busy(self):
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.case.refresh(lab)
+        fd = os.open(lab.ts.state.root / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(self.align(lab), 1)
+        self.assertEqual(self.out.getvalue(), "bacheche: svuotamento già in corso: le differenze arrivano con quello; "
+                                              f"rilancia {paths.program_command(db.BIN_PATH)} board align fra poco\n")
+        self.assertEqual(self.names(log), [])
+        # La voce resta in coda per lo svuotamento in corso.
+        self.assertEqual(lab.conn.execute("SELECT state FROM gh_queue WHERE kind = 'align'").fetchone()[0], "pending")
+
+    def test_board_align_without_token(self):
+        lab = self.case.lab()
+        os.environ.pop(boardtoken.TOKEN_ENV)
+        self.assertEqual(self.align(lab), 1)
+        self.assertIn("token delle bacheche", self.err.getvalue())
+        self.assertIsNone(lab.conn.execute("SELECT 1 FROM gh_queue WHERE kind = 'align'").fetchone())
+
+    def test_status_shows_machine_telegram_differences(self):
+        from tests.helpers import telegram_files
+        lab = self.case.lab()
+        telegram_files(self)
+        boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["issue_closed", "duplicate_board"]})
+        out = io.StringIO()
+        self.assertEqual(board_cli.status(lab.ts.state, as_json=False, out=out), 0)
+        text = out.getvalue()
+        machine = boards.machine_id(lab.conn)
+        self.assertRegex(machine, r"\A[0-9a-f]{8}\Z")
+        self.assertIn(f"questa macchina: {machine}\n", text)
+        self.assertIn("avvisi Telegram: attivi\n", text)
+        self.assertIn("bacheche: #7: issue_closed, da guardare\n", text)
+        self.assertIn("bacheche: #7: duplicate_board, da guardare\n", text)
+        # Le `notify` abbandonate per un fallimento vero.
+        key = ghqueue.item_key("notify", "github.com/prova/flow", 7, {"issue": 7})
+        ghqueue._enqueue(lab.conn, "notify", "github.com/prova/flow", 7, {"issue": 7, "reason": "user", "episode": 1},
+                         work=lab.work, upsert="replace", key=key, now=lab.now)
+        ident = lab.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (key,)).fetchone()[0]
+        ghqueue.abandon(lab.conn, ident, now=lab.now)
+        out = io.StringIO()
+        board_cli.status(lab.ts.state, as_json=False, out=out)
+        self.assertIn(f"avvisi Telegram non mandati: 1: {paths.program_command(db.BIN_PATH)} board telegram status\n",
+                      out.getvalue())
+        # `--json` resta uguale a `ghqueue.summary`.
+        out = io.StringIO()
+        board_cli.status(lab.ts.state, as_json=True, out=out)
+        self.assertEqual(json.loads(out.getvalue()), ghqueue.summary(lab.conn, now=clock.now(), token="present"))
+
+    def test_align_dispatch(self):
+        """D12: `board align` nel ramo di `cli._board`, con la cartella corrente."""
+        calls = []
+        ts = TempState()
+        self.addCleanup(ts.cleanup)
+        with mock.patch.dict(os.environ, {"TOLLGATE_STATE": str(ts.dir)}), \
+                mock.patch.object(board_cli, "align", lambda state, cwd, *, out, err: calls.append(cwd) or 0):
+            self.assertEqual(cli.main(["board", "align"]), 0)
+        self.assertEqual(calls, [Path.cwd()])
 
 
 if __name__ == "__main__":

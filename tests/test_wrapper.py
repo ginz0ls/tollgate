@@ -352,6 +352,24 @@ class WrapperTest(unittest.TestCase):
         r, ran = self.pre_read("Read", {"file_path": f"{home}/.config/tollgate/board-token"})
         self.assertEqual((r.returncode, ran), (0, False))
 
+    def test_pretool_read_naming_telegram_runs_python(self):
+        """C4b, decisione 27 e D11: un percorso con `tollgate-telegram-` fa partire Python anche
+        fuori dalla cartella del token; un nome vicino no."""
+        from tollgate_core import boardtoken
+        for name in (boardtoken.TG_BOT.name, boardtoken.TG_CHAT.name,
+                     boardtoken.TG_BOT.name + ".abc123"):
+            for tool, ti in (("Read", {"file_path": str(self.tmp / "altrove" / name)}),
+                             ("Read", {"file_path": name}),
+                             ("Grep", {"pattern": "x", "path": str(self.tmp / name)})):
+                with self.subTest(name=name, tool=tool, ti=ti):
+                    r, ran = self.pre_read(tool, ti)
+                    self.assertEqual((r.returncode, ran), (2, True))
+        for path in (str(self.repo / "src" / "telegram-bot.ts"), "telegram-key",
+                     str(self.tmp / "tollgate-telegram")):
+            with self.subTest(other=path):
+                r, ran = self.pre_read("Read", {"file_path": path})
+                self.assertEqual((r.returncode, r.stdout, r.stderr, ran), (0, "", "", False))
+
     def test_pretool_read_relative_to_cwd(self):
         """Un percorso relativo si unisce alla cartella corrente prima del confronto."""
         cfg = self.repo / ".config"

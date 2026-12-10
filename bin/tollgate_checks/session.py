@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from tollgate_core import boardtoken, ghqueue, sessions, subagents
+from tollgate_core import boards, boardtoken, ghqueue, sessions, subagents
 from tollgate_core.paths import program_command
 from tollgate_hooks.model import inject, record
 
@@ -63,9 +63,12 @@ def decide(event, ctx):
     return out
 
 
-def queue_line(summary: dict, program: str) -> str | None:
+def queue_line(summary: dict, program: str, reported: dict | None = None) -> str | None:
     """La riga delle bacheche da `ghqueue.summary`, o `None` se la coda non chiede niente all'utente:
-    le voci abbandonate e la coda ferma per il token o per `gh`, con il rimedio."""
+    le voci abbandonate, la coda ferma per il token o per `gh`, gli avvisi su Telegram abbandonati
+    (C4b, decisione 24: mai quelli saltati, che vanno `done`) e le differenze da guardare dei lavori
+    aperti (`boards.reported`, decisione 26: una per codice), in una riga sola con il rimedio della
+    parte più grave (coda ferma, poi avvisi, poi `board status`)."""
     parts, remedy = [], f"{program} board status"
     n = summary["abandoned"]
     if n:
@@ -73,7 +76,19 @@ def queue_line(summary: dict, program: str) -> str | None:
     stopped = _STOPPED.get(summary["reason"]) if summary["state"] in ("blocked", "off") else None
     if stopped is not None:
         parts.append(stopped[0])
+    notify = summary.get("notify") or {}
+    failed = notify.get("abandoned", 0) if isinstance(notify, dict) else 0
+    if failed:
+        parts.append("1 avviso Telegram non mandato" if failed == 1
+                     else f"{failed} avvisi Telegram non mandati")
+    differences = sum(len(codes) for codes in (reported or {}).values())
+    if differences:
+        parts.append("1 differenza da guardare" if differences == 1
+                     else f"{differences} differenze da guardare")
+    if stopped is not None:
         remedy = stopped[1].format(program=program)
+    elif failed:
+        remedy = f"{program} board telegram status"
     return f"tollgate: bacheche: {', '.join(parts)}: {remedy}" if parts else None
 
 
@@ -83,7 +98,7 @@ def _queue_line(ctx) -> str | None:
     per ogni controllo."""
     try:
         summary = ghqueue.summary(ctx.db, now=ctx.now, token=boardtoken.status(ctx.state)[0])
-        return queue_line(summary, program_command(ctx.plugin_bin))
+        return queue_line(summary, program_command(ctx.plugin_bin), boards.reported(ctx.db))
     except sqlite3.Error:
         raise
     except Exception:

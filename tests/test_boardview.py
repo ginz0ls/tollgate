@@ -132,11 +132,13 @@ class FieldsTest(unittest.TestCase):
 
     def test_status_not_in_work_fields(self):
         self.assertNotIn(boardview.STATUS_FIELD, boardview.WORK_FIELDS)
-        self.assertNotIn("Macchina", boardview.WORK_FIELDS)
+        # C4b, decisione 25: `Macchina` entra nella parte 2, ultimo dei campi del lavoro.
+        self.assertEqual(boardview.MACHINE_FIELD, "Macchina")
         self.assertEqual(dict(boardview.WORK_FIELDS), {
             "Fase": "TEXT", "A chi tocca": "TEXT", "Livello": "TEXT", "Taglia": "TEXT", "Task": "TEXT",
             "Revisione": "TEXT", "Blocchi": "NUMBER", "Token (migliaia)": "NUMBER", "PR": "TEXT",
-            "Ultima attività": "TEXT"})
+            "Ultima attività": "TEXT", "Macchina": "TEXT"})
+        self.assertNotIn(boardview.MACHINE_FIELD, boardview.SOFT_FIELDS)
         self.assertEqual(dict(boardview.MAIN_FIELDS), {
             "Issue chiuse": "TEXT", "Fette": "TEXT", "Fase": "TEXT", "Aspettano te": "NUMBER",
             "Ultima attività": "TEXT", "CI": "TEXT"})
@@ -154,6 +156,18 @@ class FieldsTest(unittest.TestCase):
             boardview.WORK_FIELDS["Status"] = "TEXT"
         with self.assertRaises(TypeError):
             boardview.MAIN_FIELDS["Macchina"] = "TEXT"
+
+
+class DifferenceCodesTest(unittest.TestCase):
+    def test_difference_codes(self):
+        """C4b, decisione 26: un elenco chiuso di codici, le tre che si sistemano tra quelli, senza doppioni."""
+        self.assertEqual(boardview.DIFFERENCE_CODES, ("card_missing", "status_moved", "board_missing",
+                                                      "issue_closed", "other_machine", "duplicate_board"))
+        self.assertEqual(boardview.FIXED_DIFFERENCES, ("card_missing", "status_moved", "board_missing"))
+        self.assertTrue(set(boardview.FIXED_DIFFERENCES) <= set(boardview.DIFFERENCE_CODES))
+        for code in boardview.DIFFERENCE_CODES:
+            with self.subTest(code=code):
+                self.assertRegex(code, r"[a-z_]+")
 
 
 class LabelsTest(unittest.TestCase):

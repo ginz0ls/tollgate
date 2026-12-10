@@ -67,7 +67,12 @@ CLEAN = {
     "blocked_by": {"issue": 1, "blocking": 2},
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
     "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
+    "notify": {"issue": 12, "reason": "decision", "episode": 1},
+    # C4b, decisione 26: senza `status` né `machine` la scheda di `Bacheca` dell'issue 3 non ha differenze.
+    "align": {"project": "Bacheca", "issue": 3, "tick": 9},
 }
+# I tipi che manda lo svuotatore verso GitHub (canale `github`); `notify` la manda solo il notificatore.
+GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
 STRING_TYPES = {"title": [lambda v: v], "text": [lambda v: v], "titles": [lambda v: ["a", v]],
                 "value": [lambda v: {"text": v}, lambda v: {"option": v}]}
 
@@ -395,6 +400,26 @@ class CanaryTest(unittest.TestCase):
         self.assertIn("OPS", module_uses(drainer, "ghops", GHOPS_WRITES))
         self.assertTrue(queue_sql_writes((BIN / "tollgate_core" / "ghqueue.py").read_text(encoding="utf-8")))
 
+    def test_only_notifier_calls_telegram_ops(self):
+        """I3 della revisione: le operazioni del canale `telegram` (`telegram.OPS`) le chiama solo il notificatore
+        (`ghdrain`), così ogni avviso passa da `check_text`, dal lucchetto del notificatore e da N4."""
+        cases = {
+            "from . import telegram\ntelegram.OPS['notify'].run(1, 2, 3)": {"OPS"},
+            "from tollgate_core import telegram as t\nt.OPS": {"OPS"},
+            "from .telegram import OPS": {"OPS"},
+            "from . import telegram\ntelegram.send(1, 2, 3, 'x')": set(),
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                self.assertEqual(module_uses(source, "telegram", ("OPS",)), expected)
+        users = [rel for rel, path in bin_sources()
+                 if rel not in ("tollgate_core/telegram.py", "tollgate_core/ghdrain.py")
+                 and module_uses(path.read_text(encoding="utf-8"), "telegram", ("OPS",))]
+        self.assertEqual(users, [], "un modulo usa telegram.OPS senza passare dal notificatore")
+        # Controllo positivo: il notificatore le usa.
+        notifier = (BIN / "tollgate_core" / "ghdrain.py").read_text(encoding="utf-8")
+        self.assertEqual(module_uses(notifier, "telegram", ("OPS",)), {"OPS"})
+
     def test_clean_covers_every_kind(self):
         # D12: un tipo nuovo senza il suo payload pulito sfuggirebbe ai canarini
         self.assertEqual(set(CLEAN), set(outbound.KINDS))
@@ -456,7 +481,9 @@ class CanaryTest(unittest.TestCase):
         values = boards.card_values(cs.conn, phases.get_work(cs.conn, cs.work), now=cs.now)
         result = boards.refresh(cs.conn, cs.state, cs.cfg, cs.repo_key, now=cs.now + timedelta(seconds=1),
                                 session="sessione-prova")
-        self.assertEqual((result.off, result.works, result.submitted), (False, 1, 12))
+        # Undici campi, la scheda del repo e, dalla parte 2, il segnale d'attesa (`assignee`, solo numeri).
+        self.assertEqual((result.off, result.works, result.submitted), (False, 1, 13))
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue WHERE kind = 'assignee'")[0][0], 1)
         self.assertEqual(values["Status"], {"option": "Aspetta te"})
         shown = json.dumps(values, ensure_ascii=False) + "\n".join(
             r["payload"] for r in self.rows("SELECT payload FROM gh_queue")) + "\n".join(
@@ -464,6 +491,62 @@ class CanaryTest(unittest.TestCase):
             r["data"] for r in self.rows("SELECT data FROM events WHERE type = 'sync'"))
         self.assertFalse([c for c in canaries if c in shown], "un canarino è uscito verso la coda")
         self.assertEqual(self.rows("SELECT count(*) FROM events WHERE type = 'sync'")[0][0], 0)
+
+    def test_align_canaries(self):
+        """L'allineamento (C4b, D4): il payload messo da `claim` (titolo della bacheca, colonna, id della macchina,
+        numeri) e il risultato di `ghops.align` letto da una scheda piena di testo di GitHub, con quello che
+        `apply_align` ne scrive in `meta` e nell'evento: nessun canarino, nessun testo di GitHub, solo codici."""
+        cs = self.cs
+        sizes.set_by_user(cs.conn, cs.work, "medium", "prova", now=cs.now)
+        events.record_event(cs.conn, "veto", {"event": "pre_bash", "rule": "effects",
+                                              "reason": "CANARINO-12: effetto esterno «CANARINO-12 --via»"},
+                            now=cs.now, session="sessione-prova", work=cs.work, host=cs.host)
+        boards.claim(cs.conn, cs.state, cs.cfg, phases.get_work(cs.conn, cs.work), now=cs.now)
+        [row] = self.rows("SELECT * FROM gh_queue WHERE kind = 'align'")
+        payload = json.loads(row["payload"])
+        self.assertEqual(set(payload), {"project", "issue", "status", "machine", "tick"})
+        canaries = [*cs.canaries.values(), "CANARINO-12", TOKEN]
+        shown = "\n".join(r["payload"] for r in self.rows("SELECT payload FROM gh_queue"))
+        self.assertFalse([c for c in canaries if c in shown], "un canarino è uscito verso la coda")
+        # Il risultato: una scheda con testo di GitHub in ogni campo che l'allineamento legge.
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-canary-align-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        data, log = tmp / "data.json", tmp / "log.jsonl"
+        github_texts = ["GITHUB-TESTO-1", "GITHUB-TESTO-2", "GITHUB-TESTO-3"]
+        issue = _row(12, title=github_texts[2])
+        data.write_text(json.dumps({
+            "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
+            "agent_scopes": "repo", "open_issues": [issue], "projects": [{
+                "id": "PVT_41", "number": 41, "title": payload["project"], "public": False, "deleted": False,
+                "links": [], "n": 1,
+                "fields": [{"id": "F_status", "name": "Status", "dataType": "SINGLE_SELECT",
+                            "options": [{"id": "O_1", "name": github_texts[1], "color": "GRAY", "description": ""}]},
+                           {"id": "F_macchina", "name": "Macchina", "dataType": "TEXT"}],
+                "items": [{"id": "PVTI_1", "type": "ISSUE", "content": issue["node_id"],
+                           "values": {"F_status": {"singleSelectOptionId": "O_1"},
+                                      "F_macchina": {"text": github_texts[0]}}}]}]}))
+        for patch in (mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
+                                                   "TOLLGATE_FAKEGH_DATA": str(data),
+                                                   "TOLLGATE_FAKEGH_LOG": str(log)}),
+                      mock.patch.object(ghops, "_sleep", lambda seconds: None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV):
+            os.environ.pop(name, None)
+        cl = ghops.Clients(cs.state, ghcli.Secret(TOKEN), tmp, 30, {})
+        target = ghops.Target("prova", "flow", REPO, 12, row["key"])
+        result = ghops.OPS["align"].run(cl, target, payload)
+        self.assertEqual(result, {"differences": ["status_moved", "other_machine"]})
+        item = ghqueue.QueueItem(row["id"], "align", row["key"], REPO, 12, cs.work, payload, row["rev"], "pending",
+                                 0, row["next_at"], None)
+        with db.tx(cs.conn):
+            differences = boards.apply_align(cs.conn, item, result, now=cs.now)
+        self.assertEqual(differences, [{"code": "status_moved", "action": "reported"},
+                                       {"code": "other_machine", "action": "reported"}])
+        shown = json.dumps([result, differences], ensure_ascii=False) + "\n".join(
+            r["value"] for r in self.rows("SELECT value FROM meta WHERE key LIKE 'board_%'"))
+        self.assertIn("other_machine", shown)
+        self.assertFalse([t for t in [*canaries, *github_texts] if t in shown], "testo di GitHub nello stato")
 
     def test_submit_forbidden_without_work(self):
         # F6 (decisione 10): un payload rifiutato con un `work` che non c'è più registra lo `skipped` senza lavoro;
@@ -527,9 +610,10 @@ class CanaryTest(unittest.TestCase):
         self.assertEqual(board_cli.sync(cs.state, out=out, err=err), 0, err.getvalue())
         # Controllo positivo: il test passa davvero dallo svuotamento, e ogni voce pulita è arrivata a GitHub.
         clean_rows = self.rows("SELECT kind, state FROM gh_queue WHERE issue = 12 ORDER BY id")
-        self.assertEqual([(r["kind"], r["state"]) for r in clean_rows], [(k, "done") for k in CLEAN])
+        self.assertEqual([(r["kind"], r["state"]) for r in clean_rows],
+                         [(k, "done" if k in GITHUB_CLEAN else "pending") for k in CLEAN])
         sent = [json.loads(line) for line in log.read_text().splitlines()]
-        self.assertGreaterEqual(len(sent), len(CLEAN))
+        self.assertGreaterEqual(len(sent), len(GITHUB_CLEAN))
         shown = json.dumps([[e["argv"], e.get("inputs", [])] for e in sent], ensure_ascii=False)
         self.assertIn("Bacheca", shown)
         leaked = [name for name, v in [*cs.canaries.items(), ("token", TOKEN), ("shape", TOKEN_SHAPE)] if v in shown]
@@ -543,7 +627,57 @@ class CanaryTest(unittest.TestCase):
         for d in refused.values():
             self.assertEqual((d["reason"], d["attempts"], d["error_class"]), ("forbidden", 0, None))
             self.assertTrue(d["problems"])
-        self.assertIn(f"{len(CLEAN)} scritte, 0 da riprovare, {len(planted)} abbandonate", out.getvalue())
+        self.assertIn(f"{len(GITHUB_CLEAN)} scritte, 0 da riprovare, {len(planted)} abbandonate", out.getvalue())
+
+    def test_notify_canaries(self):
+        """L'avviso su Telegram (decisione 29): i campi sono numeri ed elenchi chiusi, un canarino al loro posto non
+        entra in coda; il testo composto passa da `check_text` prima dell'invio (un canarino o la forma di una chiave
+        → `rejected`, nessun `sendMessage`); quello pulito esce senza canarini né token."""
+        from tests.helpers import no_network, telegram_calls, telegram_fake, telegram_files
+        from tollgate_analysis import boardview
+        from tollgate_core import ghdrain
+        cs = self.cs
+        self.enterContext(no_network())
+        telegram_files(self)
+        fake = telegram_fake(self)
+        hostile = {"worktree": cs.worktree, "home": cs.home + "/x", "host": f"pronto su {cs.host}",
+                   "user": f"da {cs.user}", "token": TOKEN_SHAPE}
+        for name in outbound.KINDS["notify"].fields:
+            for what, value in hostile.items():
+                with self.subTest(field=name, canary=what):
+                    result = self.submit("notify", {**CLEAN["notify"], name: value})
+                    self.assertEqual((result.outcome, result.key), ("skipped", None))
+        self.assertEqual(self.rows("SELECT count(*) FROM gh_queue")[0][0], 0)
+        clock_now = [cs.now]
+
+        def loop():
+            return ghdrain.notify_loop(cs.state, now_fn=lambda: clock_now[0],
+                                       sleep_fn=lambda s: clock_now.__setitem__(0, clock_now[0] + timedelta(seconds=s)),
+                                       spawn=lambda argv: self.fail("successore avviato"))
+        # Una domanda vera del lavoro: l'episodio e il turno dell'utente.
+        events.record_event(cs.conn, "stop_asked", {"tool_use_id": "toolu_1", "questions": []}, now=cs.now,
+                            session="sessione-prova", work=cs.work)
+        episode = cs.conn.execute("SELECT max(seq) FROM events").fetchone()[0]
+        payload = {"issue": 12, "reason": "decision", "episode": episode}
+        for what, value in hostile.items():
+            with self.subTest(text=what):
+                clock_now[0] = cs.now
+                self.assertEqual(self.submit("notify", payload, not_before=cs.now).outcome, "queued")
+                with mock.patch.object(boardview, "notify_text", lambda *a, v=value: f"tollgate: {v}"):
+                    result = loop()
+                self.assertEqual((result.sent, result.abandoned), (0, 1))
+                self.assertEqual(self.rows("SELECT error_class FROM gh_queue")[0][0], "rejected")
+                cs.conn.execute("DELETE FROM gh_queue")
+        self.assertEqual(telegram_calls(fake), [])
+        clock_now[0] = cs.now
+        self.assertEqual(self.submit("notify", payload, not_before=cs.now).outcome, "queued")
+        self.assertEqual(loop().sent, 1)
+        [call] = telegram_calls(fake)
+        shown = json.dumps(call, ensure_ascii=False)
+        self.assertEqual(call["body"]["text"],
+                         "tollgate: aspetta una tua decisione: https://github.com/prova/flow/issues/12")
+        leaked = [name for name, v in [*cs.canaries.items(), ("token", TOKEN), ("shape", TOKEN_SHAPE)] if v in shown]
+        self.assertEqual(leaked, [], "un canarino è arrivato a Telegram")
 
     def test_local_remote_skipped(self):
         for key in ("/tmp/x/remote", "gitlab.com/o/r", "github.com/o", str(Path(self.cs.worktree) / "origin.git")):

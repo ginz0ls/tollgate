@@ -1,5 +1,6 @@
 import contextlib
 import http.client  # noqa: F401
+import json
 import os
 import shutil
 import socket
@@ -66,6 +67,50 @@ def board_token(test, *, mode: int = 0o600) -> Path:
     patch.start()
     test.addCleanup(patch.stop)
     return token
+
+
+def bot_key() -> str:
+    """La chiave del bot dei test, costruita a pezzi: mai una forma di chiave come letterale."""
+    return "123456" + ":" + "A" * 34
+
+
+TG_CHAT_ID = "424242"
+
+
+def telegram_files(test) -> tuple[Path, Path]:
+    """La chiave del bot (`bot_key()`) e la chat (`424242`) dei test, solo nelle variabili di test
+    (`TOLLGATE_TG_BOT_FILE`, `TOLLGATE_TG_CHAT_FILE`), in una cartella temporanea 0700: mai i file
+    veri. Dà i due percorsi; chiude tutto con `addCleanup`."""
+    from tollgate_core import boardtoken
+    conf = Path(tempfile.mkdtemp(prefix="tollgate-tg-"))
+    test.addCleanup(shutil.rmtree, conf, ignore_errors=True)
+    os.chmod(conf, 0o700)
+    key, chat = conf / boardtoken.TG_BOT.name, conf / boardtoken.TG_CHAT.name
+    for path, value in ((key, bot_key()), (chat, TG_CHAT_ID)):
+        path.write_text(value + "\n")
+        os.chmod(path, 0o600)
+    patch = mock.patch.dict(os.environ, {boardtoken.TG_BOT.env: str(key),
+                                         boardtoken.TG_CHAT.env: str(chat)})
+    patch.start()
+    test.addCleanup(patch.stop)
+    return key, chat
+
+
+def telegram_fake(test, **data) -> Path:
+    """Il finto Telegram a file (`TOLLGATE_TG_FAKE`) con la chiave dei test e `data` (`fail`,
+    `updates`); dà il file, il cui campo `calls` registra ogni chiamata."""
+    tmp = Path(tempfile.mkdtemp(prefix="tollgate-tgfake-"))
+    test.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    fake = tmp / "telegram.json"
+    fake.write_text(json.dumps({"bot": bot_key(), **data}))
+    patch = mock.patch.dict(os.environ, {"TOLLGATE_TG_FAKE": str(fake)})
+    patch.start()
+    test.addCleanup(patch.stop)
+    return fake
+
+
+def telegram_calls(fake: Path) -> list[dict]:
+    return json.loads(fake.read_text()).get("calls", [])
 
 
 class TempState:

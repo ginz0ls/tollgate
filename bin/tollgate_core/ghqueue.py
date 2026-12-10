@@ -3,18 +3,26 @@
 Una voce ha una chiave (`item_key`: una chiave = una cosa su GitHub) e resta nella tabella per sempre. Il tipo dice
 come si comporta una seconda richiesta con la stessa chiave (`outbound.KINDS`, `upsert`): `keep` non fa niente,
 `replace` sostituisce il payload e fa crescere `rev`, così `mark_done` con il `rev` letto prima della chiamata non
-chiude una voce sostituita nel frattempo (la riga tiene il suo `id`). Le voci dello stesso lavoro (`repo_key`,
-`issue`; `issue` nullo è il gruppo del repo) partono in ordine di `id`: la prima voce `pending` non scaduta ferma le
-altre del suo gruppo, non gli altri gruppi (`due`). Una voce di un tipo che questa versione non conosce (fuori da
-`outbound.KINDS`, scritta da una versione più nuova) si tiene: `due` non la dà e ferma il suo gruppo, senza
-tentativi (decisione 11). Un fallimento conta un tentativo e fissa l'attesa (`RETRY_DELAYS_S`); all'ottavo, o al
-terzo se l'ultimo è `rejected`, la voce è abbandonata. Dell'errore resta solo la classe, mai il testo. Chiusura,
+chiude una voce sostituita nel frattempo (la riga tiene il suo `id`). Le voci dello stesso gruppo (`group_of`: il
+lavoro, `repo_key` e `issue`, con `issue` nullo per il gruppo del repo, e il canale) partono in ordine di `id`: la
+prima voce `pending` non scaduta ferma le altre del suo gruppo, non gli altri gruppi (`due`). Il canale (C4b,
+decisione 24) è quello del tipo (`outbound.Kind.channel`): `due` dà solo le voci `github` (lo svuotatore), quelle
+`telegram` le sceglie il notificatore. Una voce di un tipo che questa versione non conosce (fuori da
+`outbound.KINDS`, scritta da una versione più nuova) conta come `github` e si tiene: `due` non la dà e ferma il suo
+gruppo, senza tentativi (decisione 11). Un tipo di `HOLD_WHILE_PENDING` aspetta, senza fermare il suo gruppo e senza
+tentativi, finché nel gruppo c'è una voce `pending` dei tipi elencati (O2, decisione 22). Un fallimento conta un
+tentativo e fissa l'attesa (`RETRY_DELAYS_S`); all'ottavo, o al terzo se l'ultimo è `rejected`, la voce è
+abbandonata. Dell'errore resta solo la classe, mai il testo. Chiusura,
 fallimento e abbandono scrivono solo su una voce `pending`: una voce chiusa o abbandonata la riapre solo una
-sostituzione con un payload diverso o `retry`. La chiave si calcola solo con `item_key`, mai a mano.
+sostituzione con un payload diverso, `retry` o `reopen` (O1: lo svuotatore riapre una voce chiusa dopo il successo
+di un'altra, decisione 22). La chiave si calcola solo con `item_key`, mai a mano.
+
+Il «prima» di una voce (C4b, decisione 21: com'era su GitHub prima di scrivere) sta in `meta` sotto `PREP_PREFIX` +
+chiave: lo scrive `set_prep` (lo svuotatore, prima della scrittura), lo legge `prep`, lo toglie `clear_prep`.
 
 Il blocco (`rate_limit`, `auth`, `auth_agent`) sta in `meta` sotto `BLOCK_KEY`: lo leggono e lo scrivono solo
-`block`, `set_block` e `clear_block`. `summary` e `result` fanno solo `SELECT` (le chiamano anche i controlli, con il
-DB in sola lettura), come `peek`.
+`block`, `set_block` e `clear_block`. `summary`, `prep` e `result` fanno solo `SELECT` (le chiamano anche i
+controlli, con il DB in sola lettura), come `peek`.
 
 L'unico ingresso della coda è `submit`: spento (`off`, niente evento), remoto che non è di github.com (`skipped`,
 niente evento), poi il filtro (`outbound.normalize` una volta, `outbound.check`, e un payload rifiutato registra un
@@ -28,6 +36,7 @@ from __future__ import annotations
 import getpass
 import json
 import socket
+from collections import Counter
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -46,6 +55,10 @@ BLOCK_KEY = "gh_block"
 BLOCK_REASONS = ("rate_limit", "auth", "auth_agent")
 UPSERTS = ("keep", "replace")
 FOREIGN_PREFIX = "board_foreign:"
+PREP_PREFIX = "gh_prep:"
+# O2 (decisione 22): tipo -> tipi che, `pending` nel suo gruppo, lo trattengono. `align` aspetta le scritture della
+# scheda del lavoro (decisione 26: legge la scheda dopo averla scritta, nello stesso svuotamento); C5 aggiunge le sue.
+HOLD_WHILE_PENDING: dict[str, tuple[str, ...]] = {"align": ("field_value",)}
 # Il risultato di una voce chiusa senza invio perché il repo è di un altro account (decisione 18).
 FOREIGN_RESULT = {"sent": False, "reason": "foreign"}
 _OFF_REASONS = {"absent": "no_token", "unsafe": "unsafe_token"}
@@ -104,35 +117,59 @@ def item_key(kind: str, repo_key: str, issue: int | None, payload: dict) -> str:
     return "|".join(parts)
 
 
+def channel_of(kind: str) -> str:
+    """Il canale del tipo; un tipo sconosciuto conta come `github` (decisione 24)."""
+    spec = KINDS.get(kind)
+    return spec.channel if spec is not None else "github"
+
+
+def group_of(kind: str, repo_key: str, issue: int | None) -> tuple:
+    """Il gruppo di una voce: (`repo_key`, `issue`, canale). L'ordine per `id` vale solo dentro un gruppo."""
+    return (repo_key, issue, channel_of(kind))
+
+
+def _in_channel(channel: str) -> tuple[str, tuple]:
+    """La condizione SQL (con i parametri) sulle voci del canale: i tipi sconosciuti stanno con `github`."""
+    if channel not in outbound.CHANNELS:
+        raise ValueError(f"canale sconosciuto: {channel}")
+    if channel == "github":
+        others = tuple(name for name, spec in KINDS.items() if spec.channel != "github")
+        return f"kind NOT IN ({', '.join('?' * len(others))})", others
+    mine = tuple(name for name, spec in KINDS.items() if spec.channel == channel)
+    return f"kind IN ({', '.join('?' * len(mine))})", mine
+
+
 def _dump(payload: dict) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
 def _enqueue(conn, kind: str, repo_key: str, issue: int | None, payload: dict, *, work: int | None,
-             upsert: str, key: str, now) -> str:
-    """`queued` (voce nuova), `kept` (niente da fare) o `replaced`. La chiama solo `submit`, dopo il filtro."""
+             upsert: str, key: str, now, not_before=None) -> str:
+    """`queued` (voce nuova), `kept` (niente da fare) o `replaced`. La chiama solo `submit`, dopo il filtro. Una voce
+    nuova o sostituita parte da `not_before`, se c'è, altrimenti subito."""
     if upsert not in UPSERTS:
         raise ValueError(f"upsert sconosciuto: {upsert}")
     data, at = _dump(payload), clock.fmt(now)
+    start = at if not_before is None else clock.fmt(not_before)
     with tx(conn):
         row = conn.execute("SELECT id, payload, state FROM gh_queue WHERE key = ?", (key,)).fetchone()
         if row is None:
             conn.execute(
                 "INSERT INTO gh_queue (kind, key, repo_key, issue, work, payload, state, next_at, created_at, "
                 "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-                (kind, key, repo_key, issue, work, data, at, at, at))
+                (kind, key, repo_key, issue, work, data, start, at, at))
             return "queued"
         # Lo stesso payload non cambia niente, in qualunque stato: un valore che GitHub rifiuta, ripetuto a ogni
         # hook, lascia la voce abbandonata.
         if upsert == "keep" or row["payload"] == data:
             return "kept"
-        # Vale l'ultimo valore: tutti i suoi tentativi, e parte subito. Dopo un guasto passeggero la classe resta
-        # (F4, decisione 10): GitHub può aver applicato la chiamata senza mostrarla, e la prima attesa di una
-        # creazione (`ghdrain._held_by_first_wait`, da `updated_at`) riparte da questa sostituzione.
+        # Vale l'ultimo valore: tutti i suoi tentativi, e parte subito (o da `not_before`). Dopo un guasto passeggero
+        # la classe resta (F4, decisione 10): GitHub può aver applicato la chiamata senza mostrarla, e la prima attesa
+        # di una creazione (`ghdrain._held_by_first_wait`, da `updated_at`) riparte da questa sostituzione.
         conn.execute(
             "UPDATE gh_queue SET payload = ?, rev = rev + 1, work = ?, state = 'pending', attempts = 0, "
             "error_class = CASE WHEN error_class = 'transient' THEN error_class END, next_at = ?, updated_at = ? "
-            "WHERE id = ?", (data, work, at, at, row["id"]))
+            "WHERE id = ?", (data, work, start, at, row["id"]))
         return "replaced"
 
 
@@ -155,13 +192,14 @@ def _whole(value, low: int) -> bool:
 
 
 def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payload: dict, *, work: int | None,
-           now, session: str | None = None) -> SubmitResult:
+           now, session: str | None = None, not_before=None) -> SubmitResult:
     """L'unico ingresso della coda. `issue` è il lavoro (gruppo, ordine, chiave), i numeri del payload sono i
     bersagli su GitHub. Un tipo sconosciuto, un `issue` che non è `None` o un intero ≥ 0, un `work` che non è `None` o
     un intero > 0 danno `ValueError`, anche da spento. Senza token presente o con `[board] enabled = false` dà `off`;
     un `repo_key` che non è di github.com dà `skipped`; nei due casi niente riga e niente evento (D23). Un payload che
     il filtro rifiuta dà `skipped` con i problemi e un evento `sync` `skipped`/`forbidden` a ogni chiamata, mai il
-    valore; senza lavoro se `work` non c'è più (F6, decisione 10)."""
+    valore; senza lavoro se `work` non c'è più (F6, decisione 10). Con `not_before` (un `datetime`) una voce nuova o
+    sostituita parte non prima di allora (C4b, decisione 23); una `kept` non cambia."""
     spec = KINDS.get(kind)
     if spec is None:
         raise ValueError(f"tipo di voce sconosciuto: {kind}")
@@ -185,18 +223,21 @@ def submit(conn, state, cfg, kind: str, repo_key: str, issue: int | None, payloa
             record_event(conn, "sync", data, now=now, session=session)
         return SubmitResult("skipped", None, problems)
     key = item_key(kind, repo_key, issue, clean)
-    outcome = _enqueue(conn, kind, repo_key, issue, clean, work=work, upsert=spec.upsert, key=key, now=now)
+    outcome = _enqueue(conn, kind, repo_key, issue, clean, work=work, upsert=spec.upsert, key=key, now=now,
+                       not_before=not_before)
     return SubmitResult(outcome, key)
 
 
-def broken(conn) -> list[tuple[int, int]]:
-    """`(id, rev)` delle voci `pending` di un tipo conosciuto il cui payload non si legge come oggetto JSON (anche
-    vuoto): `due` non le dà mai e fermano il loro gruppo, lo svuotatore le abbandona. Una voce di un tipo sconosciuto
-    resta com'è, anche illeggibile (decisione 11). Solo `SELECT`."""
+def broken(conn, channel: str = "github") -> list[tuple[int, int]]:
+    """`(id, rev)` delle voci `pending` del canale, di un tipo conosciuto, il cui payload non si legge come oggetto
+    JSON (anche vuoto): `due` non le dà mai e fermano il loro gruppo, chi manda quel canale le abbandona. Una voce di
+    un tipo sconosciuto resta com'è, anche illeggibile (decisione 11). Solo `SELECT`."""
+    if channel not in outbound.CHANNELS:
+        raise ValueError(f"canale sconosciuto: {channel}")
     out = []
     for row in conn.execute("SELECT id, kind, rev, payload FROM gh_queue WHERE state = 'pending' "
                             "ORDER BY id").fetchall():
-        if row["kind"] not in KINDS:
+        if row["kind"] not in KINDS or KINDS[row["kind"]].channel != channel:
             continue
         try:
             if not row["payload"]:
@@ -208,15 +249,25 @@ def broken(conn) -> list[tuple[int, int]]:
 
 
 def _due_rows(conn, now, force: bool) -> list[tuple]:
-    """(riga, payload) delle voci da mandare adesso. Una voce con il payload illeggibile o di un tipo sconosciuto
-    (decisione 11, anche sotto `force`) resta la testa ferma del suo gruppo, come una non scaduta: non ferma gli altri
-    gruppi e non fa sollevare chi conta. `due`, `summary` e quindi `kick` dicono lo stesso."""
+    """(riga, payload) delle voci `github` da mandare adesso. Una voce con il payload illeggibile o di un tipo
+    sconosciuto (decisione 11, anche sotto `force`) resta la testa ferma del suo gruppo, come una non scaduta: non
+    ferma gli altri gruppi e non fa sollevare chi conta. Una voce trattenuta da O2 (`HOLD_WHILE_PENDING`) non c'è e
+    non ferma niente, scaduta o no. `due`, `summary` e quindi `kick` dicono lo stesso."""
     at = clock.fmt(now)
+    rows = [row for row in conn.execute(f"SELECT {_COLUMNS} FROM gh_queue WHERE state = 'pending' "
+                                        "ORDER BY id").fetchall()
+            if channel_of(row["kind"]) == "github"]
+    # O2: quante voci `pending` di ogni tipo ha ogni gruppo; una voce non trattiene sé stessa.
+    waiting: dict[tuple, Counter] = {}
+    for row in rows:
+        waiting.setdefault(group_of(row["kind"], row["repo_key"], row["issue"]), Counter())[row["kind"]] += 1
     stopped: set[tuple] = set()
     out = []
-    for row in conn.execute(f"SELECT {_COLUMNS} FROM gh_queue WHERE state = 'pending' ORDER BY id").fetchall():
-        group = (row["repo_key"], row["issue"])
+    for row in rows:
+        group = group_of(row["kind"], row["repo_key"], row["issue"])
         if group in stopped:
+            continue
+        if any(waiting[group][k] > (k == row["kind"]) for k in HOLD_WHILE_PENDING.get(row["kind"], ())):
             continue
         if row["kind"] not in KINDS or (not force and row["next_at"] > at):
             stopped.add(group)
@@ -231,15 +282,32 @@ def _due_rows(conn, now, force: bool) -> list[tuple]:
 
 
 def due(conn, *, now, force: bool = False) -> list[QueueItem]:
-    """Le voci da mandare adesso, in ordine di `id`. In ogni gruppo partono le voci `pending` fino alla prima non
-    scaduta (`force` ignora le attese), illeggibile o di un tipo sconosciuto: quella ferma le altre del suo gruppo."""
+    """Le voci del canale `github` da mandare adesso, in ordine di `id`. In ogni gruppo partono le voci `pending` fino
+    alla prima non scaduta (`force` ignora le attese), illeggibile o di un tipo sconosciuto: quella ferma le altre del
+    suo gruppo. Una voce trattenuta da O2 aspetta senza fermarle."""
     return [QueueItem(row["id"], row["kind"], row["key"], row["repo_key"], row["issue"], row["work"], payload,
                       row["rev"], row["state"], row["attempts"], row["next_at"], row["error_class"])
             for row, payload in _due_rows(conn, now, force)]
 
 
+def next_notify(conn) -> QueueItem | None:
+    """La voce del canale `telegram` `pending` con il `next_at` più vicino, di un tipo conosciuto e con il payload
+    leggibile (decisione 23, N3): nessun ordine per gruppo, e una voce `github` ferma non la trattiene. Le illeggibili
+    le dà `broken(conn, "telegram")`. Solo `SELECT`."""
+    where, params = _in_channel("telegram")
+    for row in conn.execute(f"SELECT {_COLUMNS} FROM gh_queue WHERE state = 'pending' AND {where} "
+                            "ORDER BY next_at, id", params).fetchall():
+        try:
+            payload = load_json(row["payload"], "gh_queue.payload", dict)
+        except DbError:
+            continue
+        return QueueItem(row["id"], row["kind"], row["key"], row["repo_key"], row["issue"], row["work"], payload,
+                         row["rev"], row["state"], row["attempts"], row["next_at"], row["error_class"])
+    return None
+
+
 def _row(conn, ident: int):
-    row = conn.execute("SELECT id, attempts, state FROM gh_queue WHERE id = ?", (ident,)).fetchone()
+    row = conn.execute("SELECT id, attempts, state, rev FROM gh_queue WHERE id = ?", (ident,)).fetchone()
     if row is None:
         raise ValueError(f"voce {ident} inesistente nella coda")
     return row
@@ -255,14 +323,15 @@ def mark_done(conn, ident: int, rev: int, result: dict, *, now) -> bool:
         return cur.rowcount == 1
 
 
-def mark_failed(conn, ident: int, error_class: str, *, now, count: bool = True) -> str:
-    """`retry`, `abandoned`, o `ignored` su una voce non `pending` (nessuna scrittura). Con `count` falso (limite di
-    frequenza, accesso negato, rete assente sotto `force`) scrive solo la classe: niente tentativo, niente attesa,
-    mai un abbandono. Una classe fuori elenco la rifiuta il `CHECK` della tabella (`IntegrityError`)."""
+def mark_failed(conn, ident: int, error_class: str, *, now, count: bool = True, rev: int | None = None) -> str:
+    """`retry`, `abandoned`, o `ignored` su una voce non `pending` o, con `rev` dato, sostituita dopo la lettura
+    (decisione 23, N4 bis: un fallimento non sposta l'attesa di un valore nuovo), senza scrivere niente. Con `count`
+    falso (limite di frequenza, accesso negato, rete assente sotto `force`) scrive solo la classe: niente tentativo,
+    niente attesa, mai un abbandono. Una classe fuori elenco la rifiuta il `CHECK` della tabella (`IntegrityError`)."""
     at = clock.fmt(now)
     with tx(conn):
         row = _row(conn, ident)
-        if row["state"] != "pending":
+        if row["state"] != "pending" or (rev is not None and row["rev"] != rev):
             return "ignored"
         if not count:
             conn.execute("UPDATE gh_queue SET error_class = ?, updated_at = ? WHERE id = ?",
@@ -292,15 +361,49 @@ def abandon(conn, ident: int, *, now, rev: int | None = None) -> bool:
 
 
 def retry(conn, ident: int | None, *, now) -> int:
-    """Rimette in attesa la voce abbandonata `ident` (o, con `None`, tutte), da subito e con zero tentativi. Dà
-    quante voci ha rimesso in attesa."""
+    """Rimette in attesa la voce abbandonata `ident`, di qualunque canale (o, con `None`, tutte quelle del canale
+    `github`: decisione 24), da subito e con zero tentativi. Dà quante voci ha rimesso in attesa."""
     at = clock.fmt(now)
     sql = ("UPDATE gh_queue SET state = 'pending', attempts = 0, error_class = NULL, next_at = ?, updated_at = ? "
            "WHERE state = 'abandoned'")
     with tx(conn):
         if ident is None:
-            return conn.execute(sql, (at, at)).rowcount
+            where, params = _in_channel("github")
+            return conn.execute(f"{sql} AND {where}", (at, at, *params)).rowcount
         return conn.execute(sql + " AND id = ?", (at, at, ident)).rowcount
+
+
+def reopen(conn, key: str, *, now, include_abandoned: bool = False) -> bool:
+    """Rimette in attesa la voce `key` chiusa (`done`; con `include_abandoned` anche abbandonata): `pending`, zero
+    tentativi, nessuna classe, `rev` nuovo (per lo svuotatore è una voce non provata, O3) e da subito. Una voce
+    `pending`, o che non c'è, resta com'è. Si unisce alla transazione aperta (O1, decisione 22). Dice se l'ha fatto."""
+    at = clock.fmt(now)
+    states = ("done", "abandoned") if include_abandoned else ("done",)
+    with tx(conn):
+        cur = conn.execute(
+            "UPDATE gh_queue SET state = 'pending', attempts = 0, error_class = NULL, rev = rev + 1, next_at = ?, "
+            f"updated_at = ? WHERE key = ? AND state IN ({', '.join('?' * len(states))})", (at, at, key, *states))
+        return cur.rowcount == 1
+
+
+def prep(conn, key: str) -> dict | None:
+    """Il «prima» salvato per la voce `key` (decisione 21), o `None` senza; un valore illeggibile vale come assente
+    (lo svuotatore lo rilegge). Solo `SELECT`."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (PREP_PREFIX + key,)).fetchone()
+    return None if row is None else _json_or_none(row["value"], f"meta.{PREP_PREFIX}")
+
+
+def set_prep(conn, key: str, value: dict) -> None:
+    """Salva il «prima» della voce `key`, in una transazione sua (prima della scrittura su GitHub)."""
+    if not isinstance(value, dict):
+        raise ValueError("il «prima» di una voce è un oggetto")
+    with tx(conn):
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (PREP_PREFIX + key, _dump(value)))
+
+
+def clear_prep(conn, key: str) -> None:
+    with tx(conn):
+        conn.execute("DELETE FROM meta WHERE key = ?", (PREP_PREFIX + key,))
 
 
 def set_foreign(conn, repo_key: str, *, now) -> None:
@@ -425,23 +528,36 @@ def summary_without_db(*, token: str) -> dict:
     blocco, lo stato viene solo dal token. Non apre e non crea niente."""
     state, reason = _token_state(token)
     return {"state": state, "reason": reason, "until": None, "pending": 0, "due": 0, "abandoned": 0,
-            "last_done_at": None}
+            "last_done_at": None, "notify": {"pending": 0, "abandoned": 0}}
 
 
 def summary(conn, *, now, token: str) -> dict:
-    """Lo stato della coda per la fotografia e i comandi (decisione 21); `token` è lo stato di `boardtoken.status`
-    (`present`, `absent`, `unsafe`). Senza token la coda è `off` e il blocco non interessa (D23). Solo `SELECT`."""
+    """Lo stato della coda per la fotografia e i comandi (decisione 21 di C4a); `token` è lo stato di
+    `boardtoken.status` (`present`, `absent`, `unsafe`). Senza token la coda è `off` e il blocco non interessa (D23).
+    `pending`, `due`, `abandoned` e `last_done_at` sono del canale `github`; `notify` conta le voci `telegram`
+    (C4b, decisione 24), e tra le abbandonate solo quelle di un lavoro ancora aperto: un avviso perso di un lavoro
+    chiuso non serve più a nessuno, e senza questo la riga d'avvio non sparirebbe mai (minore 58). Solo `SELECT`."""
     state, reason = _token_state(token)
     until = None
-    counts = dict(conn.execute(
-        "SELECT state, count(*) FROM gh_queue WHERE state IN ('pending', 'abandoned') GROUP BY state").fetchall())
-    # L'ultima scritta riuscita: una voce chiusa senza invio (repo di un altro account) non conta.
-    last_done = conn.execute("SELECT max(updated_at) FROM gh_queue WHERE state = 'done' AND result IS NOT ?",
-                             (_dump(FOREIGN_RESULT),)).fetchone()[0]
+    counts = {"github": {}, "telegram": {}}
+    for row in conn.execute("SELECT kind, state, count(*) AS n FROM gh_queue WHERE state IN ('pending', 'abandoned') "
+                            "GROUP BY kind, state").fetchall():
+        mine = counts.setdefault(channel_of(row["kind"]), {})
+        mine[row["state"]] = mine.get(row["state"], 0) + row["n"]
+    # L'ultima scritta riuscita su GitHub: una voce chiusa senza invio (repo di un altro account) non conta.
+    where, params = _in_channel("github")
+    last_done = conn.execute(f"SELECT max(updated_at) FROM gh_queue WHERE state = 'done' AND result IS NOT ? "
+                             f"AND {where}", (_dump(FOREIGN_RESULT), *params)).fetchone()[0]
+    where, params = _in_channel("telegram")
+    lost = conn.execute(f"SELECT count(*) FROM gh_queue AS q WHERE state = 'abandoned' AND {where} AND EXISTS "
+                        f"(SELECT 1 FROM work_items AS w WHERE w.id = q.work AND w.phase <> 'closed')",
+                        params).fetchone()[0]
+    notify = {"pending": counts["telegram"].get("pending", 0), "abandoned": lost}
     if state == "on":
         active = active_block(conn, now=now)
         if active is not None:
             state, reason, until = "blocked", active.get("reason"), active.get("until")
-    return {"state": state, "reason": reason, "until": until, "pending": counts.get("pending", 0),
-            "due": len(_due_rows(conn, now, False)), "abandoned": counts.get("abandoned", 0),
-            "last_done_at": last_done}
+    github = counts["github"]
+    return {"state": state, "reason": reason, "until": until, "pending": github.get("pending", 0),
+            "due": len(_due_rows(conn, now, False)), "abandoned": github.get("abandoned", 0),
+            "last_done_at": last_done, "notify": notify}

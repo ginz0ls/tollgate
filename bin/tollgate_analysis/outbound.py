@@ -3,8 +3,9 @@
 Un tipo (`Kind`) dichiara i campi del payload con il loro tipo, quelli obbligatori, quelli che formano la chiave
 della voce (`ghqueue.item_key`) e come si comporta una seconda richiesta con la stessa chiave (`upsert`): `replace`
 vale l'ultimo stato (bozze, valori dei campi, assegnatari: assegnare e togliere sono un solo tipo con una sola
-chiave), `keep` non rifà una creazione. Ogni tipo ha la sua operazione in `ghops.OPS`. C4b e C5 aggiungono qui i
-loro tipi, senza migrazione.
+chiave), `keep` non rifà una creazione. Il canale (`channel`, uno di `CHANNELS`; C4b, decisione 24) dice chi manda
+la voce: `github` lo svuotatore, con la sua operazione in `ghops.OPS`; `telegram` il notificatore. C4b e C5
+aggiungono qui i loro tipi, senza migrazione.
 
 Il filtro (decisione 19; progetto di C, sezione 7: niente di delicato su GitHub) è puro: `normalize` spegne menzioni
 e commenti HTML (`prbody.defuse`, una volta sola, in `ghqueue.submit`); `check` dà i problemi di un payload, ognuno
@@ -23,7 +24,7 @@ from datetime import date, datetime
 from types import MappingProxyType
 from typing import Mapping
 
-from .boardview import PHASE_LABELS
+from .boardview import COLUMNS, PHASE_LABELS
 from .prbody import defuse
 
 TITLE_MAX = 256
@@ -34,24 +35,30 @@ SYSTEM_ROOTS = ("home", "Users", "root", "tmp", "var", "etc", "usr", "opt", "mnt
                 "Volumes", "run", "proc", "dev", "nix", "snap")
 CODES = ("type", "field", "missing", "host", "abs_path", "url", "home", "user", "token", "control")
 VALUE_KINDS = ("text", "number", "date", "option")
+CHANNELS = ("github", "telegram")
 
 
 @dataclass(frozen=True)
 class Kind:
-    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `stamp`, `enum:<a>|<b>`, `value`),
-    in sola lettura come il resto del tipo. `stamp` è un minuto in ora UTC, `AAAA-MM-GG HH:MM` (C4b, decisione 6: la
-    forma di `boardview.minute`)."""
+    """`fields`: nome del campo -> tipo (`int`, `title`, `titles`, `text`, `date`, `stamp`, `machine`,
+    `enum:<a>|<b>`, `value`), in sola lettura come il resto del tipo. `stamp` è un minuto in ora UTC,
+    `AAAA-MM-GG HH:MM` (C4b, decisione 6: la forma di `boardview.minute`); `machine` l'id opaco di una macchina, otto
+    cifre esadecimali minuscole (decisione 25). `channel` è uno di `CHANNELS` (decisione 24)."""
     fields: Mapping[str, str]
     required: frozenset
     key_fields: tuple[str, ...]
     upsert: str
+    channel: str = "github"
 
     def __post_init__(self):
+        if self.channel not in CHANNELS:
+            raise ValueError(f"canale sconosciuto: {self.channel}")
         object.__setattr__(self, "fields", MappingProxyType(dict(self.fields)))
 
 
-def _kind(fields: dict[str, str], key_fields: tuple[str, ...], upsert: str, optional: tuple[str, ...] = ()) -> Kind:
-    return Kind(fields, frozenset(fields) - frozenset(optional), key_fields, upsert)
+def _kind(fields: dict[str, str], key_fields: tuple[str, ...], upsert: str, optional: tuple[str, ...] = (),
+          channel: str = "github") -> Kind:
+    return Kind(fields, frozenset(fields) - frozenset(optional), key_fields, upsert, channel)
 
 
 KINDS: dict[str, Kind] = {
@@ -64,7 +71,9 @@ KINDS: dict[str, Kind] = {
     "field_value": _kind({"project": "title", "target": "enum:issue|draft", "issue": "int", "field": "title",
                           "value": "value"}, ("project", "target", "issue", "field"), "replace",
                          optional=("issue",)),
-    "assignee": _kind({"issue": "int", "on": "enum:yes|no"}, ("issue",), "replace"),
+    # `episode` (C4b, decisione 21): l'episodio d'attesa che ha messo la voce; non è nella chiave.
+    "assignee": _kind({"issue": "int", "on": "enum:yes|no", "episode": "int"}, ("issue",), "replace",
+                      optional=("episode",)),
     "issue": _kind({"title": "title", "body": "text", "slot": "title"}, ("slot",), "keep"),
     "sub_issue": _kind({"parent": "int", "child": "int"}, ("parent", "child"), "keep"),
     "blocked_by": _kind({"issue": "int", "blocking": "int"}, ("issue", "blocking"), "keep"),
@@ -74,6 +83,16 @@ KINDS: dict[str, Kind] = {
     # attività, `tick` l'ultimo evento che non è `sync`.
     "repo_card": _kind({"main": "title", "repo": "title", "phase": "enum:" + "|".join(("", *PHASE_LABELS.values())),
                         "last": "stamp", "tick": "int"}, ("main",), "replace"),
+    # C4b (decisione 29): l'avviso su Telegram dopo 2 minuti d'attesa, uno per lavoro (la chiave è l'issue);
+    # `reason` è il turno mostrato, `episode` l'episodio d'attesa che l'ha messo. Il testo lo compone
+    # `boardview.notify_text` al momento dell'invio e passa da `check_text`.
+    "notify": _kind({"issue": "int", "reason": "enum:decision|user", "episode": "int"}, ("issue",), "replace",
+                    channel="telegram"),
+    # C4b (decisione 26): l'allineamento di un lavoro, uno per lavoro (la chiave è l'issue). `project` e `status` (la
+    # colonna che la scheda deve avere) solo per un lavoro con la scheda, `machine` solo per un lavoro rivendicato
+    # da questa macchina; `tick` l'ultimo evento che non è `sync`.
+    "align": _kind({"project": "title", "issue": "int", "status": "enum:" + "|".join(COLUMNS), "machine": "machine",
+                    "tick": "int"}, ("issue",), "replace", optional=("project", "status", "machine")),
 }
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.
@@ -92,10 +111,12 @@ _GITHUB_PREFIX = "https://github.com/"
 # il nome utente della macchina, quindi lì i nomi non si cercano.
 _GITHUB_OWNER_REPO = re.compile(r"https://github\.com/[A-Za-z0-9-]{1,39}(?:/[A-Za-z0-9._-]+)?(?=[/?#]|$)")
 _ABS_PATH = re.compile(r"~[/A-Za-z]|[A-Za-z]:[\\/]|\\\\[^\W_]|/(?i:" + "|".join(SYSTEM_ROOTS) + r")(?:/|$)")
-# Le forme dei token di GitHub, come `ghcli` (che questo modulo non importa): un test le tiene uguali.
-_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}")
+# Le forme dei token di GitHub e della chiave del bot di Telegram, come `ghcli` (che questo modulo
+# non importa): un test le tiene uguali.
+_TOKEN_SHAPE = re.compile(r"(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}|\d{5,}:[A-Za-z0-9_-]{30,}")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")
+_MACHINE = re.compile(r"[0-9a-f]{8}")
 _FIELD_NAME = re.compile(r"[a-z_][a-z0-9_]{0,63}")
 _REPO_KEY = re.compile(r"github\.com/([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,100})")
 
@@ -181,6 +202,8 @@ def _type_ok(typ: str, v) -> bool:
         return _stamp_ok(v)
     if typ == "value":
         return _value_ok(v)
+    if typ == "machine":
+        return isinstance(v, str) and _MACHINE.fullmatch(v) is not None
     if typ.startswith("enum:"):
         return isinstance(v, str) and v in typ[len("enum:"):].split("|")
     raise ValueError(f"tipo di campo sconosciuto: {typ}")
@@ -225,6 +248,12 @@ def _string_codes(text: str, forbidden: Forbidden) -> list[str]:
         if re.search(r"(?<![^\W_])" + re.escape(name) + r"(?![^\W_])", lowered):
             found.append(code)
     return found
+
+
+def check_text(text: str, forbidden: Forbidden) -> list[str]:
+    """I codici delle regole sulle stringhe per un testo che esce intero (l'avviso su Telegram, decisione 29), senza
+    doppioni, nell'ordine in cui si trovano. Lista vuota: il testo può uscire."""
+    return list(dict.fromkeys(_string_codes(text, forbidden)))
 
 
 def _strings(value):

@@ -598,23 +598,30 @@ class ManifestTest(unittest.TestCase):
         self.assertIn("statusline/ctx", text)
         self.assertIn("non modificare", text)
 
-    def test_setup_skill_runs_only_token_status(self):
-        """C4a, decisione 5: il passo del token esegue solo `board token status` e spiega il
-        resto; il token non passa mai dalla chat."""
+    def test_setup_skill_runs_only_status_commands(self):
+        """C4a, decisione 5, e C4b-2 (Task 15): il passo del token esegue solo `board token status`,
+        il passo degli avvisi solo `board telegram status`; il resto si spiega e lo lancia l'utente
+        in un suo terminale. Il token e la chiave del bot non passano mai dalla chat."""
         text = (ROOT / "skills" / "setup" / "SKILL.md").read_text()
         flat = " ".join(text.split())
         self.assertIn("<programma> board token status", flat)
+        self.assertIn("<programma> board telegram status", flat)
         self.assertIn("board token set", flat)
         for needle in ("mai incollare il token nella chat", "Tokens (classic)",
                        "gli scope `project` e `repo`", "accesso pieno",
-                       "coda ferma: token rifiutato", "Non eseguire altri comandi oltre a "
-                       "`board token status`"):
+                       "coda ferma: token rifiutato",
+                       "avvisi Telegram: attivi", "facoltativ", "«Telegram»", "docs/uso/bacheche.md",
+                       "Non incollare mai la chiave nella chat di Claude",
+                       "Non eseguire altri comandi oltre a `board token status` e "
+                       "`board telegram status` e non scrivere in `~/.claude/`"):
             self.assertIn(needle, flat)
         self.assertRegex(text, r"(?m)^5\. ")
-        # nessun altro comando del programma nella skill
+        self.assertRegex(text, r"(?m)^6\. ")
+        # nessun altro comando del programma nella skill: né `board telegram set` né `chat`
         calls = re.findall(r"<programma> ([a-z][a-z-]*(?: [a-z][a-z-]*)*)", text)
-        self.assertEqual({c for c in calls if not c.startswith("board token status")
-                          and not c.startswith("board token set")}, set())
+        allowed = ("board token status", "board token set", "board telegram status")
+        self.assertEqual({c for c in calls if not c.startswith(allowed)}, set())
+        self.assertNotIn("Non eseguire altri comandi oltre a `board token status` e non", flat)
 
     def test_plugin_and_marketplace_json(self):
         p = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
