@@ -1,0 +1,108 @@
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_boardview.FieldsTest.test_status_not_in_work_fields
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_boardview.DifferenceCodesTest
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (errors=1)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_outbound.KindsTest
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_outbound_canaries.py", line 75, in <module>
+    GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
+                                        ~~~~~~~~~~~~~~^^^
+KeyError: 'align'
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_outbound.FieldsTest
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_outbound_canaries.py", line 75, in <module>
+    GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
+                                        ~~~~~~~~~~~~~~^^^
+KeyError: 'align'
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_outbound.AlignKindTest
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_outbound_canaries.py", line 75, in <module>
+    GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
+                                        ~~~~~~~~~~~~~~^^^
+KeyError: 'align'
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_ghops.AlignTest
+----------------------------------------------------------------------
+Ran 2 tests in 0.003s
+
+FAILED (errors=2)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_ghops.TableTest
+----------------------------------------------------------------------
+Ran 4 tests in 13.320s
+
+FAILED (failures=1, errors=2)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_boards.RefreshTest.test_refresh_growing_work_gets_card
+----------------------------------------------------------------------
+Ran 1 test in 0.069s
+
+FAILED (errors=1)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_boards.MachineAlignTest
+----------------------------------------------------------------------
+Ran 11 tests in 0.713s
+
+FAILED (failures=1, errors=10)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_ghdrain.AlignDrainTest
+----------------------------------------------------------------------
+Ran 1 test in 0.017s
+
+FAILED (failures=1)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_board_cli.AlignCommandTest
+----------------------------------------------------------------------
+Ran 7 tests in 0.386s
+
+FAILED (errors=7)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_board_cli.QueueCommandsTest.test_retry_and_status_json
+----------------------------------------------------------------------
+Ran 1 test in 0.031s
+
+FAILED (errors=1)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_check_session.QueueLineTest.test_session_line_for_differences
+----------------------------------------------------------------------
+Ran 1 test in 0.109s
+
+FAILED (failures=1, errors=6)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_gh.PrWriteTest.test_flow_gh_error_redacted
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (failures=2)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_start.StartBoardTest
+----------------------------------------------------------------------
+Ran 2 tests in 1.374s
+
+FAILED (errors=2)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_adopt.AdoptBoardTest
+----------------------------------------------------------------------
+Ran 1 test in 0.765s
+
+FAILED (errors=1)
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_outbound_canaries.CanaryTest.test_clean_covers_every_kind
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_outbound_canaries.py", line 75, in <module>
+    GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
+                                        ~~~~~~~~~~~~~~^^^
+KeyError: 'align'
+exit 1
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_outbound_canaries.CanaryTest.test_align_canaries
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_outbound_canaries.py", line 75, in <module>
+    GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
+                                        ~~~~~~~~~~~~~~^^^
+KeyError: 'align'
+exit 1

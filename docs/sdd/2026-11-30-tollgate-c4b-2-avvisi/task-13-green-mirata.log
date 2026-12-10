@@ -1,0 +1,10 @@
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_notifier tests.test_ghdrain
+----------------------------------------------------------------------
+Ran 94 tests in 158.143s
+
+OK
+$ PYTHONWARNINGS=error::ResourceWarning python3.11 -B -m unittest tests.test_notifier tests.test_ghdrain
+----------------------------------------------------------------------
+Ran 94 tests in 157.417s
+
+OK

@@ -1,0 +1,7 @@
+$ PYTHONPATH=bin:. python3 -B -m unittest <i test del Task 14, stesso elenco del rosso>
+.............................................
+----------------------------------------------------------------------
+Ran 45 tests in 83.891s
+
+OK
+exit 0

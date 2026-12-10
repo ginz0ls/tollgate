@@ -1,0 +1,356 @@
+E.........................EEEEEEEEEEEEE...............FFFFF......................F..
+======================================================================
+ERROR: test_telegram (unittest.loader._FailedTest.test_telegram)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_telegram
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_telegram.py", line 19, in <module>
+    from tollgate_core import telegram
+ImportError: cannot import name 'telegram' from 'tollgate_core' (/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/bin/tollgate_core/__init__.py)
+
+
+======================================================================
+ERROR: test_chat_needs_tty_and_key (tests.test_board_cli.TelegramChatTest.test_chat_needs_tty_and_key)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 875, in test_chat_needs_tty_and_key
+    self.assertEqual(self.chat(AssertionError("ask chiamato"), tty=False), 1)
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_none_asks_to_write (tests.test_board_cli.TelegramChatTest.test_chat_none_asks_to_write) (n=0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 852, in test_chat_none_asks_to_write
+    self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_none_asks_to_write (tests.test_board_cli.TelegramChatTest.test_chat_none_asks_to_write) (n=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 852, in test_chat_none_asks_to_write
+    self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_none_asks_to_write (tests.test_board_cli.TelegramChatTest.test_chat_none_asks_to_write) (n=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 852, in test_chat_none_asks_to_write
+    self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_refuses_two_private_chats (tests.test_board_cli.TelegramChatTest.test_chat_refuses_two_private_chats)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 863, in test_chat_refuses_two_private_chats
+    self.assertEqual(self.chat(AssertionError("ask chiamato")), 1)
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_saves_and_sends_test (tests.test_board_cli.TelegramChatTest.test_chat_saves_and_sends_test) (answer='no')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 795, in test_chat_saves_and_sends_test
+    self.assertEqual(self.chat(answer), 1)
+                     ~~~~~~~~~^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_saves_and_sends_test (tests.test_board_cli.TelegramChatTest.test_chat_saves_and_sends_test) (answer='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 795, in test_chat_saves_and_sends_test
+    self.assertEqual(self.chat(answer), 1)
+                     ~~~~~~~~~^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_saves_and_sends_test (tests.test_board_cli.TelegramChatTest.test_chat_saves_and_sends_test) (answer='si')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 795, in test_chat_saves_and_sends_test
+    self.assertEqual(self.chat(answer), 1)
+                     ~~~~~~~~~^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_saves_and_sends_test (tests.test_board_cli.TelegramChatTest.test_chat_saves_and_sends_test) (answer=EOFError())
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 795, in test_chat_saves_and_sends_test
+    self.assertEqual(self.chat(answer), 1)
+                     ~~~~~~~~~^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_saves_and_sends_test (tests.test_board_cli.TelegramChatTest.test_chat_saves_and_sends_test) (answer=KeyboardInterrupt())
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 795, in test_chat_saves_and_sends_test
+    self.assertEqual(self.chat(answer), 1)
+                     ~~~~~~~~~^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_saves_and_sends_test (tests.test_board_cli.TelegramChatTest.test_chat_saves_and_sends_test)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 801, in test_chat_saves_and_sends_test
+    self.assertEqual(self.chat("sì"), 0, self.text())
+                     ~~~~~~~~~^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_chat_send_failure_after_save (tests.test_board_cli.TelegramChatTest.test_chat_send_failure_after_save)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 840, in test_chat_send_failure_after_save
+    self.assertEqual(self.chat("sì"), 1)
+                     ~~~~~~~~~^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 780, in chat
+    return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
+           ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.board_cli' has no attribute 'telegram_chat'. Did you mean: 'telegram_set'?
+
+======================================================================
+ERROR: test_telegram_commands_dispatch_without_db (tests.test_board_cli.TelegramCliTest.test_telegram_commands_dispatch_without_db) (sub='chat')
+D12: il ramo `telegram` di `cli._board` viene prima dell'apertura del DB.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/argparse.py", line 1951, in _parse_known_args2
+    namespace, args = self._parse_known_args(args, namespace, intermixed)
+                      ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2206, in _parse_known_args
+    stop_index = consume_positionals(start_index)
+  File "/usr/lib/python3.13/argparse.py", line 2158, in consume_positionals
+    take_action(action, args)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2012, in take_action
+    argument_values = self._get_values(action, argument_strings)
+  File "/usr/lib/python3.13/argparse.py", line 2542, in _get_values
+    self._check_value(action, value[0])
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2592, in _check_value
+    raise ArgumentError(action, msg % args)
+argparse.ArgumentError: argument board_telegram_cmd: invalid choice: 'chat' (choose from set, status, remove)
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 918, in test_telegram_commands_dispatch_without_db
+    code, out, err = self.run_main("board", "telegram", sub)
+                     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_board_cli.py", line 291, in run_main
+    code = cli.main(list(argv))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/bin/tollgate_core/cli.py", line 393, in main
+    args = parser.parse_args(argv)
+  File "/usr/lib/python3.13/argparse.py", line 1912, in parse_args
+    args, argv = self.parse_known_args(args, namespace)
+                 ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1922, in parse_known_args
+    return self._parse_known_args2(args, namespace, intermixed=False)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1951, in _parse_known_args2
+    namespace, args = self._parse_known_args(args, namespace, intermixed)
+                      ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2206, in _parse_known_args
+    stop_index = consume_positionals(start_index)
+  File "/usr/lib/python3.13/argparse.py", line 2158, in consume_positionals
+    take_action(action, args)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2027, in take_action
+    action(self, namespace, argument_values, option_string)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1272, in __call__
+    subnamespace, arg_strings = subparser.parse_known_args(arg_strings, None)
+                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1922, in parse_known_args
+    return self._parse_known_args2(args, namespace, intermixed=False)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1951, in _parse_known_args2
+    namespace, args = self._parse_known_args(args, namespace, intermixed)
+                      ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2206, in _parse_known_args
+    stop_index = consume_positionals(start_index)
+  File "/usr/lib/python3.13/argparse.py", line 2158, in consume_positionals
+    take_action(action, args)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2027, in take_action
+    action(self, namespace, argument_values, option_string)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1272, in __call__
+    subnamespace, arg_strings = subparser.parse_known_args(arg_strings, None)
+                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1922, in parse_known_args
+    return self._parse_known_args2(args, namespace, intermixed=False)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 1953, in _parse_known_args2
+    self.error(str(err))
+    ~~~~~~~~~~^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2672, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/argparse.py", line 2659, in exit
+    _sys.exit(status)
+    ~~~~~~~~~^^^^^^^^
+SystemExit: 2
+
+======================================================================
+FAIL: test_bot_key_checks (tests.test_boardtoken.TelegramSpecsTest.test_bot_key_checks) (refusal='shape', size=6)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boardtoken.py", line 484, in test_bot_key_checks
+    self.assertEqual(boardtoken.check_bot_key(value), (refusal, None))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (None, None) != ('shape', None)
+
+First differing element 0:
+None
+'shape'
+
+- (None, None)
++ ('shape', None)
+
+======================================================================
+FAIL: test_bot_key_checks (tests.test_boardtoken.TelegramSpecsTest.test_bot_key_checks) (refusal='shape', size=39)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boardtoken.py", line 484, in test_bot_key_checks
+    self.assertEqual(boardtoken.check_bot_key(value), (refusal, None))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (None, None) != ('shape', None)
+
+First differing element 0:
+None
+'shape'
+
+- (None, None)
++ ('shape', None)
+
+======================================================================
+FAIL: test_bot_key_checks (tests.test_boardtoken.TelegramSpecsTest.test_bot_key_checks) (refusal='shape', size=36)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boardtoken.py", line 484, in test_bot_key_checks
+    self.assertEqual(boardtoken.check_bot_key(value), (refusal, None))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (None, None) != ('shape', None)
+
+First differing element 0:
+None
+'shape'
+
+- (None, None)
++ ('shape', None)
+
+======================================================================
+FAIL: test_chat_checks (tests.test_boardtoken.TelegramSpecsTest.test_chat_checks) (refusal='shape', value='-1001234')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boardtoken.py", line 496, in test_chat_checks
+    self.assertEqual(boardtoken.check_chat(value), (refusal, None))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (None, None) != ('shape', None)
+
+First differing element 0:
+None
+'shape'
+
+- (None, None)
++ ('shape', None)
+
+======================================================================
+FAIL: test_chat_checks (tests.test_boardtoken.TelegramSpecsTest.test_chat_checks) (refusal='shape', value='-424242')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boardtoken.py", line 496, in test_chat_checks
+    self.assertEqual(boardtoken.check_chat(value), (refusal, None))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (None, None) != ('shape', None)
+
+First differing element 0:
+None
+'shape'
+
+- (None, None)
++ ('shape', None)
+
+======================================================================
+FAIL: test_hook_import_does_not_load_network_modules (tests.test_layers.LayersTest.test_hook_import_does_not_load_network_modules)
+C4b, decisione 28: gli hook importano `ghdrain` e `boards`; il client Telegram importa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_layers.py", line 157, in test_hook_import_does_not_load_network_modules
+    self.assertEqual((r.returncode, r.stdout.strip()), (0, "[]"), r.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (1, '') != (0, '[]')
+
+First differing element 0:
+1
+0
+
+- (1, '')
+?  ^
+
++ (0, '[]')
+?  ^   ++
+ : Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    importlib.import_module(m)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/usr/lib/python3.13/importlib/__init__.py", line 88, in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap>", line 1387, in _gcd_import
+  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load
+  File "<frozen importlib._bootstrap>", line 1324, in _find_and_load_unlocked
+ModuleNotFoundError: No module named 'tollgate_core.telegram'
+
+
+----------------------------------------------------------------------
+Ran 74 tests in 2.625s
+
+FAILED (failures=6, errors=14)

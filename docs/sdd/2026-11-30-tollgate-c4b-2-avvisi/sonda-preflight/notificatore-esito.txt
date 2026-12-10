@@ -1,0 +1,42 @@
+2026-12-08T10:55:03Z
+ 11:55:03 up 2 days, 15:58,  1 user,  load average: 3,37, 3,73, 2,39
+#### interprete del driver: python3 (Python 3.13.5)
+== notificatore finto: resta vivo 8.0 s a passi di 0,2 s; cane da guardia del wrapper a 1+2 s
+1° hook: wrapper uscita 0 dopo 0.228 s; stdout='' stderr=''
+notificatore: pid sid pgid ppid fds = 104630 sid=104629 pgid=104629 ppid=1629 fds=[0, 1, 2, 3, 4, 5] (sid del driver 104204, pgid del driver 104271)
+PID nel file del lucchetto: True
+board-notify.stamp scritto prima dell'avvio: True
+2° hook (notificatore vivo): wrapper uscita 0 dopo 0.263 s
+2° notificatore: lucchetto preso da un altro: esco con 0 dopo 1.003 s
+board-notify.exit scritto dal secondo: True
+lucchetto dello svuotatore (board-drain.lock): assente (mai creato)
+lucchetto del notificatore visto da fuori: PRESO
+t=4.00 s (oltre il cane da guardia di 3 s): notificatore vivo=True, sentinella=False
+il driver non ha figli (nessuno zombie suo)
+fermato per gruppo di processi (pgid 104629) a t=4.05 s: vivo=False, sentinella=False
+dopo la fermata il lucchetto del notificatore è: libero
+registro del finto:
+  pid=104630 lucchetto preso: resto vivo
+  pid=104845 lucchetto preso da un altro: esco con 0 dopo 1.003 s
+ESITO: OK
+rc=0
+#### interprete del driver: python3.11 (Python 3.11.16)
+== notificatore finto: resta vivo 8.0 s a passi di 0,2 s; cane da guardia del wrapper a 1+2 s
+1° hook: wrapper uscita 0 dopo 0.256 s; stdout='' stderr=''
+notificatore: pid sid pgid ppid fds = 105985 sid=105984 pgid=105984 ppid=1629 fds=[0, 1, 2, 3, 4, 5] (sid del driver 104204, pgid del driver 105704)
+PID nel file del lucchetto: True
+board-notify.stamp scritto prima dell'avvio: True
+2° hook (notificatore vivo): wrapper uscita 0 dopo 0.285 s
+2° notificatore: lucchetto preso da un altro: esco con 0 dopo 1.001 s
+board-notify.exit scritto dal secondo: True
+lucchetto dello svuotatore (board-drain.lock): assente (mai creato)
+lucchetto del notificatore visto da fuori: PRESO
+t=4.00 s (oltre il cane da guardia di 3 s): notificatore vivo=True, sentinella=False
+il driver non ha figli (nessuno zombie suo)
+fermato per gruppo di processi (pgid 105984) a t=4.05 s: vivo=False, sentinella=False
+dopo la fermata il lucchetto del notificatore è: libero
+registro del finto:
+  pid=105985 lucchetto preso: resto vivo
+  pid=106157 lucchetto preso da un altro: esco con 0 dopo 1.001 s
+ESITO: OK
+rc=0

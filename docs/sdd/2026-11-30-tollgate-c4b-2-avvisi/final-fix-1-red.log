@@ -1,0 +1,60 @@
+# RED: test nuovi e adattati, su una copia git archive di HEAD 8623932 con i soli file di test di questo giro
+$ cd <copia di HEAD> && python3 -B -m unittest tests.test_boards.HookTest.test_task_notification_keeps_effect_wait tests.test_boards.MachineAlignTest.test_unclaimed_work_does_not_yield_to_itself tests.test_boards.MachineAlignTest.test_unclaimed_work_has_no_machine tests.test_boards.MachineAlignTest.test_yielded_work_queued_notify_ends tests.test_notifier.NotifySafetyTest.test_abandoned_notify_of_closed_work_not_counted tests.test_notifier.NotifySafetyTest.test_foreign_repo_queued_notify_not_sent tests.test_board_cli.TelegramChatTest.test_chat_shown_without_surrogates tests.test_board_cli.AlignCommandTest.test_board_align_aligns_same_command tests.test_ghqueue.ReopenTest.test_summary_and_retry_by_channel tests.test_docs.DocsTest.test_boards_page_final_review tests.test_outbound.StringsTest.test_notify_link_carries_account_and_repo
+ERROR: test_unclaimed_work_has_no_machine (tests.test_boards.MachineAlignTest.test_unclaimed_work_has_no_machine)
+KeyError: 'machine'
+ERROR: test_board_align_aligns_same_command (tests.test_board_cli.AlignCommandTest.test_board_align_aligns_same_command)
+KeyError: 'machine'
+FAIL: test_task_notification_keeps_effect_wait (tests.test_boards.HookTest.test_task_notification_keeps_effect_wait)
+AssertionError: 'In corso' != 'Aspetta te'
+FAIL: test_unclaimed_work_does_not_yield_to_itself (tests.test_boards.MachineAlignTest.test_unclaimed_work_does_not_yield_to_itself)
+AssertionError: Lists differ: [{'action': 'reported', 'code': 'other_machine'}] != []
+FAIL: test_yielded_work_queued_notify_ends (tests.test_boards.MachineAlignTest.test_yielded_work_queued_notify_ends)
+AssertionError: None != 'ended'
+FAIL: test_abandoned_notify_of_closed_work_not_counted (tests.test_notifier.NotifySafetyTest.test_abandoned_notify_of_closed_work_not_counted)
+AssertionError: {'pending': 0, 'abandoned': 1} != {'pending': 0, 'abandoned': 0}
+FAIL: test_foreign_repo_queued_notify_not_sent (tests.test_notifier.NotifySafetyTest.test_foreign_repo_queued_notify_not_sent)
+AssertionError: NotifyResult(sent=1, skipped=0, retried=0, abandoned=0, exit_reason='none') != NotifyResult(sent=0, skipped=1, retried=0, abandoned=0, exit_reason='none')
+FAIL: test_chat_shown_without_surrogates (tests.test_board_cli.TelegramChatTest.test_chat_shown_without_surrogates)
+AssertionError: 'Ada\ud800 Love\udfffl' != 'Ada Love l'
+FAIL: test_summary_and_retry_by_channel (tests.test_ghqueue.ReopenTest.test_summary_and_retry_by_channel)
+AssertionError: Tuples differ: (0, 0, 0, '2026-11-29T10:00:00.000000Z', {'pending': 1, 'abandoned': 2}) != (0, 0, 0, '2026-11-29T10:00:00.000000Z', {'pending': 1, 'abandoned': 1})
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='passano sempre, dentro il link')
+AssertionError: False is not true : passano sempre, dentro il link
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='nello stesso messaggio')
+AssertionError: False is not true : nello stesso messaggio
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle="non ferma l'avviso già in coda")
+AssertionError: False is not true : non ferma l'avviso già in coda
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='subagente in background')
+AssertionError: False is not true : subagente in background
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='alla chiusura del suo lavoro')
+AssertionError: False is not true : alla chiusura del suo lavoro
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='rifai i passi 2-5, che riscrivono i file')
+AssertionError: False is not true : rifai i passi 2-5, che riscrivono i file
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='anche il messaggio di prova')
+AssertionError: False is not true : anche il messaggio di prova
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='`~/.config/tollgate/tollgate-telegram-key`')
+AssertionError: False is not true : `~/.config/tollgate/tollgate-telegram-key`
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='`~/.config/tollgate/tollgate-telegram-chat`')
+AssertionError: False is not true : `~/.config/tollgate/tollgate-telegram-chat`
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='ne apre una sua')
+AssertionError: False is not true : ne apre una sua
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='cancella quella col numero più alto')
+AssertionError: False is not true : cancella quella col numero più alto
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='con le bacheche accese')
+AssertionError: False is not true : con le bacheche accese
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (needle='creare un bot nuovo, o revocare la chiave, con @BotFather')
+AssertionError: False is not true : creare un bot nuovo, o revocare la chiave, con @BotFather
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (old='non riceve avvisi (dopo tre rifiuti')
+AssertionError: True is not false : non riceve avvisi (dopo tre rifiuti
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (old='il rimedio se la chiave esce è revocarla con @BotFather')
+AssertionError: True is not false : il rimedio se la chiave esce è revocarla con @BotFather
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (old="va solo il testo dell'avviso")
+AssertionError: True is not false : va solo il testo dell'avviso
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (local='`board notify-wait`')
+AssertionError: False is not true : `board notify-wait`
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review) (local='`board token set` e `board token remove` toccano solo il blocco')
+AssertionError: False is not true : `board token set` e `board token remove` toccano solo il blocco
+FAIL: test_boards_page_final_review (tests.test_docs.DocsTest.test_boards_page_final_review)
+AssertionError: True is not false : set e remove senza il nome del comando
+Ran 11 tests in 27.691s
+FAILED (failures=26, errors=2)

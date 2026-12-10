@@ -1,0 +1,24 @@
+== corsa 1 su a7ca1ea: PYTHONWARNINGS=error::ResourceWarning tests/run
+== Python 3.11.16
+Ran 5144 tests in 6066.692s
+OK (skipped=16)
+== Python 3.13.5
+Ran 5144 tests in 4473.306s
+OK (skipped=14)
+exit 0
+== corsa 2 su a7ca1ea: PYTHONWARNINGS=error::ResourceWarning tests/run
+== Python 3.11.16
+Ran 5144 tests in 6106.614s
+OK (skipped=16)
+== Python 3.13.5
+Ran 5144 tests in 4307.898s
+OK (skipped=14)
+exit 0
+== corsa 3 su a7ca1ea: PYTHONWARNINGS=error::ResourceWarning tests/run
+== Python 3.11.16
+Ran 5144 tests in 3926.247s
+OK (skipped=16)
+== Python 3.13.5
+Ran 5144 tests in 4025.485s
+OK (skipped=14)
+exit 0

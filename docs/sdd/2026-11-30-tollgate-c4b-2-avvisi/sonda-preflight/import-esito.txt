@@ -1,0 +1,32 @@
+#### python3: import tollgate_core.ghdrain
+moduli importati: 165
+righe con urllib/ssl/http/socket/email/getpass:
+       getpass;           json;             json.decoder;             json.encoder;               json.scanner;         _socket;       socket;       sqlite3;         sqlite3.dbapi2;         subprocess;               urllib;             urllib.parse;
+#### python3: import tollgate_hooks.runner (ciò che ogni hook carica prima di _kick)
+0
+#### python3: sys.modules dopo l'import di ghdrain e boards
+   urllib True
+   urllib.parse True
+   urllib.request False
+   ssl False
+   _ssl False
+   http.client False
+   socket True
+   tollgate_flow False
+   tollgate_flow.modelsfetch False
+#### python3.11: import tollgate_core.ghdrain
+moduli importati: 160
+righe con urllib/ssl/http/socket/email/getpass:
+       getpass;           json;             json.decoder;             json.encoder;               json.scanner;         _socket;       socket;       sqlite3;         sqlite3.dbapi2;         subprocess;         urllib;       urllib.parse;
+#### python3.11: import tollgate_hooks.runner (ciò che ogni hook carica prima di _kick)
+0
+#### python3.11: sys.modules dopo l'import di ghdrain e boards
+   urllib True
+   urllib.parse True
+   urllib.request False
+   ssl False
+   _ssl False
+   http.client False
+   socket True
+   tollgate_flow False
+   tollgate_flow.modelsfetch False

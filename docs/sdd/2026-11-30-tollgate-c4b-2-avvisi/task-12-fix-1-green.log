@@ -1,0 +1,15 @@
+test_probe (__main__.TelegramChatTestProbe.test_probe) ... ok
+test_probe (__main__.TelegramCliTestProbe.test_probe) ... ok
+test_probe (__main__.TelegramTestProbe.test_probe) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.004s
+
+OK
+controllo temporaneo: exit 0
+......................................................
+----------------------------------------------------------------------
+Ran 54 tests in 2.889s
+
+OK
+exit 0

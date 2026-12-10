@@ -1,0 +1,84 @@
+# RED: i test nuovi e cambiati su HEAD e67a951 (copia con git archive in /tmp, poi cancellata)
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_notifier
+      8 AttributeError: module 'tollgate_core.ghdrain' has no attribute 'notify_loop'
+      3 TypeError: 'NoneType' object is not subscriptable
+      2 AttributeError: module 'tollgate_core.boards' has no attribute 'notify_skip'
+      1 ValueError: tipo di voce sconosciuto: notify
+      1 Ran 16 tests in 1.150s
+      1 FAILED (errors=16)
+      1 ERROR: test_telegram_failure_never_touches_github
+      1 ERROR: test_stale_without_episode_event
+      1 ERROR: test_notify_text_checked
+      1 ERROR: test_notify_skipped_not_abandoned
+      1 ERROR: test_notify_retry_same_process
+      1 ERROR: test_notify_replace_one_row_per_work
+      1 ERROR: test_notify_loop_rules
+      1 ERROR: test_notifier_step_error_counts_transient
+      1 ERROR: test_notifier_recheck_after_unlock
+      1 ERROR: test_notifier_log_redacts_both_secrets
+      1 ERROR: test_notifier_life_successor
+      1 ERROR: test_notifier_ignores_github_block
+      1 ERROR: test_notifier_exits_without_board_token
+      1 ERROR: test_next_notify
+      1 ERROR: test_mark_failed_rev
+      1 ERROR: test_failed_after_replace_ignored
+      1 AttributeError: module 'tollgate_core.ghqueue' has no attribute 'next_notify'
+      1 AttributeError: module 'tollgate_analysis.boardview' has no attribute 'notify_text'
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_boards.NotifyTest
+      3 AssertionError: None != ({'issue': 7, 'reason': 'decision', 'epis[49 chars]00Z')
+      1 TypeError: 'NoneType' object is not subscriptable
+      1 Ran 7 tests in 0.615s
+      1 FAIL: test_refresh_interrupted_between_notify_and_assignee
+      1 FAIL: test_question_opens_wait_and_notifies
+      1 FAIL: test_one_notify_per_wait
+      1 FAIL: test_new_episode_renotifies
+      1 FAIL: test_effect_notifies_after_delay
+      1 FAILED (failures=5, errors=1)
+      1 ERROR: test_wait_episode_lower_not_new
+      1 AssertionError: unexpectedly None
+      1 AssertionError: 0 != 1
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_ghdrain.KickNotifierTest
+      1 ValueError: tipo di voce sconosciuto: notify
+      1 Ran 2 tests in 0.025s
+      1 FAILED (errors=2)
+      1 ERROR: test_kick_notifier_rule
+      1 ERROR: test_kick_notifier_crash_guard
+      1 AttributeError: module 'tollgate_core.ghdrain' has no attribute 'kick_notifier'
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_check_session.QueueLineTest
+      1 ValueError: tipo di voce sconosciuto: notify
+      1 Ran 12 tests in 0.477s
+      1 FAIL: test_session_line_notify_failures (line='tollgate: bacheche: 2 scritte abbandonate, 3 avvisi Telegram non mandati: python3 /plugin/bin/tollgate board telegram status')
+      1 FAIL: test_session_line_notify_failures (line='tollgate: bacheche: 2 avvisi Telegram non mandati: python3 /plugin/bin/tollgate board telegram status')
+      1 FAIL: test_session_line_notify_failures (line='tollgate: bacheche: 1 scritta abbandonata, coda ferma: token rifiutato, 2 avvisi Telegram non mandati: python3 /plugin/bin/tollgate board token set')
+      1 FAIL: test_session_line_notify_failures (line='tollgate: bacheche: 1 avviso Telegram non mandato: python3 /plugin/bin/tollgate board telegram status')
+      1 FAILED (failures=4, errors=1)
+      1 ERROR: test_session_line_notify_failures
+      1 AssertionError: 'toll[61 chars]utato: python3 /plugin/bin/tollgate board token set' != 'toll[61 chars]utato, 2 avvisi Telegram non mandati: python3 [32 chars] set'
+      1 AssertionError: 'toll[32 chars]onate: python3 /plugin/bin/tollgate board status' != 'toll[32 chars]onate, 3 avvisi Telegram non mandati: python3 [38 chars]atus'
+      1 AssertionError: None != 'tollgate: bacheche: 2 avvisi Telegram no[57 chars]atus'
+      1 AssertionError: None != 'tollgate: bacheche: 1 avviso Telegram no[57 chars]atus'
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_outbound
+      1 KeyError: 'notify'
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_outbound_canaries
+      1 KeyError: 'notify'
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_telegram
+      1 UnicodeEncodeError: 'utf-8' codec can't encode character '\ud800' in position 40: surrogates not allowed
+      1 Ran 11 tests in 0.092s
+      1 FAILED (errors=1)
+      1 ERROR: test_lone_surrogate_text
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_board_cli.TelegramCase
+      1 Ran 0 tests in 0.000s
+
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_ghqueue.ChannelTest
+      1 Ran 4 tests in 0.041s
+      1 FAIL: test_kind_channel
+      1 FAILED (failures=1)
+      1 AssertionError: Items in the second set but not the first:

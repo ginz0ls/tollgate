@@ -1,0 +1,11 @@
+Prototipo sulla copia: _run_assignee con _own_repo, issue_get prima di scrivere, 'no' senza «prima» che non chiama.
+Test esistenti che diventano rossi (python3):
+FAIL: test_agent_calls_pin_github_com (tests.test_ghdrain.DrainTest.test_agent_calls_pin_github_com)
+FAIL: test_drain_sends_due_in_order (tests.test_ghdrain.DrainTest.test_drain_sends_due_in_order)
+FAIL: test_drain_stops_group_after_failure (tests.test_ghdrain.DrainTest.test_drain_stops_group_after_failure)
+FAIL: test_refilter_before_call (tests.test_ghdrain.DrainTest.test_refilter_before_call)
+FAIL: test_passes_stop_when_nothing_sent (tests.test_ghdrain.PassesTest.test_passes_stop_when_nothing_sent)
+FAIL: test_passes_until_no_untried (tests.test_ghdrain.PassesTest.test_passes_until_no_untried)
+FAIL: test_assignee_on_and_off (tests.test_ghops.ReadFirstTest.test_assignee_on_and_off)
+Ran 244 tests in 327.449s
+FAILED (failures=7)

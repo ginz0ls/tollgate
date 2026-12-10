@@ -1,0 +1,397 @@
+FEFFFFFFFFFFFFFFFEEEE.FEFFEFEE.EFEEF
+======================================================================
+ERROR: test_after_done_raising (tests.test_ghdrain.AssigneeTest.test_after_done_raising)
+M2 della revisione del Task 9: una funzione di `AFTER_DONE` che solleva annulla la chiusura della voce
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1355, in test_after_done_raising
+    self.assertEqual(ghdrain.AFTER_DONE["assignee"](self.conn, item),
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'assignee'
+
+======================================================================
+ERROR: test_abandoned_effect_does_not_block_signals (tests.test_boards.SignalTest.test_abandoned_effect_does_not_block_signals)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1017, in test_abandoned_effect_does_not_block_signals
+    self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
+                     ~~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_ceded_work_has_no_signal (tests.test_boards.SignalTest.test_ceded_work_has_no_signal)
+D8: nessun segnale per un lavoro ceduto a un'altra macchina (`other_machine` in `board_reported`).
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1052, in test_ceded_work_has_no_signal
+    boards._set_meta(lab.conn, boards.REPORTED_KEY, {str(lab.work): ["other_machine"]})
+                               ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.boards' has no attribute 'REPORTED_KEY'
+
+======================================================================
+ERROR: test_effect_request_assigns (tests.test_boards.SignalTest.test_effect_request_assigns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 994, in test_effect_request_assigns
+    self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": veto})
+                     ~~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_new_episode_without_agent_turn (tests.test_boards.SignalTest.test_new_episode_without_agent_turn)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 964, in test_new_episode_without_agent_turn
+    self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": opened})
+                     ~~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_signal_after_recent_drainer (tests.test_boards.SignalTest.test_signal_after_recent_drainer)
+K2 con l'assegnazione: uno svuotatore partito 2 s fa (timbro recente) non ferma il via di un'attesa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1077, in test_signal_after_recent_drainer
+    self.assertEqual(assignee(lab.conn)[0]["on"], "yes")
+                     ~~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_wait_signal_for_small_work (tests.test_boards.SignalTest.test_wait_signal_for_small_work)
+F4 della parte 1, chiuso come voluto: un lavoro piccolo non ha la scheda, ma il segnale sì, quindi
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1038, in test_wait_signal_for_small_work
+    self.assertEqual(assignee(lab.conn)[0], {"issue": 7, "on": "yes", "episode": seq_of(lab.conn, "veto")})
+                     ~~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_abandon_with_open_question_unassigns (tests.test_boards.ClosingFlowTest.test_abandon_with_open_question_unassigns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1202, in test_abandon_with_open_question_unassigns
+    self.assertEqual(assignee(fl.conn)[0]["on"], "yes")
+                     ~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_close_while_waiting_unassigns (tests.test_boards.ClosingFlowTest.test_close_while_waiting_unassigns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1221, in test_close_while_waiting_unassigns
+    self.assertEqual(assignee(fl.conn)[0]["on"], "yes")             # `pr_open`: aspetta te
+                     ~~~~~~~~~~~~~~~~~^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_lead_events_closed (tests.test_boards.CardValuesTest.test_lead_events_closed)
+D1: la tupla chiusa dei tipi che superano un veto, e ognuno lo supera.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 288, in test_lead_events_closed
+    self.assertEqual(boards.LEAD_EVENTS,
+                     ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.boards' has no attribute 'LEAD_EVENTS'
+
+======================================================================
+ERROR: test_subagent_hook_keeps_effect_wait (tests.test_boards.HookTest.test_subagent_hook_keeps_effect_wait)
+D1 (F1 della parte 1, scelta dell'utente del 07/12/2026): gli hook di un subagente hanno lo stesso
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 869, in test_subagent_hook_keeps_effect_wait
+    lead = meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session)
+                          ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.boards' has no attribute 'LEAD_SEEN_PREFIX'. Did you mean: 'SEEN_PREFIX'?
+
+======================================================================
+ERROR: test_lead_hook_ends_effect_wait (tests.test_boards.HookTest.test_lead_hook_ends_effect_wait)
+D1: un hook del coordinatore dopo il veto (senza eventi nuovi) lo supera, con il token presente.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 890, in test_lead_hook_ends_effect_wait
+    self.assertEqual(meta(lab.conn, boards.LEAD_SEEN_PREFIX + lab.session), {"at": clock.fmt(lab.now)})
+                                    ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tollgate_core.boards' has no attribute 'LEAD_SEEN_PREFIX'. Did you mean: 'SEEN_PREFIX'?
+
+======================================================================
+FAIL: test_after_done_has_no_chains (tests.test_ghdrain.AssigneeTest.test_after_done_has_no_chains)
+M3 della revisione del Task 9: nessun tipo riaperto da `AFTER_DONE` è a sua volta una chiave di
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1361, in test_after_done_has_no_chains
+    self.assertEqual(set(ghdrain.AFTER_DONE), {"assignee"})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'assignee'
+
+======================================================================
+FAIL: test_assign_abandoned_keeps_prep (tests.test_ghdrain.AssigneeTest.test_assign_abandoned_keeps_prep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1241, in test_assign_abandoned_keeps_prep
+    self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'was_present': False}
+
+======================================================================
+FAIL: test_assign_applied_then_500_replaced_by_no (tests.test_ghdrain.AssigneeTest.test_assign_applied_then_500_replaced_by_no)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1157, in test_assign_applied_then_500_replaced_by_no
+    self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'was_present': False}
+
+======================================================================
+FAIL: test_assign_applied_then_500_user_was_present (tests.test_ghdrain.AssigneeTest.test_assign_applied_then_500_user_was_present)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1185, in test_assign_applied_then_500_user_was_present
+    self.assertEqual(failed, [{"was_present": True}])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [None] != [{'was_present': True}]
+
+First differing element 0:
+None
+{'was_present': True}
+
+- [None]
++ [{'was_present': True}]
+
+======================================================================
+FAIL: test_assign_keeps_user_assignment (tests.test_ghdrain.AssigneeTest.test_assign_keeps_user_assignment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1208, in test_assign_keeps_user_assignment
+    self.assertEqual(self.writes(), [])                 # c'era già: niente da aggiungere
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['assignees_add'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'assignees_add'
+
+- ['assignees_add']
++ []
+
+======================================================================
+FAIL: test_assign_never_sent_then_no (tests.test_ghdrain.AssigneeTest.test_assign_never_sent_then_no) (before=[])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1118, in test_assign_never_sent_then_no
+    self.assertEqual(self.names(), ["Viewer"])  # nessuna lettura, nessuna scrittura
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['Viewer', 'assignees_remove'] != ['Viewer']
+
+First list contains 1 additional elements.
+First extra element 1:
+'assignees_remove'
+
+- ['Viewer', 'assignees_remove']
++ ['Viewer']
+
+======================================================================
+FAIL: test_assign_never_sent_then_no (tests.test_ghdrain.AssigneeTest.test_assign_never_sent_then_no) (before=['prova'])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1118, in test_assign_never_sent_then_no
+    self.assertEqual(self.names(), ["Viewer"])  # nessuna lettura, nessuna scrittura
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['Viewer', 'assignees_remove'] != ['Viewer']
+
+First list contains 1 additional elements.
+First extra element 1:
+'assignees_remove'
+
+- ['Viewer', 'assignees_remove']
++ ['Viewer']
+
+======================================================================
+FAIL: test_assign_ok_then_no (tests.test_ghdrain.AssigneeTest.test_assign_ok_then_no)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1200, in test_assign_ok_then_no
+    self.assertEqual(self.names(), ["Viewer", "issue_get", "assignees_remove"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['Viewer', 'assignees_remove'] != ['Viewer', 'issue_get', 'assignees_remove']
+
+First differing element 1:
+'assignees_remove'
+'issue_get'
+
+Second list contains 1 additional elements.
+First extra element 2:
+'assignees_remove'
+
+- ['Viewer', 'assignees_remove']
++ ['Viewer', 'issue_get', 'assignees_remove']
+?           +++++++++++++
+
+
+======================================================================
+FAIL: test_assign_prepare_failed_then_no (tests.test_ghdrain.AssigneeTest.test_assign_prepare_failed_then_no)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1125, in test_assign_prepare_failed_then_no
+    self.assertEqual(self.drain().retry, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_assign_prepared_post_not_sent_then_no (tests.test_ghdrain.AssigneeTest.test_assign_prepared_post_not_sent_then_no)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1141, in test_assign_prepared_post_not_sent_then_no
+    self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'was_present': False}
+
+======================================================================
+FAIL: test_assign_retried_keeps_first_prep (tests.test_ghdrain.AssigneeTest.test_assign_retried_keeps_first_prep)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1220, in test_assign_retried_keeps_first_prep
+    self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'was_present': False}
+
+======================================================================
+FAIL: test_assignee_foreign_repo_not_sent (tests.test_ghdrain.AssigneeTest.test_assignee_foreign_repo_not_sent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1101, in test_assignee_foreign_repo_not_sent
+    self.assertEqual((result.done, result.retry, result.abandoned), (0, 0, 0))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (1, 0, 0) != (0, 0, 0)
+
+First differing element 0:
+1
+0
+
+- (1, 0, 0)
++ (0, 0, 0)
+
+======================================================================
+FAIL: test_no_abandoned_retry_unassigns (tests.test_ghdrain.AssigneeTest.test_no_abandoned_retry_unassigns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1308, in test_no_abandoned_retry_unassigns
+    self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'was_present': False}
+
+======================================================================
+FAIL: test_repo_card_after_assignment_existing_row (tests.test_ghdrain.AssigneeTest.test_repo_card_after_assignment_existing_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1325, in test_repo_card_after_assignment_existing_row
+    self.assertEqual(self.drain(self.t0 + timedelta(seconds=1)).done, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_unassign_applied_then_500_retry (tests.test_ghdrain.AssigneeTest.test_unassign_applied_then_500_retry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1269, in test_unassign_applied_then_500_retry
+    self.assertEqual(ghqueue.prep(self.conn, self.key()), {"was_present": False})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'was_present': False}
+
+======================================================================
+FAIL: test_yes_then_no_same_drain_rereads (tests.test_ghdrain.AssigneeTest.test_yes_then_no_same_drain_rereads)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghdrain.py", line 1292, in test_yes_then_no_same_drain_rereads
+    self.assertEqual(self.names(), ["Viewer", "issue_get", "issue_get", "assignees_add", "issue_get",
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                    "assignees_remove"])
+                                    ^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['Viewer', 'assignees_add', 'assignees_remove'] != ['Viewer', 'issue_get', 'issue_get', 'assignees_add',[28 chars]ove']
+
+First differing element 1:
+'assignees_add'
+'issue_get'
+
+Second list contains 3 additional elements.
+First extra element 3:
+'assignees_add'
+
+- ['Viewer', 'assignees_add', 'assignees_remove']
++ ['Viewer',
++  'issue_get',
++  'issue_get',
++  'assignees_add',
++  'issue_get',
++  'assignees_remove']
+
+======================================================================
+FAIL: test_reopen_keeps_card_at (tests.test_boards.SignalTest.test_reopen_keeps_card_at)
+La riapertura O1 della scheda del repo dopo l'assegnazione non sposta `board_card_at:` (è del
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1118, in test_reopen_keeps_card_at
+    self.assertEqual(self.assigned(data), ["prova"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['prova']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'prova'
+
+- []
++ ['prova']
+
+======================================================================
+FAIL: test_two_hooks_refresh_rereads (tests.test_boards.SignalTest.test_two_hooks_refresh_rereads)
+F2 della parte 1: un hook A calcola i valori prima del veto, un hook B registra il veto e fa il suo giro,
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 1102, in test_two_hooks_refresh_rereads
+    self.assertEqual(card(lab.conn)["Status"], {"option": "Aspetta te"})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'option': 'In corso'} != {'option': 'Aspetta te'}
+- {'option': 'In corso'}
++ {'option': 'Aspetta te'}
+
+======================================================================
+FAIL: test_wait_end_unassigns (tests.test_boards.SignalTest.test_wait_end_unassigns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 939, in test_wait_end_unassigns
+    self.assertEqual(assignee(lab.conn), ({"issue": 7, "on": "no", "episode": asked}, "pending", 2))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != ({'issue': 7, 'on': 'no', 'episode': 4}, 'pending', 2)
+
+======================================================================
+FAIL: test_wait_start_assigns (tests.test_boards.SignalTest.test_wait_start_assigns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 924, in test_wait_start_assigns
+    self.assertEqual(assignee(lab.conn), ({"issue": 7, "on": "yes", "episode": asked}, "pending", 1))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != ({'issue': 7, 'on': 'yes', 'episode': 4}, 'pending', 1)
+
+======================================================================
+FAIL: test_wait_items_effect_veto_superseded (tests.test_boards.CardValuesTest.test_wait_items_effect_veto_superseded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_boards.py", line 271, in test_wait_items_effect_veto_superseded
+    self.assertFalse(boards.wait_items(conn, row)[0].superseded)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_assignee_on_and_off (tests.test_ghops.ReadFirstTest.test_assignee_on_and_off)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-red-cWri/tests/test_ghops.py", line 565, in test_assignee_on_and_off
+    self.assertEqual(self.names().count("assignees_add"), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+----------------------------------------------------------------------
+Ran 35 tests in 27.073s
+
+FAILED (failures=22, errors=12)

@@ -1,0 +1,44 @@
+== test_boardtoken
+ERROR: test_bot_key_checks (tests.test_boardtoken.TelegramSpecsTest.test_bot_key_checks)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_chat_checks (tests.test_boardtoken.TelegramSpecsTest.test_chat_checks)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_specs_share_rules (tests.test_boardtoken.TelegramSpecsTest.test_specs_share_rules)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_tg_files_test_mode_never_real (tests.test_boardtoken.TelegramSpecsTest.test_tg_files_test_mode_never_real)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+Ran 29 tests in 0.035s
+FAILED (errors=4)
+== test_board_cli
+ERROR: test_telegram_commands_dispatch_without_db (tests.test_board_cli.TelegramCliTest.test_telegram_commands_dispatch_without_db)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_telegram_outputs_never_contain_key (tests.test_board_cli.TelegramTest.test_telegram_outputs_never_contain_key)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_telegram_remove_both (tests.test_board_cli.TelegramTest.test_telegram_remove_both)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_telegram_set_needs_tty (tests.test_board_cli.TelegramTest.test_telegram_set_needs_tty)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_telegram_set_writes_file (tests.test_board_cli.TelegramTest.test_telegram_set_writes_file)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+ERROR: test_telegram_status_lines (tests.test_board_cli.TelegramTest.test_telegram_status_lines)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+Ran 31 tests in 1.910s
+FAILED (errors=6)
+== test_check_token_file
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+== test_wrapper
+ERROR: test_pretool_read_naming_telegram_runs_python (tests.test_wrapper.WrapperTest.test_pretool_read_naming_telegram_runs_python)
+AttributeError: module 'tollgate_core.boardtoken' has no attribute 'TG_BOT'
+Ran 50 tests in 29.657s
+FAILED (errors=1)
+== test_ghcli
+FAIL: test_redact_telegram_shape (tests.test_ghcli.SecretTest.test_redact_telegram_shape) (size=45)
+FAIL: test_redact_telegram_shape (tests.test_ghcli.SecretTest.test_redact_telegram_shape) (size=56)
+FAIL: test_redact_telegram_shape (tests.test_ghcli.SecretTest.test_redact_telegram_shape) (size=38)
+FAIL: test_redact_telegram_shape (tests.test_ghcli.SecretTest.test_redact_telegram_shape) (size=42)
+Ran 54 tests in 4.080s
+FAILED (failures=4)
+== test_outbound
+FAIL: test_token_shapes_equal (tests.test_outbound.StringsTest.test_token_shapes_equal)
+Ran 17 tests in 0.098s
+FAILED (failures=1)

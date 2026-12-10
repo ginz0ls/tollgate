@@ -1,0 +1,32 @@
+# RED del giro di correzione 1, prima della correzione (HEAD a3bd5b8 più i test nuovi)
+
+$ PYTHONWARNINGS=error::ResourceWarning timeout 120 python3 -B -m unittest tests.test_notifier.NotifyLoopTest.test_sent_once_when_outcome_not_recorded
+FAIL: test_sent_once_when_outcome_not_recorded (tests.test_notifier.NotifyLoopTest.test_sent_once_when_outcome_not_recorded)
+AssertionError: 361 != 1
+Ran 1 test in 2.769s
+FAILED (failures=1)
+exit 1
+
+$ PYTHONWARNINGS=error::ResourceWarning timeout 120 python3 -B -m unittest tests.test_notifier.NotifyLoopTest.test_notifier_exits_when_steps_keep_failing
+Terminato
+exit 124
+
+$ PYTHONWARNINGS=error::ResourceWarning timeout 120 python3 -B -m unittest tests.test_notifier.NotifyLoopTest.test_life_checked_before_failing_step
+FAIL: test_life_checked_before_failing_step (tests.test_notifier.NotifyLoopTest.test_life_checked_before_failing_step)
+AssertionError: Tuples differ: ('life', [['/usr/bin/python3', '-B', '/home/USER/[91 chars]t']]) != ('life', [])
+Ran 1 test in 0.178s
+FAILED (failures=1)
+exit 1
+
+$ PYTHONWARNINGS=error::ResourceWarning timeout 120 python3 -B -m unittest tests.test_outbound_canaries.CanaryTest.test_only_notifier_calls_telegram_ops
+Ran 1 test in 0.622s
+OK
+exit 0
+
+# I3: la guardia è nuova e sul codice vero passa (nessun violatore). Prova che scatta: un modulo temporaneo bin/tollgate_core/zz_prova_guardia.py con telegram.OPS, poi cancellato.
+$ PYTHONWARNINGS=error::ResourceWarning python3 -B -m unittest tests.test_outbound_canaries.CanaryTest.test_only_notifier_calls_telegram_ops
+FAIL: test_only_notifier_calls_telegram_ops (tests.test_outbound_canaries.CanaryTest.test_only_notifier_calls_telegram_ops)
+AssertionError: Lists differ: ['tollgate_core/zz_prova_guardia.py'] != []
+Ran 1 test in 0.609s
+FAILED (failures=1)
+# test_notifier_exits_when_steps_keep_failing: exit 124 = timeout 120 s, il ciclo non finisce (I2).

@@ -1,0 +1,75 @@
+$ PYTHONPATH=bin:. python3 -B -m unittest tests.test_ghops.AlignTest.test_align_codes tests.test_boards.MachineAlignTest.test_unclaimed_work_yields_to_other_machine tests.test_boards.MachineAlignTest.test_ceded_closed_work_stays_ceded tests.test_boards.MachineAlignTest.test_status_changed_before_send_is_no_difference
+FFFF
+======================================================================
+FAIL: test_align_codes (tests.test_ghops.AlignTest.test_align_codes) (given={}, extra={'machine': None})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_ghops.py", line 1349, in test_align_codes
+    self.assertEqual(self.align(**extra), {"differences": codes})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'differences': []} != {'differences': ['other_machine']}
+- {'differences': []}
++ {'differences': ['other_machine']}
+
+======================================================================
+FAIL: test_unclaimed_work_yields_to_other_machine (tests.test_boards.MachineAlignTest.test_unclaimed_work_yields_to_other_machine)
+Rilievo I1: un lavoro non rivendicato (aperto prima dell'aggiornamento, o avviato con le bacheche spente)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boards.py", line 1586, in test_unclaimed_work_yields_to_other_machine
+    self.assertEqual(align_syncs(lab.conn)[-1], [{"code": "status_moved", "action": "reported"},
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                 {"code": "other_machine", "action": "reported"}])
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'action': 'fixed', 'code': 'status_moved'}] != [{'code': 'status_moved', 'action': 'reporte[48 chars]ed'}]
+
+First differing element 0:
+{'action': 'fixed', 'code': 'status_moved'}
+{'code': 'status_moved', 'action': 'reported'}
+
+Second list contains 1 additional elements.
+First extra element 1:
+{'code': 'other_machine', 'action': 'reported'}
+
+- [{'action': 'fixed', 'code': 'status_moved'}]
+?              ^^^                            ^
+
++ [{'action': 'reported', 'code': 'status_moved'},
+?              ^^^^^^                            ^
+
++  {'action': 'reported', 'code': 'other_machine'}]
+
+======================================================================
+FAIL: test_ceded_closed_work_stays_ceded (tests.test_boards.MachineAlignTest.test_ceded_closed_work_stays_ceded)
+Rilievo I2: un lavoro ceduto e poi chiuso resta ceduto anche se il giro si rifà (`board_seen` non ancora
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boards.py", line 1609, in test_ceded_closed_work_stays_ceded
+    self.assertEqual(lab.conn.execute("SELECT count(*) FROM gh_queue WHERE kind = 'field_value' "
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                      "AND state = 'pending'").fetchone()[0], 0)
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 3 != 0
+
+======================================================================
+FAIL: test_status_changed_before_send_is_no_difference (tests.test_boards.MachineAlignTest.test_status_changed_before_send_is_no_difference)
+Rilievo I3: la colonna cambia tra la richiesta dell'allineamento e il suo invio (una domanda dopo
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_boards.py", line 1628, in test_status_changed_before_send_is_no_difference
+    self.assertEqual(align_syncs(lab.conn), [[]])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [[{'action': 'fixed', 'code': 'status_moved'}]] != [[]]
+
+First differing element 0:
+[{'action': 'fixed', 'code': 'status_moved'}]
+[]
+
+- [[{'action': 'fixed', 'code': 'status_moved'}]]
++ [[]]
+
+----------------------------------------------------------------------
+Ran 4 tests in 21.178s
+
+FAILED (failures=4)
+exit 1

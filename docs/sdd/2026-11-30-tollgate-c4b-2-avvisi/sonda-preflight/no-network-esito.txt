@@ -1,0 +1,15 @@
+2026-12-08T10:57:00Z
+#### python3, dentro unshare -rn (nessuna interfaccia di rete)
+socket.socket, create_connection, getaddrinfo sostituiti: (True, True, True)
+urllib.request.build_opener() -> AssertionError: rete in un test
+modelsfetch.build_opener() -> AssertionError: rete in un test
+urllib.request.urlopen -> AssertionError: rete in un test
+dopo il with: funzioni vere ripristinate: (True, True, True)
+rc=0
+#### python3.11, dentro unshare -rn (nessuna interfaccia di rete)
+socket.socket, create_connection, getaddrinfo sostituiti: (True, True, True)
+urllib.request.build_opener() -> AssertionError: rete in un test
+modelsfetch.build_opener() -> AssertionError: rete in un test
+urllib.request.urlopen -> AssertionError: rete in un test
+dopo il with: funzioni vere ripristinate: (True, True, True)
+rc=0

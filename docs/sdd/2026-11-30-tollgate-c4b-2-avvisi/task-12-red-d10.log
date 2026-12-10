@@ -1,0 +1,22 @@
+F
+======================================================================
+FAIL: test_hook_import_does_not_load_network_modules (tests.test_layers.LayersTest.test_hook_import_does_not_load_network_modules)
+C4b, decisione 28: gli hook importano `ghdrain` e `boards`; il client Telegram importa
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c4b2/tests/test_layers.py", line 157, in test_hook_import_does_not_load_network_modules
+    self.assertEqual((r.returncode, r.stdout.strip()), (0, "[]"), r.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, "['http.client', 'ssl', 'urllib.request']") != (0, '[]')
+
+First differing element 1:
+"['http.client', 'ssl', 'urllib.request']"
+'[]'
+
+- (0, "['http.client', 'ssl', 'urllib.request']")
++ (0, '[]') : 
+
+----------------------------------------------------------------------
+Ran 1 test in 0.225s
+
+FAILED (failures=1)
