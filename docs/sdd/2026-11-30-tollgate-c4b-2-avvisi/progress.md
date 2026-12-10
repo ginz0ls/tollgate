@@ -210,3 +210,8 @@ Nota: alla fermata `merge` la domanda non diceva in testa se il token c'era (`bo
 Nota: eccezione 4 dopo il merge — `board token status`: «token delle bacheche: presente»; `board telegram status`: «avvisi Telegram: spenti (manca la chiave del bot)».
 Chiusura di C4b-2: consegnata
 Fermata aperta: worktree
+Nota: push dei commit 85549ba (piano principale) e 3e263f1 (registro) dalla guardia, git ls-remote uguale a main; CI in corso (corsa 48553075448)
+CI di main: verde su 3e263f1
+Nota: fermati final-fix, final-rereview
+Subagenti: nessuno in corso
+Fermata chiusa: worktree — rimuovi worktree e ramo
