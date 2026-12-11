@@ -73,10 +73,11 @@ class _Steps:
 def claim_board(conn, state, cfg, work: int, *, now, session, notes: list[str]) -> None:
     """La bacheca dopo `start` e `adopt` (C4b, decisione 25): questa macchina prende il lavoro
     (`boards.claim`: scheda con `Macchina` e allineamento in coda, senza rete). Un errore è un
-    avviso, non una registrazione incompleta: la scheda la rifà il primo hook."""
+    avviso, non una registrazione incompleta: la scheda la rifà il primo hook. Qualunque
+    `Exception` (decisione 20 di C5): il lavoro è già registrato e `start` non si interrompe."""
     try:
         boards.claim(conn, state, cfg, phases.get_work(conn, work), now=now, session=session)
-    except (sqlite3.Error, db.DbError, ValueError, OSError) as e:
+    except Exception as e:      # la bacheca non ferma mai `start` né `adopt`
         notes.append(f"bacheca non aggiornata: {e}")
 
 

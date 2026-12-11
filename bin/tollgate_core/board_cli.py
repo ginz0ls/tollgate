@@ -33,7 +33,7 @@ _REFUSALS = {
     "fine_grained": "è un token a grana fine: i Projects di un utente vogliono un token classico "
                     f"(Tokens (classic)) con gli scope {_SCOPES_TEXT}",
 }
-CONFIRM = ("sì",)               # decisione 4: solo `sì`
+CONFIRM = ("sì", "si")          # decisione 20 di C5 (supera la decisione 4 di C4a, solo `sì`)
 
 
 def _command(sub: str) -> str:

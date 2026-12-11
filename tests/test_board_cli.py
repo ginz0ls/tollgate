@@ -251,8 +251,8 @@ class RemoveTest(BoardCase):
         self.assertIn("serve un terminale", self.err.getvalue())
         self.assertEqual(self.out.getvalue(), "")
         self.assertTrue(self.path.exists())
-        # Decisione 4: la conferma è solo `sì`.
-        for answer in ("no", "", EOFError(), "si", "SI"):
+        # Decisione 20 di C5: la conferma è `sì` o `si` (`test_confirm_accepts_si_without_accent`).
+        for answer in ("no", "", EOFError()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -710,7 +710,7 @@ class TelegramTest(TelegramCase):
         self.assertIn("serve un terminale", self.err.getvalue())
         self.assertIn("board telegram remove", self.err.getvalue())
         self.assertEqual(self.out.getvalue(), "")
-        for answer in ("no", "", EOFError(), KeyboardInterrupt(), "si", "SI"):
+        for answer in ("no", "", EOFError(), KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -795,6 +795,31 @@ class TelegramChatTest(TelegramCase):
         return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
                                        out=self.out, err=self.err)
 
+    def test_confirm_accepts_si_without_accent(self):
+        """Decisione 20 di C5: `token remove`, `telegram chat` e `telegram remove` accettano anche
+        `si` senza accento, in maiuscolo o minuscolo; nient'altro (vedi i rifiuti qui sopra)."""
+        for answer in ("si", "SI", "Sì"):
+            with self.subTest(command="token remove", answer=answer):
+                self.reset()
+                self.assertEqual(self.set_token(), 0, self.text())
+                self.reset()
+                self.assertEqual(board_cli.token_remove(self.state, stdin=Tty(True),
+                                                        ask=asker(answer), out=self.out,
+                                                        err=self.err), 0, self.text())
+                self.assertFalse(self.path.exists())
+            with self.subTest(command="telegram chat", answer=answer):
+                self.reset()
+                self.assertEqual(self.set_key(), 0, self.text())
+                self.use_fake([_update(1, first_name="Ada")])
+                self.reset()
+                self.assertEqual(self.chat(answer), 0, self.text())
+                self.assertTrue(self.chat_path.read_text() == CHAT, "chat salvata diversa")
+            with self.subTest(command="telegram remove", answer=answer):
+                self.reset()
+                self.assertEqual(self.remove(answer), 0, self.text())
+                self.assertFalse(self.key_path.exists())
+                self.assertFalse(self.chat_path.exists())
+
     def test_chat_saves_and_sends_test(self):
         self.assertEqual(self.set_key(), 0)
         name = "\x1b[2J\x1b]0;titolo\x07Ada"
@@ -804,7 +829,7 @@ class TelegramChatTest(TelegramCase):
         self.use_fake([_update(1, text="vecchio", first_name="Ada"),
                        _update(2, text=text, first_name=name, last_name=last, username=username)])
         # un'altra risposta: non salva e non manda niente
-        for answer in ("no", "", "si", EOFError(), KeyboardInterrupt()):
+        for answer in ("no", "", EOFError(), KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.chat(answer), 1)

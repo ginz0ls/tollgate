@@ -7,8 +7,8 @@ from pathlib import Path
 
 from tollgate_analysis import (approvals, auditrules, brief, profiles as prof, research,
                                worksize)
-from tollgate_core import (acts, audits, effects, events, git, lookups, phases, reviews, scope,
-                           sessions, sizes, subagents, tasks, violations)
+from tollgate_core import (acts, audits, db, effects, events, git, lookups, phases, reviews,
+                           scope, sessions, sizes, subagents, tasks, violations)
 from tollgate_core.fsutil import write_atomic
 
 REPORT_MAX_CHARS = 60000
@@ -45,16 +45,21 @@ def _level(conn, state, ctx, d):
 
 
 def _plan(conn, state, ctx, d):
-    # Niente transazione attorno: con `advance` `register_plan` chiama `set_phase`, che vuole
-    # una connessione senza transazione aperta (copia del DB).
-    scope.register_plan(
-        conn, state, d["work"], plan_path=d["plan_path"], plan_sha=d["plan_sha"],
-        scope_paths=d["scope"], plan_tasks=[tuple(t) for t in d["tasks"]],
-        advance=d["advance"], now=ctx.now, session=ctx.event.session)
-    level = d.get("level") or phases.get_work(conn, d["work"])["level"]
-    sizes.decide(conn, d["work"], worksize.Signals(level, len(d["tasks"]), d.get("areas", 0),
-                                                   d.get("slices", 1)),
-                 cause="plan", now=ctx.now, session=ctx.event.session)
+    # Il piano e la sua taglia si registrano insieme o per niente (decisione 20 di C5), come in
+    # `l2acts.approve_plan`; `set_phase` vuole una connessione senza transazione aperta (copia del
+    # DB), quindi la fase passa dopo il commit.
+    with db.tx(conn):
+        scope.register_plan(
+            conn, state, d["work"], plan_path=d["plan_path"], plan_sha=d["plan_sha"],
+            scope_paths=d["scope"], plan_tasks=[tuple(t) for t in d["tasks"]],
+            advance=False, now=ctx.now, session=ctx.event.session)
+        level = d.get("level") or phases.get_work(conn, d["work"])["level"]
+        sizes.decide(conn, d["work"], worksize.Signals(level, len(d["tasks"]),
+                                                       d.get("areas", 0), d.get("slices", 1)),
+                     cause="plan", now=ctx.now, session=ctx.event.session)
+    if d["advance"]:
+        phases.set_phase(conn, state, d["work"], "execution", "advance", now=ctx.now,
+                         session=ctx.event.session)
 
 
 def _subagent_start(conn, state, ctx, d):

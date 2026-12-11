@@ -1404,6 +1404,17 @@ class StartBoardTest(StartCase):
         self.assertEqual([c for c in fl.gh_calls() if c["argv"][-1] == "graphql"], [])
         self.assertFalse([line for line in r.lines if "bacheca" in line], r.lines)
 
+    def test_claim_board_unexpected_error_is_a_note(self):
+        """Decisione 20 di C5: un errore qualunque della bacheca (qui un `KeyError`) è una nota,
+        mai un'interruzione di `start`: il lavoro è creato e `start` finisce `OK`."""
+        fl = self.make()
+        with mock.patch.object(flow_start.boards, "claim", side_effect=KeyError("scheda")):
+            r = self.start_here(fl)
+        self.assertEqual(r.code, flow_start.OK, r.lines)
+        self.assertEqual([w["issue"] for w in self.rows(fl)], [7])
+        self.assertTrue([line for line in r.lines if "bacheca non aggiornata: " in line],
+                        r.lines)
+
     def test_start_new_work_no_fake_difference(self):
         """Un lavoro nuovo con la scheda: nello stesso svuotamento prima le scritture della scheda (che creano la
         bacheca), poi l'allineamento, che non trova differenze finte (`board_missing`, `card_missing`)."""
