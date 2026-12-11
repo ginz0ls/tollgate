@@ -2,11 +2,13 @@ import contextlib
 import http.client  # noqa: F401
 import json
 import os
+import re
 import shutil
 import socket
 import ssl  # noqa: F401
 import subprocess
 import tempfile
+import time
 import urllib.request  # noqa: F401
 from pathlib import Path
 from unittest import mock
@@ -111,6 +113,45 @@ def telegram_fake(test, **data) -> Path:
 
 def telegram_calls(fake: Path) -> list[dict]:
     return json.loads(fake.read_text()).get("calls", [])
+
+
+# il ramo predefinito di `tests/fakegh.py` quando i dati non danno `repository.default_branch` (`DEFAULT_REPOSITORY`)
+FAKEGH_DEFAULT_BRANCH = "main"
+_CLOSES_LINE = re.compile(r"^\s*closes\s+#(\d+)\b", re.IGNORECASE | re.MULTILINE)
+
+
+def merge_pr_closing(data_path, number: int) -> int | None:
+    """Il merge della PR `number` di `prs` nel file dei dati di `fakegh` (D13 di C5): la PR diventa `MERGED` con
+    `mergedAt`, e solo se la sua base (`baseRefName`) è il ramo predefinito (`repository.default_branch`, `main` se
+    manca, come `fakegh`) si chiude l'issue della prima riga «Closes #k» del corpo, come GitHub con le parole chiave
+    (con un altro ramo le ignora): in `issues` `CLOSED`, in `open_issues` `closed` con `state_reason` `completed`.
+    Dà k se l'ha chiusa, `None` altrimenti; una PR che non c'è è un `KeyError`, una senza base un `ValueError`."""
+    path = Path(data_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    pr = next((p for p in data.get("prs") or [] if p.get("number") == number), None)
+    if pr is None:
+        raise KeyError(f"PR {number} assente dai dati")
+    if not pr.get("baseRefName"):
+        raise ValueError(f"PR {number} senza baseRefName")
+    pr["state"] = "MERGED"
+    pr["mergedAt"] = pr.get("mergedAt") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    closed = None
+    default = (data.get("repository") or {}).get("default_branch") or FAKEGH_DEFAULT_BRANCH
+    found = _CLOSES_LINE.search(pr.get("body") or "")
+    if pr["baseRefName"] == default and found:
+        k = int(found.group(1))
+        issue = (data.get("issues") or {}).get(str(k))
+        if issue is not None:
+            issue["state"] = "CLOSED"
+            closed = k
+        for row in data.get("open_issues") or []:
+            if row.get("number") == k and not row.get("pull_request"):
+                row.update(state="closed", state_reason="completed")
+                closed = k
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    os.replace(tmp, path)
+    return closed
 
 
 class TempState:
