@@ -10,11 +10,13 @@ SLICES_SECTION = "Fette previste"
 PITCH_SECTIONS = ("Tane di coniglio", "Cosa non fare")
 MAX_SLICES = 100  # sotto-issue per issue: limite di GitHub
 _H2 = re.compile(r"^## (.+?)\s*$")
-_ITEM = re.compile(r"^(\d+)\.\s+(\S.*?)\s*$")
-# L'annotazione «(dopo a, b)» in fondo al titolo: «dopo», uno spazio facoltativo e una
-# cifra; il contenuto si convalida dopo. Nessuna ripetizione annidata: `[^()]*` si ferma
-# alla parentesi seguente, quindi una riga lunga o piena di parentesi resta lineare.
-_AFTER = re.compile(r"\(\s*dopo ?([0-9][^()]*)\)$", re.IGNORECASE)
+# Il titolo si ripulisce con `rstrip` e non con un `\s*$` dopo un `.*?`, che su una lunga
+# serie di spazi nel titolo sarebbe quadratico.
+_ITEM = re.compile(r"^(\d+)\.\s+(\S.*)$")
+# L'annotazione «(dopo a, b)» in fondo al titolo: «dopo», spazi liberi e una cifra; il
+# contenuto si convalida dopo. Nessuna ripetizione annidata: `[^()]*` si ferma alla
+# parentesi seguente, quindi una riga lunga o piena di parentesi resta lineare.
+_AFTER = re.compile(r"\(\s*dopo\s*([0-9][^()]*)\)$", re.IGNORECASE)
 _DEP = re.compile(r"[0-9]+")
 
 
@@ -34,17 +36,17 @@ def _sections(text: str) -> list[tuple[str, list[str]]]:
     return out
 
 
-def _items(text: str) -> list[re.Match]:
-    """Le voci numerate della sezione `## Fette previste` (recinti saltati)."""
+def _items(text: str) -> list[tuple[str, str]]:
+    """Le voci numerate della sezione `## Fette previste` (recinti saltati): numero e titolo."""
     for title, lines in _sections(text):
         if title == SLICES_SECTION:
-            return [m for m in map(_ITEM.match, lines) if m]
+            return [(m.group(1), m.group(2).rstrip()) for m in map(_ITEM.match, lines) if m]
     return []
 
 
 def slice_titles(text: str) -> list[str]:
     """Il testo delle voci numerate («1. titolo») della sezione `## Fette previste`."""
-    return [m.group(2) for m in _items(text)]
+    return [title for _, title in _items(text)]
 
 
 class SliceFormatError(ValueError):
@@ -65,10 +67,11 @@ def _after(k: int, raw: str) -> tuple[int, ...]:
         raise SliceFormatError(f"fetta {k}: l'annotazione «(dopo …)» non è valida: "
                                "servono numeri di fetta separati da virgole")
     if k == 1:
-        raise SliceFormatError("fetta 1: la fetta 1 non può avere dipendenze")
+        raise SliceFormatError("la fetta 1 non può avere dipendenze")
     out: list[int] = []
     for p in parts:
-        j = int(p) if len(p) <= 3 else 0  # più di tre cifre è comunque fuori da 1..k-1
+        d = p.lstrip("0")
+        j = int(d) if d and len(d) <= 3 else 0  # più di tre cifre è comunque fuori da 1..k-1
         if not 1 <= j < k:
             raise SliceFormatError(f"fetta {k}: una dipendenza non è fra 1 e {k - 1}")
         if j in out:
@@ -85,8 +88,7 @@ def slice_entries(text: str) -> list[SliceEntry]:
         raise SliceFormatError(f"più di {MAX_SLICES} fette ({len(items)}): "
                                "GitHub non ne collega di più a un'issue")
     out: list[SliceEntry] = []
-    for k, m in enumerate(items, start=1):
-        num, title = m.group(1), m.group(2)
+    for k, (num, title) in enumerate(items, start=1):
         if not (num.isascii() and len(num) <= 3 and int(num) == k):
             raise SliceFormatError(f"numerazione delle fette: la voce {k} non ha il numero "
                                    f"{k} (le voci vanno numerate da 1 a n, in ordine)")

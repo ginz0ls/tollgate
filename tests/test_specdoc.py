@@ -71,6 +71,12 @@ class SliceEntriesTest(unittest.TestCase):
                 self.assertIsNone(entries[1].after)
         entries = specdoc.slice_entries(_fette("1. A", "2. B (Dopo 1)"))
         self.assertEqual(entries[1], specdoc.SliceEntry(2, "B", (1,)))
+        for line in ("2. B (dopo1)", "2. B (dopo  1)", "2. B (dopo\t1)"):
+            with self.subTest(line=line):
+                entries = specdoc.slice_entries(_fette("1. A", line))
+                self.assertEqual(entries[1], specdoc.SliceEntry(2, "B", (1,)))
+        entries = specdoc.slice_entries(_fette("1. A", "2. B", "3. C (dopo 0002)"))
+        self.assertEqual(entries[2], specdoc.SliceEntry(3, "C", (2,)))
 
     def test_parenthesis_not_after_stays_in_title(self):
         entries = specdoc.slice_entries(_fette("1. A", "2. API (REST)"))
@@ -90,7 +96,9 @@ class SliceEntriesTest(unittest.TestCase):
             (("1. A", "2. X (dopo 0)"), r"fra 1 e 1"),
             (("1. A", "2. B", "3. X (dopo 1, x)"), "non è valida"),
             (("1. A", "2. B", "3. X (dopo 1,)"), "non è valida"),
-            (("1. A (dopo 1)",), "la fetta 1 non può avere dipendenze"),
+            (("1. A (dopo 1)",), "^la fetta 1 non può avere dipendenze$"),
+            (("1. A", "2. B", "3. Pulizia (dopo 2 settimane)"), "non è valida"),
+            (("1. A", "2. B", "3. X (dopo 0000)"), r"fra 1 e 2"),
             (("1. A", "2. (dopo 1)"), "manca il titolo della fetta 2"),
             (tuple(f"{k}. F{k}" for k in range(1, 102)), r"più di 100 fette"),
         ]
@@ -117,6 +125,13 @@ class SliceEntriesTest(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 1.0)
         self.assertEqual(entries[1].title, title)
         self.assertIsNone(entries[1].after)
+        spaced = "2. a" + " " * 200000 + "b"
+        start = time.monotonic()
+        entries = specdoc.slice_entries(_fette("1. A", spaced + "   "))
+        titles = specdoc.slice_titles(_fette("1. A", spaced + "   "))
+        self.assertLess(time.monotonic() - start, 1.0)
+        self.assertEqual(titles[1], spaced[3:])
+        self.assertEqual(entries[1].title, spaced[3:])
 
     def test_slice_deps_chain_without_annotations(self):
         entries = specdoc.slice_entries(_fette("1. A", "2. B", "3. C", "4. D"))
