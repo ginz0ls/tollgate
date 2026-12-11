@@ -111,15 +111,17 @@ senza eseguirlo; `assign_ignored` (`[login]`) fa ignorare in silenzio quei login
 
 Le forme delle fette di C5 (mai viste da una sonda: dalle pagine ufficiali, il resto supposto). La madre di
 un'issue è il dato `parent` (il numero), scritto dal `POST` della sotto-issue in `open_issues` o messo dal test
-anche su un'issue di `issues`. `GET …/issues/<n>` dà `parent_issue_url` (l'URL API della madre o `null`) e, per le
-righe di `open_issues`, `author_association` (`OWNER` se l'autore è `repository.owner`, o il `viewer` se manca,
-senza maiuscole; `NONE` altrimenti; le issue di `issues` lo dichiarano nei dati) e `state_reason`. `GET
-…/issues/<n>/parent` (forma `--include`, Task 9) dà 200 con l'issue madre, da `issues` o da `open_issues`, e 404
-senza madre (supposto). La lettura del flusso `api repos/{owner}/{repo}/issues/<n>` legge `issues` e poi
-`open_issues`. `PATCH …/issues/<n>` conserva `state_reason` (uno sconosciuto dà 422). La lista del flusso `api
---paginate repos/{owner}/{repo}/issues/<n>/sub_issues?per_page=100 --jq SUB_ISSUES_JQ` (Task 10) dà una riga JSON
-per sotto-issue di `open_issues`. Il merge di una PR con la chiusura dell'issue di «Closes» è
-`tests.helpers.merge_pr_closing`, che riscrive il file dei dati.
+anche su un'issue di `issues`. Un numero sta in un solo deposito (in tutti e due le letture prendono `issues` e le
+`PATCH` cambiano `open_issues`); la madre di un test delle fette, con le sue sotto-issue, sta in `open_issues`.
+`GET …/issues/<n>` dà `parent_issue_url` (l'URL API della madre o `null`) e, per le righe di `open_issues`,
+`author_association` (`OWNER` se l'autore è `repository.owner`, o il `viewer` se manca, senza maiuscole; `NONE`
+altrimenti; le issue di `issues` lo dichiarano nei dati) e `state_reason`. `GET …/issues/<n>/parent` (forma
+`--include`, Task 9) dà 200 con l'issue madre, da `issues` o da `open_issues`, e 404 senza madre (supposto). La
+lettura del flusso `api repos/{owner}/{repo}/issues/<n>` legge `issues` e poi `open_issues`. `PATCH
+…/issues/<n>` conserva `state_reason` (uno sconosciuto dà 422). La lista del flusso `api --paginate
+repos/{owner}/{repo}/issues/<n>/sub_issues?per_page=100 --jq SUB_ISSUES_JQ` (Task 10) dà una riga JSON per
+sotto-issue di `open_issues`; i suoi guasti sono `api_status` e `network_down`. Il merge di una PR con la chiusura
+dell'issue di «Closes» è `tests.helpers.merge_pr_closing`, che riscrive il file dei dati.
 
 Ogni chiamata si registra in $TOLLGATE_FAKEGH_LOG (una riga JSON con `argv`, `cwd`, `auth`:
 `board` se `GH_TOKEN` è il dato `board_token`, `agent` altrimenti, mai il valore; e `inputs`, il
@@ -449,7 +451,8 @@ BLOCKED_BY_REPEATED = ("An error occurred while adding the blocking issue to the
                        "issue has already been taken")
 # C5: il filtro della lista delle sotto-issue del flusso (Task 10, `gh.sub_issues`); un altro filtro esce con 1
 SUB_ISSUES_JQ = ".[] | {number, state, body, author: .user.login}"
-# i valori di `state_reason` della pagina ufficiale delle issue; un altro valore dà 422 (forma supposta)
+# `state_reason`: `completed` e `not_planned` dalla pagina ufficiale delle issue (fatti verificati), `duplicate` e
+# `reopened` supposti; un altro valore dà 422 (forma supposta)
 STATE_REASONS = ("completed", "not_planned", "duplicate", "reopened")
 
 
@@ -1159,19 +1162,26 @@ def _rest_issue(data, r):
     return out
 
 
+def _stores(data, number):
+    """`(issue di issues, riga di open_issues)` del numero. Un numero dovrebbe stare in un solo deposito: in tutti e
+    due le letture prendono `issues` e le `PATCH` cambiano `open_issues`, e le due divergono. Non si rifiuta perché
+    test esistenti di `adopt` e `start` mettono la stessa issue nei due depositi."""
+    return (data.get("issues") or {}).get(str(number)), _row(data, number)
+
+
 def _raw_issue(data, number):
     """L'issue `number` dei dati: prima `issues` (le issue del gate e del flusso, come prima), poi `open_issues`
     (quelle create dalle operazioni). `None` se manca."""
-    gate = (data.get("issues") or {}).get(str(number))
-    return gate if gate is not None else _row(data, number)
+    gate, row = _stores(data, number)
+    return gate if gate is not None else row
 
 
 def _issue_any(data, number):
-    """L'issue `number` come la dà `GET …/issues/{n}`, da `issues` o da `open_issues`; `None` se manca. Un'issue di
-    `issues` esce com'è nei dati (`author_association` lo dichiara lei), con `parent_issue_url` dal dato `parent`."""
-    gate = (data.get("issues") or {}).get(str(number))
+    """L'issue `number` come la dà `GET …/issues/{n}`, prima da `issues`, poi da `open_issues`; `None` se manca.
+    Un'issue di `issues` esce com'è nei dati (`author_association` lo dichiara lei), con `parent_issue_url` dal
+    dato `parent`."""
+    gate, row = _stores(data, number)
     if gate is None:
-        row = _row(data, number)
         return None if row is None else _rest_issue(data, row)
     out = {k: v for k, v in gate.items() if k != "parent"}
     out.setdefault("parent_issue_url", _issue_url(data, gate["parent"]) if gate.get("parent") else None)
@@ -1479,7 +1489,9 @@ def _flow_sub_issues(data, argv):
     """La lista delle sotto-issue del flusso (Task 10): `api --paginate repos/{owner}/{repo}/issues/<n>/sub_issues?
     per_page=100 --jq SUB_ISSUES_JQ`, una riga JSON per sotto-issue con la forma che il filtro produce (il filtro
     non si valuta, come per le PR); senza `--paginate` solo la prima pagina, come GitHub. Le madri e le figlie
-    stanno in `open_issues`; una madre che non c'è dà 404. `None` per un'altra forma."""
+    stanno in `open_issues`; una madre che non c'è dà 404. `None` per un'altra forma. I guasti per questa forma sono
+    `api_status` (chiave: il percorso) e `network_down`: le chiavi di `api_flaky`, `api_rate_limit` e `api_500_after`
+    si fanno con `argv[-1]`, che qui è il filtro, e con il percorso sono ignorate."""
     m = next((m for a in argv[1:] if (m := _SUB_ISSUES_FLOW.match(a))), None)     # il percorso sta prima di --jq
     if m is None:
         return None

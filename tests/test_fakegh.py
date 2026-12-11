@@ -771,8 +771,9 @@ class SliceFormsTest(FakeGhC4Case):
             with self.subTest(number=number):
                 got = self.parent(number)
                 self.assertEqual(got.status, 404)               # supposto: la pagina dà solo un 404 generico
-        with self.assertRaises(ghcli.GhError):                  # senza `--include` è un'uscita 1, come gh
+        with self.assertRaises(ghcli.GhError) as caught:        # senza `--include` la forma non c'è (Task 9)
             ghcli.api(self.ts.state, self.tmp, f"{REPO}/issues/{plain['number']}/parent")
+        self.assertIn("chiamata non prevista", str(caught.exception))
         # la sotto-issue tolta non ha più madre
         mother, child = self.issue("madre"), self.issue("figlia")
         self.link(mother, child)
@@ -866,23 +867,38 @@ class SliceFormsTest(FakeGhC4Case):
                     "--jq", ".[] | .number")
         self.assertEqual(r.returncode, 1)
 
+    def test_flow_sub_issues_refuse_mother_only_in_issues(self):
+        """Le sotto-issue si leggono solo da `open_issues`: una madre solo in `issues` è un errore dei dati."""
+        self.update(issues={"5": {"number": 5, "state": "OPEN"}})
+        with self.assertRaises(ghcli.GhError) as caught:
+            self.flow_sub_issues(5)
+        self.assertIn("si leggono solo da open_issues", str(caught.exception))
+
+    def test_parent_missing_mother_fails(self):
+        """Un dato `parent` che punta a una madre assente dai dati è un errore dei dati, non un 404."""
+        self.update(issues={"7": {"number": 7, "state": "OPEN", "parent": 5}})
+        r = self.gh("api", "--include", f"{REPO}/issues/7/parent")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("fakegh: issue madre 5 assente dai dati", r.stderr)
+        self.assertNotIn("HTTP/2.0", r.stdout)
+
     def test_flow_reads_queue_created_issue(self):
         made = self.issue("fetta 2", "tollgate: fetta 2/3 di #7")
         got = self.flow_issue(made["number"])
         self.assertEqual((got.number, got.title, got.body, got.state, got.author_association),
                          (made["number"], "fetta 2", "tollgate: fetta 2/3 di #7", "OPEN", "OWNER"))
         self.assertIn(["api", f"repos/{{owner}}/{{repo}}/issues/{made['number']}"], self.logged())
-        # le issue di `issues` vengono prima, come prima
-        self.update(issues={str(made["number"]): {"number": made["number"], "title": "dal gate", "state": "CLOSED",
-                                                  "author_association": "OWNER"}})
-        self.assertEqual(self.flow_issue(made["number"]).title, "dal gate")
+        # le issue di `issues` si leggono come prima, accanto a quelle create dalle operazioni
+        self.update(issues={"7": {"number": 7, "title": "dal gate", "state": "CLOSED", "author_association": "OWNER"}})
+        self.assertEqual(self.flow_issue(7).title, "dal gate")
+        self.assertEqual(self.flow_issue(made["number"]).title, "fetta 2")
         with self.assertRaises(ghcli.GhError):                  # un'issue che non c'è resta un errore
             self.flow_issue(999)
 
     def test_merge_closes_issue_of_closes_line(self):
         from tests.helpers import merge_pr_closing
         made = self.issue("fetta 1")
-        body = f"Lavoro.\n\nCloses #{made['number']}\nCloses #7\n"
+        body = f"Lavoro.\n\nCloses #{made['number']}\n\n```\nCloses #7\n```\n"
         self.update(issues={"7": {"number": 7, "state": "OPEN"}, "8": {"number": 8, "state": "OPEN"}},
                     prs=[{"number": 3, "headRefName": "tg/7", "baseRefName": "main", "state": "OPEN",
                           "mergedAt": None, "body": body},
@@ -895,7 +911,7 @@ class SliceFormsTest(FakeGhC4Case):
         self.assertTrue(pr["mergedAt"])
         row = data["open_issues"][0]
         self.assertEqual((row["state"], row["state_reason"]), ("closed", "completed"))
-        self.assertEqual(data["issues"]["7"]["state"], "OPEN")          # solo la prima riga «Closes»
+        self.assertEqual(data["issues"]["7"]["state"], "OPEN")          # nel recinto non conta
         self.assertEqual(self.flow_issue(made["number"]).state, "CLOSED")
         # una PR unita in un ramo che non è il predefinito: unita, ma l'issue resta aperta
         self.assertIsNone(merge_pr_closing(self.data, 4))
@@ -909,6 +925,27 @@ class SliceFormsTest(FakeGhC4Case):
         self.assertEqual(self.read()["issues"]["8"]["state"], "CLOSED")
         with self.assertRaises(KeyError):                       # una PR che non c'è
             merge_pr_closing(self.data, 99)
+
+    def test_merge_refuses_ambiguous_or_baseless_pr(self):
+        """`merge_pr_closing` chiude una sola issue (D13): un corpo con più riferimenti di chiusura fuori dai recinti
+        (GitHub li chiuderebbe tutti) o una PR senza base sono errori, prima di ogni scrittura."""
+        from tests.helpers import merge_pr_closing
+        self.update(issues={"7": {"number": 7, "state": "OPEN"}, "8": {"number": 8, "state": "OPEN"}})
+        bodies = ("Closes #7\nCloses #8", "Closes #7\nVedi anche, fixes #8.", "Closes #7\nResolved #8",
+                  "Closes #7 e closes #8")
+        for body in bodies:
+            with self.subTest(body=body):
+                self.update(prs=[{"number": 3, "headRefName": "tg/7", "baseRefName": "main", "state": "OPEN",
+                                  "mergedAt": None, "body": body}])
+                with self.assertRaises(ValueError):
+                    merge_pr_closing(self.data, 3)
+                self.assertEqual(self.read()["prs"][0]["state"], "OPEN")
+        self.update(prs=[{"number": 3, "headRefName": "tg/7", "state": "OPEN", "mergedAt": None,
+                          "body": "Closes #7"}])
+        with self.assertRaises(ValueError):
+            merge_pr_closing(self.data, 3)
+        data = self.read()
+        self.assertEqual((data["prs"][0]["state"], data["issues"]["7"]["state"]), ("OPEN", "OPEN"))
 
 
 class PageTest(unittest.TestCase):
@@ -932,6 +969,10 @@ class PageTest(unittest.TestCase):
         self.assertEqual(self.page(values, "?per_page=100&page=4"), [])         # oltre la fine
         exact = list(range(100))
         self.assertEqual([len(self.page(exact, f"?per_page=100&page={p}")) for p in (1, 2)], [100, 0])
+
+    def test_default_branch_matches_helpers(self):
+        from tests.helpers import FAKEGH_DEFAULT_BRANCH
+        self.assertEqual(FAKEGH_DEFAULT_BRANCH, self.fake.DEFAULT_REPOSITORY["default_branch"])
 
 
 class ClassifyFormsTest(FakeGhC4Case):
