@@ -10,6 +10,7 @@ un terminale (il modello non ne ha uno). Parlano con GitHub solo `token check`, 
 Nessuna uscita contiene il valore del token, della chiave del bot o della chat."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sqlite3
@@ -18,7 +19,7 @@ import time
 import unicodedata
 
 from . import (boards, boardtoken, clock, config, db, ghcli, ghdrain, ghqueries, ghqueue, git, paths,
-               telegram)
+               slicing, telegram)
 
 # Decisione 2 di C4b: con `project` senza `repo` GitHub non aggiunge un'issue di un repo privato né
 # collega la bacheca al repo (C4b S6, S10). Chi prende il file prende l'accesso pieno a tutti i repo.
@@ -349,19 +350,55 @@ _OFF_LINES = {
 }
 
 
-def sync(state, *, out, err) -> int:
-    """`board sync`: svuota adesso, con `force` (decisione 14), e dice come è andata in una riga."""
+# C5, decisione 6 e D5: gli svuotamenti di un `board sync` dal repo, al più.
+SYNC_DRAINS = 3
+
+
+def sync(state, cwd=None, *, out, err) -> int:
+    """`board sync`: svuota adesso, con `force` (decisione 14), e dice come è andata in una riga.
+    Con un repo nella cartella `cwd` (C5, decisione 6) fa anche avanzare le fette di quel repo:
+    `slicing.advance`, uno svuotamento (`force`), e di nuovo `advance` e uno svuotamento (senza
+    `force`, D5) finché l'`advance` dopo lo svuotamento mette in coda qualcosa, al più
+    `SYNC_DRAINS` svuotamenti; una riga sola, con i conti sommati. Il ciclo si ferma al primo
+    lucchetto preso (uscita 0) o blocco (uscita 1, con la riga del blocco). Fuori da un repo, o
+    senza `cwd`, solo lo svuotamento, con la riga del perché su `err`; un errore di `advance` è una
+    riga d'avviso."""
     if not _token_ready(state, err):
         return 1
-    result = ghdrain.drain(state, budget=ghdrain.SYNC_BUDGET_S, force=True)
-    if result.locked:
-        print("bacheche: svuotamento già in corso", file=out)
-        return 0
-    _drained(state, result, out)
-    if result.blocked is not None:
-        print(_BLOCK_LINES[result.blocked](result.until), file=err)
+    found = _align_repo(state, cwd, err) if cwd is not None else None
+    advance = (lambda: _advance(state, found, err)) if found is not None else (lambda: 0)
+    advance()
+    total = None
+    for n in range(SYNC_DRAINS):
+        result = ghdrain.drain(state, budget=ghdrain.SYNC_BUDGET_S, force=n == 0)
+        if result.locked:
+            if total is not None:
+                _drained(state, total, out)
+            print("bacheche: svuotamento già in corso", file=out)
+            return 0
+        total = result if total is None else dataclasses.replace(
+            result, done=total.done + result.done, retry=total.retry + result.retry,
+            abandoned=total.abandoned + result.abandoned, skipped=total.skipped + result.skipped)
+        if result.blocked is not None or n == SYNC_DRAINS - 1 or not advance():
+            break
+    _drained(state, total, out)
+    if total.blocked is not None:
+        print(_BLOCK_LINES[total.blocked](total.until), file=err)
         return 1
     return 0
+
+
+def _advance(state, found, err) -> int:
+    """`slicing.advance` sul repo di `board sync`: le voci messe in coda; un errore è una riga."""
+    key, cfg = found
+    conn = db.open_db(state)
+    try:
+        return slicing.advance(conn, state, cfg, key, now=clock.now())
+    except Exception as e:
+        print(f"bacheche: fette non avanzate: {e}", file=err)
+        return 0
+    finally:
+        conn.close()
 
 
 def _drained(state, result, out) -> None:
@@ -435,9 +472,8 @@ def align(state, cwd, *, out, err) -> int:
         for row in rows:
             if not boards.ceded(conn, row["id"]):
                 if cfg.get("board.project_board") and boards.has_card(conn, key, row):
-                    boards.submit_card(conn, state, cfg, key, row["issue"], row["issue"],
-                                       boards.card_values(conn, row, now=now), work=row["id"],
-                                       now=now)
+                    boards.submit_work_card(conn, state, cfg, key, row,
+                                            boards.card_values(conn, row, now=now), now=now)
                 boards.wait_signals(conn, state, cfg, key, row, now=now)
             boards.request_align(conn, state, cfg, row, now=now)
     finally:
