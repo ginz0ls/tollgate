@@ -142,14 +142,20 @@ def inputs_from_github(repo: Path, event: dict, pr: dict, *, artifacts: Path,
         mismatch.append(f"{ARTIFACT_PREFIX}results.json dichiara la PR non applicabile")
     if mismatch:
         return None, mismatch
+    block = prblock.parse(facts.body)
+    # la sotto-issue della fetta 1 e la sua madre, solo quando la regola di C5 si applica
+    child = evaluate.slice_child(facts, block)
     try:
         issue = github.issue(state, repo, slug, n) if n else None
+        closes_issue = github.issue(state, repo, slug, child) if child else None
+        closes_parent = github.parent(state, repo, slug, child) if child else None
         sentinel_open = [r["number"] for r in github.open_sentinel_issues(state, repo, slug)]
     except GhError as e:
         return None, [f"lettura da GitHub non riuscita: {e}"]
     return GateInputs(
         where=GITHUB, repo=repo, cfg=cfg, base_sha=base_sha, head_sha=head, pr=facts,
-        block=prblock.parse(facts.body), issue=issue, commands=results,
+        block=block, issue=issue, closes_issue=closes_issue, closes_parent=closes_parent,
+        commands=results,
         base_ids=base.ids if base is not None else None, base_ids_source=source,
         waiver_text=waiver_text, sentinel_open=sentinel_open,
         base_commands=base.commands if base is not None else None), []

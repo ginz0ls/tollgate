@@ -615,6 +615,31 @@ class GroupsTest(ProgramCase):
         self.assertGreater(body.index("deroga w-7-1 (scope)"), body.index("<details>"))
 
 
+class SliceInGateTest(ProgramCase):
+    def test_slice_pr_judged_by_the_program(self):
+        """C5, decisione 10, da `bin/tollgate gate evaluate`: la PR della fetta 1 su `tg/7-x` con
+        «Closes #12» è verde se #12 è aperta e figlia di #7, con le deroghe dell'issue #7; rossa
+        con `slice_not_child` se GitHub non la dà figlia."""
+        for name, parent, want in (("figlia", 7, GREEN), ("non figlia", None, RED)):
+            with self.subTest(name):
+                self.fresh().commit("src/stray.py", "x = 1\n")
+                self.commit_waiver(("scope", "src/stray.py", None, []))
+                block = self.lab.block(slice={"issue": 12, "parent": 7, "k": 1, "n": 2})
+                self.ready(body=f"Closes #12\n{prblock.render(block)}")
+                child = {"number": 12, "state": "OPEN", "labels": [],
+                         **({"parent": parent} if parent else {})}
+                data = self.gh_data()
+                data["issues"]["12"] = child
+                self.data.write_text(json.dumps(data))
+                states, body = self.evaluate()
+                if want == GREEN:
+                    self.assert_judged((states, body), GREEN, GREEN, "deroga w-7-1 (scope)")
+                else:       # senza la regola nemmeno le deroghe dell'issue #7 valgono
+                    self.assert_judged((states, body), RED, GREEN,
+                                       "GitHub non dice che #12 è una sotto-issue di #7")
+                    self.assertNotIn("deroga w-7-1", body)
+
+
 class ComponentsInGateTest(ProgramCase):
     def test_criterion_35_gate(self):
         """Criterio 35 nel gate: `spec_audit = false` e tre fette, approvazione con `lens: off`

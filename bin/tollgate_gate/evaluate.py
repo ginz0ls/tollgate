@@ -43,6 +43,31 @@ def pr_issue_number(pr) -> int | None:
     return branch or prref.closes_issue(pr.body)
 
 
+def declared_slice(block) -> tuple[int, int] | None:
+    """`(S, N)` del campo `slice` del blocco (C5, decisione 7): solo se è un oggetto con `issue`
+    e `parent` interi (non booleani). Ogni altra forma è `None`: la PR resta alla regola del
+    nucleo, e nessuno legge la madre su GitHub."""
+    value = block.get("slice") if isinstance(block, dict) else None
+    if not isinstance(value, dict):
+        return None
+    pair = value.get("issue"), value.get("parent")
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in pair):
+        return None
+    return pair
+
+
+def slice_child(pr, block) -> int | None:
+    """La sotto-issue S della PR della fetta 1 (decisione 10): ramo `tg/<N>-*` dello stesso repo,
+    «Closes #S» con S diverso da N, e il blocco che dichiara proprio `(S, N)`. Altrimenti `None`.
+    Decide anche se `verdict` legge S e la sua madre su GitHub."""
+    if pr is None or pr.cross_repo:
+        return None
+    n, s = prref.issue_from_branch(pr.head_ref), prref.closes_issue(pr.body)
+    if n is None or s is None or s == n:
+        return None
+    return s if declared_slice(block) == (s, n) else None
+
+
 class Context:
     """I fatti che più famiglie leggono, calcolati una sola volta."""
 
@@ -76,9 +101,22 @@ class Context:
         return i.issue.number if i.issue else None
 
     @cached_property
+    def slice_ok(self) -> bool:
+        """La PR della fetta 1 che il gate accetta (C5, decisione 10): il blocco dichiara la
+        sotto-issue S di «Closes #S», S è un'issue aperta e GitHub la dà figlia dell'issue del
+        ramo."""
+        i = self.inputs
+        s = slice_child(i.pr, i.block)
+        facts = i.closes_issue
+        return (s is not None and facts is not None and facts.number == s
+                and facts.state == "open" and not facts.is_pr
+                and i.closes_parent == self.issue_no)
+
+    @cached_property
     def waiver_issue(self) -> int | None:
         """L'issue le cui deroghe valgono: `issue_no` se l'issue è valida (decisione 8), altrimenti
-        `None` e nessuna deroga si applica."""
+        `None` e nessuna deroga si applica. Per la PR della fetta 1 «Closes» è la sotto-issue: le
+        deroghe restano dell'issue del ramo solo se la regola della decisione 10 di C5 vale."""
         n, i = self.issue_no, self.inputs
         if n is None:
             return None
@@ -87,8 +125,8 @@ class Context:
         if i.issue.number != n or i.issue.state != "open" or i.issue.is_pr:
             return None
         if i.pr is not None and self.is_work:
-            if prref.closes_issue(i.pr.body) != n or (
-                    i.block is not None and i.block.get("issue") != n):
+            closes_ok = prref.closes_issue(i.pr.body) == n or self.slice_ok
+            if not closes_ok or (i.block is not None and i.block.get("issue") != n):
                 return None
         return n
 
@@ -681,6 +719,10 @@ def _issue_state(ev: Evaluation, facts, number: int) -> None:
 def issue(ctx: Context, ev: Evaluation) -> None:
     """L'issue della PR e il blocco (spec 9.2, decisioni 6 e 8, criterio 33). Solo nel gate.
     Ramo `tg/<N>-*`: blocco valido, «Closes #N» e `issue` del blocco uguali a N, issue aperta.
+    La PR della fetta 1 (C5, decisione 10) chiude invece la sotto-issue S: vale se il blocco
+    dichiara `slice` = (S, N), S è un'issue aperta e GitHub la dà figlia di N; altrimenti
+    `slice_mismatch` o `slice_not_child`. Un `slice` senza la forma giusta lascia la regola del
+    nucleo (`closes_mismatch`).
     Altri rami: `not_tg_branch`; con «Closes #M» l'issue M aperta, senza `no_issue`.
     Ramo `tollgate-config/*`: la sola voce `tollgate_config`."""
     i = ctx.inputs
@@ -705,7 +747,16 @@ def issue(ctx: Context, ev: Evaluation) -> None:
     elif i.block.get("issue") != number:
         _red(ev, "block_issue_mismatch", "issue",
              f"l'issue dichiarata nel blocco non è quella del ramo (#{number})")
-    if closes != number:
+    child = slice_child(i.pr, i.block)
+    if child is not None:
+        _issue_state(ev, i.closes_issue, child)
+        if i.closes_parent != number:
+            _red(ev, "slice_not_child", "issue",
+                 f"GitHub non dice che #{child} è una sotto-issue di #{number}")
+    elif closes is not None and closes != number and declared_slice(i.block) is not None:
+        _red(ev, "slice_mismatch", "issue", f"il blocco della PR non dichiara la sotto-issue "
+             f"#{closes} della fetta di #{number}")
+    elif closes != number:
         _red(ev, "closes_mismatch", "issue",
              f"«Closes #N» del corpo della PR non è quella del ramo (#{number})")
     _issue_state(ev, i.issue, number)

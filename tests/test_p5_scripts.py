@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from tests.helpers import ROOT
+from tollgate_core import VERSION
 
 P5 = ROOT / "spikes" / "p5"
 SCRIPT = P5 / "run-p5-checks.sh"
@@ -841,7 +842,7 @@ class GateControllaTest(unittest.TestCase):
             to_main = [l for l in lines if l.endswith(" main")]
             self.assertEqual(len(to_main), 2 if name == "caso skip-ci" else 0, name)
         self.assertEqual(len(pushes["aggiorna"]), 1)
-        self.assertTrue(pushes["aggiorna"][0].endswith(" tollgate-config/0.2.0"))
+        self.assertTrue(pushes["aggiorna"][0].endswith(f" tollgate-config/{VERSION}"))
         self.assertEqual(len(pushes["caso rifiuto-v4"]), 1)
         self.assertRegex(pushes["caso rifiuto-v4"][0], r" p5-gate-rifiuto-v4-[0-9-]+$")
         for name in ("pin-on", "pin-off", "raccogli"):

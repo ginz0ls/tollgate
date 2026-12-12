@@ -866,6 +866,93 @@ class MinorsTest(VerdictBase):
         self.assertIn("non è aperta", self.comments()[0]["body"])
 
 
+class SliceTest(VerdictBase):
+    """C5, decisione 10: `github.parent` e la PR della fetta 1 (ramo `tg/7-x`, «Closes #12»)."""
+
+    CHILD = 12
+
+    def slice_body(self, slice_=None, closes=CHILD) -> str:
+        slice_ = {"issue": self.CHILD, "parent": ISSUE, "k": 1, "n": 2} if slice_ is None \
+            else slice_
+        return f"Closes #{closes}\n" + prblock.render(self.lab.block(slice=slice_))
+
+    def set_slice_gh(self, body, *, child=None, **extra):
+        """La PR con `body`, la madre #7 e la sotto-issue #12 (di norma aperta, figlia di #7)."""
+        issues = {str(ISSUE): {"number": ISSUE, "state": "OPEN", "labels": []},
+                  str(self.CHILD): child or {"number": self.CHILD, "state": "OPEN",
+                                             "labels": [], "parent": ISSUE}}
+        self.set_gh(pull=self.rest_pull(body=body), issues=issues, **extra)
+
+    def parent_calls(self) -> list[list[str]]:
+        return [argv for argv in self.calls() if any(a.endswith("/parent") for a in argv)]
+
+    def test_github_parent_404_is_none(self):
+        self.set_slice_gh(self.slice_body())
+        self.assertEqual(github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD), ISSUE)
+        self.assertIsNone(github.parent(self.ts.state, self.lab.repo, SLUG, ISSUE))
+        [argv, _] = self.parent_calls()
+        self.assertIn(f"repos/{SLUG}/issues/{self.CHILD}/parent", argv)
+        self.assertIn("--include", argv)
+        for status in (403, 500):
+            with self.subTest(status=status):
+                self.set_slice_gh(self.slice_body(), api_status={
+                    f"repos/{SLUG}/issues/{self.CHILD}/parent": {"status": status,
+                                                                 "message": "no"}})
+                with self.assertRaises(ghcli.GhError):
+                    github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD)
+        with self.assertRaises(ValueError):
+            github.parent(self.ts.state, self.lab.repo, SLUG, True)
+
+    def test_github_parent_malformed_reply_is_an_error(self):
+        for body in ({"state": "open"}, {"number": "7"}, {"number": True}, ["x"]):
+            with self.subTest(body=body):
+                self.set_slice_gh(self.slice_body(), api_status={
+                    f"repos/{SLUG}/issues/{self.CHILD}/parent": {"status": 200, "body": body}})
+                with self.assertRaises(ghcli.GhError):
+                    github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD)
+
+    def test_slice_pr_green_from_verdict(self):
+        self.set_slice_gh(self.slice_body())
+        self.assertEqual(self.run_verdict(), 0)
+        got = self.statuses()
+        self.assertEqual(got["tollgate/verdict"]["state"], "success", self.comments())
+        self.assertEqual(len(self.parent_calls()), 1)
+
+    def test_slice_pr_red_from_verdict_when_not_child(self):
+        orphan = {"number": self.CHILD, "state": "OPEN", "labels": []}
+        self.set_slice_gh(self.slice_body(), child=orphan)
+        self.run_verdict()
+        self.assertEqual(self.statuses()["tollgate/verdict"]["state"], "failure")
+        self.assertIn("GitHub non dice che #12 è una sotto-issue di #7", self.comments()[0]["body"])
+
+    def test_parent_read_failure_is_an_error_without_items(self):
+        self.set_slice_gh(self.slice_body(), api_status={
+            f"repos/{SLUG}/issues/{self.CHILD}/parent": {"status": 403, "message": "no"}})
+        self.run_verdict()
+        self.assert_error("lettura da GitHub non riuscita")
+
+    def test_verdict_reads_parent_only_for_slice_pr(self):
+        cases = {
+            "PR normale": self.pr_body(),
+            "PR normale con slice": f"Closes #{ISSUE}\n" + prblock.render(self.lab.block(
+                slice={"issue": ISSUE, "parent": ISSUE, "k": 1, "n": 2})),
+            "senza blocco": f"Closes #{self.CHILD}\n",
+            "blocco che mente sull'issue": self.slice_body({"issue": 13, "parent": ISSUE}),
+            "blocco che mente sulla madre": self.slice_body({"issue": self.CHILD, "parent": 3}),
+            **{f"forma {shape!r}": self.slice_body(shape)
+               for shape in ("x", [], {"issue": "12", "parent": ISSUE},
+                             {"issue": True, "parent": ISSUE})}}
+        for name, body in cases.items():
+            with self.subTest(name):
+                self.log.unlink(missing_ok=True)
+                self.set_slice_gh(body)
+                self.run_verdict()
+                self.assertEqual(self.parent_calls(), [])
+                reads = [a for a in self.calls() if f"repos/{SLUG}/issues/{self.CHILD}" in a]
+                self.assertEqual(reads, [])
+                self.assertNotEqual(self.statuses()["tollgate/verdict"]["state"], "error")
+
+
 class IssueRuleTest(unittest.TestCase):
     """La regola «issue della PR» sta in `evaluate.pr_issue_number`, usata anche da `verdict`."""
 

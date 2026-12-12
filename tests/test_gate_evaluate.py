@@ -908,6 +908,92 @@ class IssueTest(LabCase):
         self.assertIn("out_of_scope", keys(ev.red, "diff"))
         self.assertEqual([k for k in keys(ev.attention) if k.startswith("waiver")], [])
 
+    # C5, decisione 10: la PR della fetta 1 sul ramo `tg/7-x` chiude la sotto-issue #12
+    SLICE = {"issue": 12, "parent": ISSUE, "k": 1, "n": 3}
+
+    def slice_gate(self, *, closes=12, slice_=None, child=None, parent=ISSUE, **override):
+        """Il gate su una PR della fetta 1: «Closes #closes», `slice` nel blocco (di norma
+        `SLICE`), la sotto-issue letta (`child`, di norma aperta) e la sua madre (`parent`)."""
+        block = override.pop("block", self.lab.block(slice=self.SLICE if slice_ is None
+                                                     else slice_))
+        pr = self.lab.with_pr(body=f"Closes #{closes}\n")
+        child = IssueFacts(closes, "open", ()) if child is None else child
+        return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+                             **override)
+
+    def test_slice_pr_green_when_child_of_branch_issue(self):
+        ev = self.slice_gate()
+        self.assertEqual(keys(ev.red, "issue") + keys(ev.attention, "issue"), [])
+        self.assertEqual((ev.verdict_state, ev.errors), ("success", []))
+        # la madre resta l'issue del ramo e deve essere aperta come oggi
+        closed = self.slice_gate(issue=IssueFacts(ISSUE, "closed", ()))
+        self.assertEqual(keys(closed.red, "issue"), ["issue_invalid"])
+        self.assertIn(f"#{ISSUE}", only(closed.red, "issue").text)
+
+    def test_slice_pr_red_when_not_child(self):
+        for parent in (3, None):
+            with self.subTest(parent=parent):
+                ev = self.slice_gate(parent=parent)
+                self.assertEqual(keys(ev.red, "issue"), ["slice_not_child"])
+                self.assertEqual(only(ev.red, "issue").text,
+                                 "GitHub non dice che #12 è una sotto-issue di #7")
+
+    def test_slice_pr_red_when_block_lies(self):
+        lies = {"issue diversa da Closes": {"issue": 13, "parent": ISSUE, "k": 1, "n": 3},
+                "madre diversa dal ramo": {"issue": 12, "parent": 3, "k": 1, "n": 3}}
+        for name, slice_ in lies.items():
+            with self.subTest(name):
+                ev = self.slice_gate(slice_=slice_)
+                self.assertEqual(keys(ev.red, "issue"), ["slice_mismatch"])
+                self.assertEqual(only(ev.red, "issue").text, "il blocco della PR non dichiara "
+                                 "la sotto-issue #12 della fetta di #7")
+        # una forma che non è un oggetto con `issue` e `parent` interi: la PR resta al nucleo
+        for shape in ("x", [], {"issue": "12", "parent": ISSUE}, {"issue": True, "parent": ISSUE},
+                      {"issue": 12, "parent": True}, {"issue": 12}, None):
+            with self.subTest(shape=shape):
+                ev = self.slice_gate(block=self.lab.block(slice=shape))
+                self.assertEqual(keys(ev.red, "issue"), ["closes_mismatch"])
+                self.assertEqual(ev.errors, [])
+        # senza blocco: assente e «Closes» sbagliato, come oggi
+        ev = self.slice_gate(block=None)
+        self.assertEqual(sorted(keys(ev.red, "issue")), ["block_missing", "closes_mismatch"])
+
+    def test_slice_pr_red_when_child_closed_or_pr(self):
+        cases = {"chiusa": (IssueFacts(12, "closed", ()), "l'issue #12 della PR non è aperta"),
+                 "una PR": (IssueFacts(12, "open", (), is_pr=True), "#12 è una PR, non un'issue")}
+        for name, (child, text) in cases.items():
+            with self.subTest(name):
+                ev = self.slice_gate(child=child)
+                self.assertEqual(keys(ev.red, "issue"), ["issue_invalid"])
+                self.assertEqual(only(ev.red, "issue").text, text)
+        ev = self.run_gate(pr=self.lab.with_pr(body="Closes #12\n"),
+                           block=self.lab.block(slice=self.SLICE), closes_issue=None,
+                           closes_parent=None)
+        self.assertEqual(sorted(keys(ev.red, "issue")), ["issue_invalid", "slice_not_child"])
+        self.assertIn("l'issue #12 della PR non risulta", [i.text for i in ev.red])
+
+    def test_slice_pr_keeps_branch_issue_waivers(self):
+        self.lab.commit("src/stray.py", "x = 1\n", "fuori scope")
+        text = wtext(("scope", "src/stray.py", None, []))
+        ev = self.slice_gate(waiver_text=text)
+        self.assertEqual(keys(ev.red, "diff"), [])
+        self.assertEqual(keys(ev.attention), ["waiver_scope"])
+        # le deroghe dell'issue della sotto-issue non valgono; senza la regola nessuna deroga
+        other = wtext(("scope", "src/stray.py", None, []), issue=12)
+        self.assertIn("out_of_scope", keys(self.slice_gate(waiver_text=other).red, "diff"))
+        for name, override in (("non figlia", {"parent": 3}),
+                               ("chiusa", {"child": IssueFacts(12, "closed", ())}),
+                               ("blocco che mente", {"slice_": {"issue": 13, "parent": ISSUE}})):
+            with self.subTest(name):
+                ev = self.slice_gate(waiver_text=text, **override)
+                self.assertIn("out_of_scope", keys(ev.red, "diff"))
+        # il livello minimo viene dalle etichette dell'issue del ramo, non dalla sotto-issue
+        security = IssueFacts(ISSUE, "open", ("security",))
+        ev = self.slice_gate(waiver_text=text, issue=security)
+        self.assertIn("level_below_minimum", keys(ev.red, "level"))
+        child = IssueFacts(12, "open", ("security",))
+        self.assertEqual(keys(self.slice_gate(waiver_text=text, child=child).red, "level"), [])
+
     def test_block_issue_mismatch(self):
         ev = self.run_gate(block=self.lab.block(issue=3))
         self.assertEqual(keys(ev.red, "issue"), ["block_issue_mismatch"])

@@ -62,7 +62,9 @@ class GateInputs:
     con cui la base ha eseguito ogni comando (`None`: non noto, vale la sola presenza in
     `base_ids`, decisione 14). `waiver_text` è il testo di
     `.tollgate/waivers/<N>.toml` in testa, se c'è. `sentinel_open` sono i numeri delle issue di
-    sentinel aperte."""
+    sentinel aperte. `closes_issue` e `closes_parent` (C5, decisione 10) sono la sotto-issue S
+    di «Closes #S» e il numero della sua madre, letti solo per la PR della fetta 1
+    (`evaluate.slice_child`); altrimenti `None`."""
     where: str
     repo: Path
     cfg: Config
@@ -77,6 +79,8 @@ class GateInputs:
     waiver_text: str | None
     sentinel_open: list[int] = field(default_factory=list)
     base_commands: dict[str, str] | None = None
+    closes_issue: IssueFacts | None = None
+    closes_parent: int | None = None
 
 
 @dataclass(frozen=True)

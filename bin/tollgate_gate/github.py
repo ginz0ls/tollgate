@@ -161,6 +161,20 @@ def issue(state, cwd, slug: str, n: int) -> IssueFacts | None:
                       is_pr=bool(data.get("pull_request")))
 
 
+def parent(state, cwd, slug: str, n: int) -> int | None:
+    """Il numero della madre dell'issue `n` (`GET issues/<n>/parent`, C5 decisione 10); `None`
+    con un 404 (nessuna madre, o `n` non c'è). Ogni altro stato, o una risposta senza un
+    `number` intero, è un `GhError`: il gate lo dice come lettura non riuscita."""
+    got = ghcli.api(state, cwd, f"repos/{slug}/issues/{_number(n)}/parent", include=True)
+    if got.status == 404:
+        return None
+    data = got.data
+    number = data.get("number") if isinstance(data, dict) else None
+    if got.status != 200 or not isinstance(number, int) or isinstance(number, bool):
+        raise ghcli.GhError(f"madre dell'issue {n}: risposta inattesa (HTTP {got.status})")
+    return number
+
+
 def pr_comments(state, cwd, slug: str, n: int) -> list[dict]:
     """I commenti della PR (REST): `id`, `user.login`, `body`."""
     jq = ".[] | {id, user: {login: .user.login}, body}"
