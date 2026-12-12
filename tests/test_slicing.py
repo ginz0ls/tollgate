@@ -13,7 +13,7 @@ from unittest import mock
 from tests.helpers import BIN, TempState, board_token
 from tollgate_analysis import outbound
 from tollgate_analysis.specdoc import SliceEntry
-from tollgate_core import boardtoken, clock, config, db, ghqueue, phases, slicing
+from tollgate_core import boards, boardtoken, clock, config, db, ghqueue, phases, slicing
 
 T0 = clock.parse("2026-12-10T10:00:00.000000Z")
 REPO = "github.com/prova/flow"
@@ -115,6 +115,27 @@ class QueueOnTest(SliceCase):
         self.assertFalse(slicing.queue_on(self.conn, self.state, CFG, REPO))
         self.assertEqual(submit(CFG, REPO).outcome, "off")
 
+    def test_queue_on_matches_board_on(self):
+        # Rilievo 2 della revisione: `queue_on` e `boards.board_on` dicono lo stesso su ogni combinazione (finché il
+        # Task 6 non fa chiamare a `board_on` la funzione di `slicing`).
+        other = "github.com/prova/altro"
+        ghqueue.set_foreign(self.conn, other, now=T0)
+        repos = (REPO, other, "/tmp/x/remote", "gitlab.com/o/r", "github.com/o")
+
+        def compare(label):
+            for cfg in (CFG, OFF_CFG):
+                for repo in repos:
+                    with self.subTest(token=label, enabled=cfg is CFG, repo=repo):
+                        self.assertEqual(slicing.queue_on(self.conn, self.state, cfg, repo),
+                                         boards.board_on(self.conn, self.state, cfg, repo))
+
+        compare("presente")
+        self.assertTrue(slicing.queue_on(self.conn, self.state, CFG, REPO))      # controllo positivo
+        os.chmod(self.token, 0o644)
+        compare("non sicuro")
+        self.token.unlink()
+        compare("assente")
+
     def test_queue_on_false_for_foreign_repo(self):
         # D15: un repo di un altro account spegne le fette, anche se `submit` lo metterebbe in coda.
         ghqueue.set_foreign(self.conn, REPO, now=T0)
@@ -210,6 +231,28 @@ class PlanTest(SliceCase):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM gh_queue").fetchone()[0], 0)
         self.assertIsNone(self.plan_meta())
         self.assertFalse(self.conn.in_transaction)
+
+    def test_plan_refuses_open_transaction(self):
+        # Rilievo 4: dentro una transazione del chiamante `db.tx` si unirebbe senza punto di ripristino, e «o tutto o
+        # niente» non varrebbe più.
+        with self.assertRaises(ValueError) as caught:
+            with db.tx(self.conn):
+                self.plan(entries("A", "B"))
+        self.assertIn("transazione", str(caught.exception))
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM gh_queue").fetchone()[0], 0)
+        self.assertIsNone(self.plan_meta())
+        self.assertEqual(self.plan(entries("A", "B")).outcome, "queued")       # fuori dalla transazione sì
+
+    def test_fallback_title_also_rejected(self):
+        # Rilievo 5: con anche il ripiego rifiutato (un nome della macchina uguale a «Fetta») nessuna voce, le fette
+        # in `failed` e non in `PlanResult.fallback`.
+        with mock.patch.object(ghqueue, "forbidden_now", lambda: outbound.Forbidden(home="", host="Fetta", user="")):
+            result = self.plan(entries("A", "B"))
+        self.assertEqual(result, slicing.PlanResult("queued", 0, (), ()))
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM gh_queue").fetchone()[0], 0)
+        plan = self.plan_meta()
+        self.assertEqual((plan["failed"], plan["fallback"], plan["complete"]), ([1, 2], [1, 2], False))
+        self.assertEqual(len(self.syncs()), 4)
 
     def test_first_submit_off_writes_nothing(self):
         # Decisione 5: la prima `submit` che dà `off`, o `skipped` senza problemi, lascia tutto com'era.
@@ -408,6 +451,30 @@ class AdvanceTest(SliceCase):
             self.advance(repo="github.com/prova/altro")
 
 
+class OtherPlansTest(SliceCase):
+    def test_bad_plan_does_not_stop_the_others(self):
+        # Rilievo 3: `advance` e `pending_cards` vanno avanti con gli altri piani e sollevano alla fine. Il piano
+        # guasto è del lavoro più vecchio, che si legge per primo.
+        bad = f"{slicing.PLAN_PREFIX}{self.work}"
+        self.set_meta(bad, "{rotto")
+        later = phases.create_work(self.conn, repo_key=REPO, issue=9, level="L2", now=T0)
+        self.plan(entries("A", "B", "C"), work=later)
+        for k in (1, 2, 3):
+            self.done(self.issue_key(k, issue=9), {"number": 10 + k, "id": 1010 + k, "node_id": f"I_{10 + k}"})
+        with self.assertRaises(db.DbError) as caught:
+            self.advance()
+        self.assertIn(bad, str(caught.exception))
+        self.assertEqual(len(self.rows("sub_issue")), 3)
+        self.assertEqual(self.plan_meta(later)["linked"], [1, 2, 3])
+        phases.create_work(self.conn, repo_key=REPO, issue=13, level="L1", now=T0)
+        with self.assertRaises(db.DbError) as caught:
+            slicing.pending_cards(self.conn, REPO)
+        self.assertIn(bad, str(caught.exception))
+        self.assertEqual(self.plan_meta(later)["cards"], [3])     # il piano buono ha fatto il suo passo (D11)
+        self.conn.execute("DELETE FROM meta WHERE key = ?", (bad,))
+        self.assertEqual(slicing.pending_cards(self.conn, REPO), [(later, 9, 2, 12)])
+
+
 class PrTargetTest(SliceCase):
     def target(self, work=None, cfg=CFG):
         return slicing.pr_target(self.conn, self.state, cfg, self.row(work))
@@ -454,6 +521,27 @@ class PrTargetTest(SliceCase):
         self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
         self.set_meta(f"{slicing.PLAN_PREFIX}{self.work}", {"v": 1, "n": "tre"})
         self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+
+    def test_odd_keys_are_unreadable(self):
+        # Rilievo 1: cifre che `int()` rifiuta (`²`) o troppe cifre: chi legge non solleva, chi scrive dà `DbError`.
+        key = f"{slicing.PLAN_PREFIX}{self.work}"
+        self.plan(entries("A", "B"))
+        good = self.plan_meta()
+        for label, field, value in (("esponente in issues", "issues", {"²": 5}),
+                                    ("chiave lunghissima in issues", "issues", {"1" * 5000: 5}),
+                                    ("esponente in deps", "deps", {"1": [], "²": [1]}),
+                                    ("coppia di blocked lunghissima", "blocked", ["1" * 5000 + ":1"]),
+                                    ("esponente in blocked", "blocked", ["2:²"]),
+                                    ("quattro cifre", "issues", {"1000": 5})):
+            with self.subTest(case=label):
+                self.set_meta(key, {**good, field: value})
+                self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+                self.assertIsNone(slicing.slice_info(self.conn, self.row()))
+                self.assertIsNone(slicing.first_issue(self.conn, self.row()))
+                for call in (self.advance, lambda: slicing.pending_cards(self.conn, REPO)):
+                    with self.assertRaises(db.DbError) as caught:
+                        call()
+                    self.assertIn(key, str(caught.exception))
 
     def test_pr_target_later_slice(self):
         slicing.record_slice_of(self.conn, self.work, mother=3, k=2, n=4, deps=(1,))
@@ -525,7 +613,7 @@ class CardsAndInfoTest(SliceCase):
         self.assertEqual(self.meta(f"{slicing.OF_PREFIX}{self.work}"),
                          {"v": 1, "mother": 3, "k": 2, "n": 4, "deps": [1], "close_sent": False})
         for bad in ({"mother": 3, "k": None, "n": 4}, {"mother": True, "k": 2, "n": 4}, {"mother": 3, "k": 5, "n": 4},
-                    {"mother": 3, "k": 0, "n": 4}):
+                    {"mother": 3, "k": 0, "n": 4}, {"mother": 3, "k": 2, "n": None}):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     slicing.record_slice_of(self.conn, self.work, deps=(), **bad)
@@ -554,8 +642,15 @@ class CardsAndInfoTest(SliceCase):
         self.assertEqual(self.payloads("issue"), [{"title": "C (fetta 3/4)", "slot": "fetta 3", "body": body}])
         plan = self.plan_meta()
         self.assertEqual((plan["complete"], plan["failed"], plan["issues"]), (False, [], {"1": 11, "2": 12, "4": 14}))
+        # un piano locale già scritto non si sovrascrive (rilievo 8): perderebbe fallback, close_sent e cards
+        before = self.plan_meta()
+        with self.assertRaises(ValueError) as caught:
+            slicing.record_plan_from_github(self.conn, self.row(), n=2, issues={1: 11}, deps=None, spec=None)
+        self.assertIn("piano", str(caught.exception))
+        self.assertEqual(self.plan_meta(), before)
+        fresh = phases.create_work(self.conn, repo_key=REPO, issue=10, level="L2", now=T0)
         with self.assertRaises(ValueError):
-            slicing.record_plan_from_github(self.conn, self.row(), n=2, issues={3: 13}, deps=None, spec=None)
+            slicing.record_plan_from_github(self.conn, self.row(fresh), n=2, issues={3: 13}, deps=None, spec=None)
 
     def test_bad_meta_is_db_error_for_writers(self):
         key = f"{slicing.PLAN_PREFIX}{self.work}"

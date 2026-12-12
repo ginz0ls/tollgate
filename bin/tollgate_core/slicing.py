@@ -89,10 +89,26 @@ def _ints(value, key: str, what: str, low: int = 1) -> list[int]:
     return value
 
 
-def _int_map(value, key: str, what: str) -> dict[str, object]:
-    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
-        raise _bad(key, f"ha {what} senza numeri di fetta per chiavi")
-    return value
+def _slice_number(text) -> int | None:
+    """Un numero di fetta scritto come testo: cifre ASCII, al più tre (le fette sono al più `MAX_SLICES`), ≥ 1. Una
+    forma più larga (`²`, migliaia di cifre) farebbe sollevare `int()` con un `ValueError`."""
+    if not (isinstance(text, str) and text.isascii() and text.isdecimal() and len(text) <= 3):
+        return None
+    number = int(text)
+    return number if number >= 1 else None
+
+
+def _int_map(value, key: str, what: str) -> dict[int, object]:
+    """Un oggetto con numeri di fetta per chiavi, con le chiavi intere."""
+    if not isinstance(value, dict):
+        raise _bad(key, f"ha {what} che non è un oggetto")
+    out = {}
+    for text, inner in value.items():
+        number = _slice_number(text)
+        if number is None:
+            raise _bad(key, f"ha {what} senza numeri di fetta per chiavi")
+        out[number] = inner
+    return out
 
 
 def _decode_plan(raw: str, key: str) -> dict:
@@ -111,8 +127,8 @@ def _decode_plan(raw: str, key: str) -> dict:
         raise _bad(key, "ha un percorso della spec che non è testo")
     if not isinstance(value["close_sent"], bool) or not isinstance(value["complete"], bool):
         raise _bad(key, "ha close_sent o complete non booleani")
-    deps = {int(k): tuple(_ints(v, key, "una dipendenza")) for k, v in _int_map(value["deps"], key, "deps").items()}
-    issues = {int(k): v for k, v in _int_map(value["issues"], key, "issues").items()}
+    deps = {k: tuple(_ints(v, key, "una dipendenza")) for k, v in _int_map(value["deps"], key, "deps").items()}
+    issues = _int_map(value["issues"], key, "issues")
     if not all(_whole(v) for v in issues.values()):
         raise _bad(key, "ha una sotto-issue che non è un numero")
     if not isinstance(value["blocked"], list) or not all(isinstance(p, str) for p in value["blocked"]):
@@ -120,9 +136,10 @@ def _decode_plan(raw: str, key: str) -> dict:
     blocked = set()
     for pair in value["blocked"]:
         k, sep, j = pair.partition(":")
-        if not (sep and k.isdigit() and j.isdigit()):
+        k, j = _slice_number(k), _slice_number(j)
+        if not sep or k is None or j is None:
             raise _bad(key, "ha una coppia di blocked che non è «k:j»")
-        blocked.add((int(k), int(j)))
+        blocked.add((k, j))
     out = {"v": PLAN_VERSION, "repo_key": value["repo_key"], "mother": value["mother"], "spec": value["spec"],
            "n": value["n"], "deps": deps, "issues": issues, "blocked": blocked, "close_sent": value["close_sent"],
            "complete": value["complete"]}
@@ -167,7 +184,7 @@ def _read_plan(conn, work: int) -> tuple[bool, dict | None]:
         return False, None
     try:
         return True, _decode_plan(raw, key)
-    except DbError:
+    except (DbError, ValueError):     # per sicurezza: chi legge soltanto non solleva mai (decisione 4)
         return True, None
 
 
@@ -195,14 +212,17 @@ def _read_of(conn, work: int) -> tuple[bool, dict | None]:
         return False, None
     try:
         return True, _decode_of(raw, key)
-    except DbError:
+    except (DbError, ValueError):
         return True, None
 
 
 def _check_of(mother, k, n) -> None:
-    """Madre e fetta tutte e due note o tutte e due nulle (decisione 11); `n` nullo o un intero ≥ k."""
+    """Madre e fetta tutte e due note o tutte e due nulle (decisione 11); con la madre nota anche `n` (la fetta si
+    riconosce dalla riga `fetta k/n`); `n` nullo o un intero ≥ k."""
     if (mother is None) != (k is None):
         raise ValueError("madre e fetta vanno date insieme")
+    if mother is not None and n is None:
+        raise ValueError("con la madre nota serve anche n")
     if mother is not None and not (_whole(mother) and _whole(k)):
         raise ValueError("madre e fetta sono numeri interi positivi")
     if n is not None and not _whole(n):
@@ -248,7 +268,10 @@ def plan_slices(conn, state, cfg, work_row, *, spec_path: str, entries: list[Sli
     dipendenze nuove si aggiungono, le fette oltre il nuovo n sono `removed`. Un titolo che il filtro rifiuta si
     rimanda subito con `Fetta k di n` (la fetta entra in `fallback`, e una nuova approvazione usa direttamente il
     ripiego). Una `submit` che dice `off`, o `skipped` senza problemi, annulla tutto: `off`. Un errore annulla tutto
-    e sale."""
+    e sale. Il chiamante non deve avere una transazione aperta: `db.tx` vi si unirebbe senza un punto di ripristino e
+    «o tutto o niente» non varrebbe più; con `conn.in_transaction` vero è un `ValueError`."""
+    if conn.in_transaction:
+        raise ValueError("plan_slices va chiamata fuori da una transazione aperta")
     work, mother, repo_key = work_row["id"], work_row["issue"], work_row["repo_key"]
     if not queue_on(conn, state, cfg, repo_key):
         return _OFF
@@ -301,7 +324,9 @@ def plan_slices(conn, state, cfg, work_row, *, spec_path: str, entries: list[Sli
             _put(conn, f"{PLAN_PREFIX}{work}", _encode_plan(plan))
     except _Off:
         return _OFF
-    return PlanResult("queued", queued, tuple(removed), tuple(sorted(k for k in plan["fallback"] if k <= n)))
+    # Le fette senza voce (anche il ripiego rifiutato) non hanno un titolo di ripiego da dire: stanno in `failed`.
+    shown = sorted(k for k in plan["fallback"] if k <= n and k not in plan["failed"])
+    return PlanResult("queued", queued, tuple(removed), tuple(shown))
 
 
 def _plans(conn, repo_key: str) -> list:
@@ -327,12 +352,16 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
     (`issues`), le fette la cui voce è finita senza numero (`failed`, rilette finché il piano non è completo), il
     collegamento `sub_issue` (N, Sk) appena Sk è noto (`linked`), la dipendenza `blocked_by` (Sk, Sj) appena Sk e Sj
     sono noti, con j > 1 (`blocked`). Con la coda spenta esce con 0 e non segna niente. `meta` si scrive solo quando
-    qualcosa cambia; un piano illeggibile è un `DbError`."""
+    qualcosa cambia. Un piano illeggibile non ferma gli altri: alla fine è un `DbError` (il primo)."""
     if not queue_on(conn, state, cfg, repo_key):
         return 0
-    queued = 0
+    queued, broken = 0, None
     for row in _plans(conn, repo_key):
-        plan = _decode_plan(row["value"], row["key"])
+        try:
+            plan = _decode_plan(row["value"], row["key"])
+        except DbError as e:            # gli altri piani vanno avanti; l'errore sale alla fine
+            broken = broken or e
+            continue
         if plan["complete"]:
             continue
         before = _encode_plan(plan)
@@ -370,6 +399,8 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
             after = _encode_plan(plan)
             if after != before:
                 _put(conn, row["key"], after)
+    if broken is not None:
+        raise broken
     return queued
 
 
@@ -417,10 +448,15 @@ def pr_target(conn, state, cfg, work_row) -> SliceTarget | None:
 def pending_cards(conn, repo_key: str) -> list[tuple[int, int, int, int]]:
     """(lavoro madre, N, k, Sk) per le fette k ≥ 2 collegate (`linked`) senza scheda (`cards`), da mettere sulla
     bacheca di progetto (decisione 19). Una Sk che ha già un lavoro locale nello stesso repo si salta e si segna in
-    `cards`: la sua scheda la scrive quel lavoro (D11)."""
-    out = []
+    `cards`: la sua scheda la scrive quel lavoro (D11). Un piano illeggibile non ferma gli altri: alla fine è un
+    `DbError` (il primo), e le schede trovate si danno al giro dopo."""
+    out, broken = [], None
     for row in _plans(conn, repo_key):
-        plan = _decode_plan(row["value"], row["key"])
+        try:
+            plan = _decode_plan(row["value"], row["key"])
+        except DbError as e:
+            broken = broken or e
+            continue
         owned = []
         for k in sorted(plan["linked"] - plan["cards"]):
             number = plan["issues"].get(k)
@@ -434,6 +470,8 @@ def pending_cards(conn, repo_key: str) -> list[tuple[int, int, int, int]]:
         if owned:
             plan["cards"] |= set(owned)
             _put(conn, row["key"], _encode_plan(plan))
+    if broken is not None:
+        raise broken
     return out
 
 
@@ -466,7 +504,8 @@ def record_plan_from_github(conn, work_row, *, n: int, issues: dict[int, int],
                             deps: dict[int, tuple[int, ...]] | None, spec: str | None) -> None:
     """Il piano ricostruito da GitHub per il lavoro madre adottato (decisione 18): `n` è il massimo delle righe
     `tollgate: fetta k/n di #N`, `issues` le fette riconosciute, collegate e con la scheda; le altre da 1 a n in
-    `failed`; `deps` dalla spec, se c'è, con tutte le coppie in `blocked` (non si riscrivono); `complete` vero."""
+    `failed`; `deps` dalla spec, se c'è, con tutte le coppie in `blocked` (non si riscrivono); `complete` vero. Un
+    piano locale già scritto non si sovrascrive (perderebbe `fallback`, `cards` e `close_sent`): `ValueError`."""
     if not _whole(n):
         raise ValueError("n è un intero positivo")
     if not all(_whole(k) and k <= n and _whole(s) for k, s in issues.items()):
@@ -477,7 +516,11 @@ def record_plan_from_github(conn, work_row, *, n: int, issues: dict[int, int],
             "failed": set(range(1, n + 1)) - set(issues), "linked": set(issues),
             "blocked": {(k, j) for k, v in deps.items() for j in v}, "cards": set(issues), "close_sent": False,
             "complete": True}
-    _put(conn, f"{PLAN_PREFIX}{work_row['id']}", _encode_plan(plan))
+    key = f"{PLAN_PREFIX}{work_row['id']}"
+    with tx(conn):
+        if _raw(conn, key) is not None:
+            raise ValueError("il lavoro ha già un piano a fette locale: non si ricostruisce da GitHub")
+        _put(conn, key, _encode_plan(plan))
 
 
 def first_issue(conn, work_row) -> int | None:
