@@ -743,14 +743,15 @@ class StartSpecTest(StartCase):
     # `fakegh`); `start` gira nel processo del test con il `repo_key` di github.com, il cui
     # proprietario è il `viewer` del finto (`prova`).
 
-    def slice_lab(self, kids, *, k=3, n=3, spec=None, files=None, body=None, login="prova", **gh_extra):
+    def slice_lab(self, kids, *, k=3, n=3, spec=None, files=None, body=None, login="prova", toml=None,
+                  **gh_extra):
         """Il banco con la spec (`spec`, o `spec_text(n)`) approvata in `reviews/3/` (o con `files` al posto della
         spec e dell'approvazione), la madre 3 con le sotto-issue `kids` e l'issue 9, fetta `k`/`n` di #3."""
         text = spec if spec is not None else spec_text(n)
         files = files or {self.SPEC_PATH: text, self.APPROVAL: approvals.render_approval(
             {"kind": "spec-approval", "path": self.SPEC_PATH, "sha": blob(text), "slices": n,
              "adversarial": "closed", "lens": "closed"})}
-        fl = self.make(files=files)
+        fl = self.make(files=files, **({"toml": toml} if toml else {}))
         me = slice_row(9, k, n, body=body, login=login)
         listed = [me if kid == "me" else kid for kid in kids]
         rows = [mother_row(3, [kid for kid in listed]), *listed]
@@ -759,13 +760,14 @@ class StartSpecTest(StartCase):
         self.gh(fl, issues={"7": issue(7), "8": issue(8, "Altro lavoro")}, open_issues=rows, **gh_extra)
         return fl
 
-    def start_here(self, fl, *, token=True, confirm=False):
+    def start_here(self, fl, *, token=True, confirm=False, github=True):
+        """`github` falso: il `repo_key` vero dell'`origin` del banco, che non è di github.com."""
         if token:
             board_token(self)
         argv = ["start", "9", "--spec", self.SPEC_PATH]
         sessions.note_cli_call(fl.ts.state, SESSION, str(fl.main), argv, now=clock.now())
-        with mock.patch.dict(os.environ, fl.env()), \
-                mock.patch.object(flow_start, "repo_key", lambda url: BOARD_REPO):
+        key = (lambda url: BOARD_REPO) if github else flow_start.repo_key
+        with mock.patch.dict(os.environ, fl.env()), mock.patch.object(flow_start, "repo_key", key):
             return flow_start.start(fl.ts.state, fl.main, 9, level=None, confirm=confirm,
                                     reopen_execution=False, claude_dir=fl.home / ".claude",
                                     argv=argv, spec=self.SPEC_PATH)
@@ -908,15 +910,20 @@ class StartSpecTest(StartCase):
         self.assert_null_slice_of(fl, row)
 
     def test_start_spec_off_skips_dependency_check(self):
-        """D7: con la coda spenta (qui senza token) nessuna lettura delle sotto-issue né una seconda dell'issue, la
-        nota e `slice_of:` a madre nulla, anche con una dipendenza aperta."""
-        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"])
-        r, row = self.started(fl, token=False)
-        self.assertIn("avviso: bacheche spente: dipendenze non controllate", r.lines)
-        self.assertEqual(self.sub_issue_reads(fl), [])
-        issue_reads = [c for c in fl.gh_calls() if c["argv"] == ["api", "repos/{owner}/{repo}/issues/9"]]
-        self.assertEqual(len(issue_reads), 1)
-        self.assert_null_slice_of(fl, row)
+        """D7: con la coda spenta (senza token, `[board] enabled = false` con il token, repo non di github.com)
+        nessuna lettura delle sotto-issue né una seconda dell'issue, la nota e `slice_of:` a madre nulla, anche con
+        una dipendenza aperta."""
+        for name, toml, kw in (("senza token", None, {"token": False}),
+                               ("spenta", DEFAULT_TOML + "[board]\nenabled = false\n", {}),
+                               ("non github.com", None, {"github": False})):
+            with self.subTest(name):
+                fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"], toml=toml)
+                r, row = self.started(fl, **kw)
+                self.assertIn("avviso: bacheche spente: dipendenze non controllate", r.lines)
+                self.assertEqual(self.sub_issue_reads(fl), [])
+                issue_reads = [c for c in fl.gh_calls() if c["argv"] == ["api", "repos/{owner}/{repo}/issues/9"]]
+                self.assertEqual(len(issue_reads), 1)
+                self.assert_null_slice_of(fl, row)
 
     def test_start_spec_records_slice_of(self):
         fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed"), "me"])

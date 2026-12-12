@@ -4,7 +4,7 @@ Nessun testo dell'issue entra mai in un argomento: si passano solo numeri, SHA e
 costruiti da numeri."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from tollgate_core.ghcli import (  # noqa: F401
     GH_ENV, GH_TIMEOUT_S, REQUIRED_CONTEXTS, SENTINEL_TITLE, GhError, decode_json_values, gh_cmd,
@@ -64,10 +64,10 @@ def issue(state, repo, n: int) -> Issue:
 @dataclass(frozen=True)
 class SubIssue:
     """Una sotto-issue (C5, decisione 11). Corpo e autore sono dati non fidati: si confrontano,
-    non si stampano."""
+    non si stampano (il corpo è fuori dal `repr`)."""
     number: int
     state: str
-    body: str
+    body: str = field(repr=False)
     author: str | None
 
 

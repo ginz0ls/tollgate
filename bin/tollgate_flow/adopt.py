@@ -418,9 +418,11 @@ def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: 
     """Le fette da GitHub (decisioni 11 e 18), dopo la creazione del lavoro. Con la coda spenta
     non legge niente. Accesa: una seconda lettura dell'issue e `recognize`; una fetta riconosciuta
     scrive `slice_of:`, altrimenti le sotto-issue di tollgate dell'issue, se ci sono, danno il
-    piano ricostruito (solo senza un piano locale). Un'approvazione della spec di un'altra issue
-    senza fetta riconosciuta dà `slice_of:` a madre nulla. Un errore è un avviso: il lavoro c'è
-    già e l'adozione non cambia esito (D10)."""
+    piano ricostruito (`record_plan_from_github` rifiuta da sé un piano locale già scritto).
+    Un'approvazione della spec di un'altra issue senza fetta riconosciuta dà `slice_of:` a madre
+    nulla, anche dopo un errore (decisioni 4 e 16: la chiave impedisce che il lavoro pianifichi
+    fette). Un errore è un avviso: il lavoro c'è già e l'adozione non cambia esito (D10). Negli
+    avvisi solo numeri."""
     foreign = ev.spec_header is not None and not ev.spec_own
     spec_path = _safe_rel(ev.spec_header.get("path")) if ev.spec_header else None
     try:
@@ -430,6 +432,14 @@ def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: 
             return
         owner = outbound.repo_slug(key)[0]
         rec = slicegh.recognize(state, main, gh.issue(state, main, issue), owner)
+        if rec.status == "not_owner":
+            warnings.append(f"#{issue} porta la riga delle fette ma non l'ha scritta il "
+                            "proprietario del repo: fetta non riconosciuta")
+        elif rec.status == "not_listed":
+            warnings.append(f"#{issue} dice di essere la fetta {rec.k} di #{rec.mother}, ma "
+                            "GitHub non la elenca fra le sue sotto-issue: fetta non riconosciuta "
+                            f"(collegala sotto l'issue #{rec.mother} con /tollgate:board retry e "
+                            "/tollgate:board sync, oppure a mano su GitHub)")
         if rec.status == "slice":
             text = git.text_at(main, sha, spec_path) if spec_path else None
             deps, _ = slicegh.spec_deps(text, rec.k)
@@ -437,9 +447,7 @@ def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: 
             lines.append(f"fetta {rec.k} di {rec.n} di #{rec.mother}, riconosciuta da GitHub")
             return
         kids = slicegh.children(state, main, issue, owner)
-        planned = conn.execute("SELECT 1 FROM meta WHERE key = ?",
-                               (f"{slicing.PLAN_PREFIX}{work}",)).fetchone() is not None
-        if kids and not planned:
+        if kids:
             # `slice_line` dà solo 1 ≤ k ≤ n ≤ `specdoc.MAX_SLICES`: n e le fette stanno nei limiti
             # che `record_plan_from_github` vuole (Task 5).
             n = max(slicegh.slice_line(sub.body)[1] for sub in kids.values())
@@ -450,10 +458,15 @@ def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: 
                 spec=spec_path if ev.spec_own else None)
             lines.append(f"piano a fette ricostruito da GitHub: {len(kids)} sotto-issue su {n} "
                          "fette")
-        elif not kids and foreign:
+        elif foreign:
             slicing.record_slice_of(conn, work, mother=None, k=None, n=None, deps=())
-    except (gh.GhError, sqlite3.Error, db.DbError, ValueError) as e:
+    except (gh.GhError, git.GitError, OSError, sqlite3.Error, db.DbError, ValueError) as e:
         warnings.append(f"fette non riconosciute da GitHub: {e}")
+        if foreign:
+            try:
+                slicing.record_slice_of(conn, work, mother=None, k=None, n=None, deps=())
+            except (sqlite3.Error, db.DbError, ValueError) as again:
+                warnings.append(f"chiave slice_of non scritta: {again}")
 
 
 def _spec_plan_deps(main: Path, sha: str, spec_path: str | None

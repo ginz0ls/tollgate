@@ -60,8 +60,9 @@ class RecognizeTest(SliceGhCase):
             "riga dentro una frase": (issue(103, "vedi tollgate: fetta 3/3 di #5 qui"), mother_rows(*listed),
                                       "prova", ("no_line", None, None, None), 0),
             # la riga c'è ma non l'ha scritta il proprietario: niente letture
+            # i numeri li ha scritti chi non è il proprietario: non escono (M3)
             "not_owner": (issue(103, line(3, 3), "CONTRIBUTOR"), mother_rows(*listed), "prova",
-                          ("not_owner", MOTHER, 3, 3), 0),
+                          ("not_owner", None, None, None), 0),
             # la madre non ha sotto-issue di tollgate: nessuna, d'altri, senza riga o con la riga d'altra madre
             "no_children": (issue(103, line(3, 3)), mother_rows(), "prova", ("no_children", MOTHER, 3, 3), 1),
             "figlie d'altri": (issue(103, line(3, 3)),
@@ -105,6 +106,14 @@ class ChildrenTest(SliceGhCase):
         self.assertEqual({k: s.number for k, s in got.items()}, {1: 101, 2: 102, 3: 110, 4: 120})
         self.assertEqual([slicegh.slice_line(s.body) for s in got.values()],
                          [(1, 2, MOTHER), (2, 2, MOTHER), (3, 4, MOTHER), (4, 4, MOTHER)])
+
+    def test_body_not_in_repr(self):
+        """M9: il corpo di una sotto-issue (dato non fidato) non esce dal `repr`, nemmeno dentro un `Recognition`."""
+        self.set(open_issues=mother_rows(child(103, 3, body=line(3, 3) + "\nCANARINO-CORPO")))
+        got = slicegh.recognize(self.state, self.tmp, issue(103, line(3, 3)), "prova")
+        self.assertEqual(got.status, "slice")
+        self.assertNotIn("CANARINO-CORPO", repr(got))
+        self.assertNotIn("CANARINO-CORPO", repr(got.siblings[3]))
 
     def test_slice_line(self):
         self.assertEqual(slicegh.slice_line("x\r\ntollgate: fetta 2/7 di #40\r\n"), (2, 7, 40))

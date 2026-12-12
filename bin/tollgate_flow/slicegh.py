@@ -25,8 +25,9 @@ class Recognition:
     """`status` fra `slice` (riconosciuta), `no_line` (il corpo non ha la riga), `not_owner` (la
     riga c'è ma `author_association` non è `OWNER`), `no_children` (N non ha sotto-issue di
     tollgate) e `not_listed` (N ne ha, ma M non è fra loro). `mother`, `k` e `n` vengono dalla
-    riga di M (nulli con `no_line`); `siblings` le sotto-issue di tollgate di N per numero di
-    fetta (vuoto senza lettura)."""
+    riga di M (nulli con `no_line` e con `not_owner`, dove non sono fidati); `siblings` le
+    sotto-issue di tollgate di N per numero di fetta (vuoto senza lettura). Il corpo delle
+    sotto-issue non esce dal `repr` (`gh.SubIssue`)."""
     status: str
     mother: int | None
     k: int | None
@@ -76,8 +77,8 @@ def recognize(state, main, issue: gh.Issue, owner: str) -> Recognition:
     if found is None:
         return Recognition("no_line", None, None, None)
     k, n, mother = found
-    if issue.author_association != "OWNER":
-        return Recognition("not_owner", mother, k, n)
+    if issue.author_association != "OWNER":       # i numeri non li ha scritti il proprietario
+        return Recognition("not_owner", None, None, None)
     siblings = children(state, main, mother, owner)
     if not siblings:
         return Recognition("no_children", mother, k, n)

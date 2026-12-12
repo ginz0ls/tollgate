@@ -666,7 +666,9 @@ class AdoptSliceTest(AdoptCase):
                       api_status={path: {"status": 500, "message": "Server Error"}})
         r, row = self.adopted_here(fl)
         self.assertTrue([x for x in r.lines if x.startswith("avviso: fette non riconosciute da GitHub: ")], r.lines)
-        self.assertIsNone(self.meta(fl, row, "slice_of:"))
+        # I1: l'approvazione è di un'altra issue (decisioni 4 e 16): la chiave a madre nulla anche con l'errore
+        self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": None, "k": None, "n": None,
+                                                           "deps": [], "close_sent": False})
         self.assertIsNone(self.meta(fl, row, "slice_plan:"))
         for error in (adopt.sqlite3.OperationalError("disco pieno"), adopt.db.DbError("meta rotto"),
                       ValueError("piano già scritto")):
@@ -675,6 +677,50 @@ class AdoptSliceTest(AdoptCase):
                 with mock.patch.object(adopt.slicing, "record_slice_of", side_effect=error):
                     r, _ = self.adopted_here(fl)
                 self.assertIn(f"avviso: fette non riconosciute da GitHub: {error}", r.lines)
+
+    def test_adopt_github_error_without_foreign_approval_records_nothing(self):
+        """Un errore di GitHub (qui la lettura dell'issue o un timeout di `git show`) senza un'approvazione d'altri: un
+        avviso, nessuna chiave, adozione `OK` (D10, M1)."""
+        path = "repos/{owner}/{repo}/issues/7/sub_issues?per_page=100"
+        fl = self.lab(L0_FILES, [self.plain_seven()],
+                      api_status={path: {"status": 500, "message": "Server Error"}})
+        r, row = self.adopted_here(fl)
+        self.assertTrue([x for x in r.lines if x.startswith("avviso: fette non riconosciute da GitHub: ")], r.lines)
+        self.assertIsNone(self.meta(fl, row, "slice_of:"))
+        self.assertIsNone(self.meta(fl, row, "slice_plan:"))
+        real = adopt.git.text_at
+        for error in (adopt.git.GitError("git show: tempo scaduto"), OSError("disco")):
+            def text_at(repo, ref, path, error=error):     # solo la spec letta per le dipendenze
+                if path == SPEC_DOC:
+                    raise error
+                return real(repo, ref, path)
+
+            with self.subTest(error=error):
+                fl = self.lab(self.foreign(self.SLICED_SPEC), self.as_slice(k=3))
+                with mock.patch.object(adopt.git, "text_at", side_effect=text_at):
+                    r, row = self.adopted_here(fl)
+                self.assertIn(f"avviso: fette non riconosciute da GitHub: {error}", r.lines)
+                self.assertEqual(self.meta(fl, row, "slice_of:")["mother"], None)
+
+    def test_adopt_warns_not_owner_and_not_listed(self):
+        """M7: la riga c'è ma non l'ha scritta il proprietario, o GitHub non elenca la 7 fra le sotto-issue della
+        madre: un avviso con soli numeri, e la fetta non è riconosciuta."""
+        not_listed = [mother_row(3, [slice_row(21, 1, 3, state="closed")]), slice_row(21, 1, 3, state="closed"),
+                      {**slice_row(7, 2, 3), "title": "CANARINO-TITOLO"}]
+        for name, rows, warning in (
+                ("not_owner", self.as_slice(login="altro"),
+                 "#7 porta la riga delle fette ma non l'ha scritta il proprietario del repo: fetta non "
+                 "riconosciuta"),
+                ("not_listed", not_listed,
+                 "#7 dice di essere la fetta 2 di #3, ma GitHub non la elenca fra le sue sotto-issue: fetta non "
+                 "riconosciuta (collegala sotto l'issue #3 con /tollgate:board retry e /tollgate:board sync, "
+                 "oppure a mano su GitHub)")):
+            with self.subTest(name):
+                fl = self.lab(self.foreign(), rows)
+                r, row = self.adopted_here(fl)
+                self.assertIn(f"avviso: {warning}", r.lines)
+                self.assertNotIn("CANARINO", "\n".join(r.lines))
+                self.assertEqual(self.meta(fl, row, "slice_of:")["mother"], None)
 
     def test_adopt_off_reads_nothing(self):
         """D10: con la coda spenta (`[board] enabled = false` con il token) le letture sono quelle di un'adozione
