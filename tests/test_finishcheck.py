@@ -6,9 +6,9 @@ from contextlib import redirect_stderr
 from unittest import mock
 
 from tests.flowkit import JUNIT_TOML, PLAN, SPEC, FlowLab, plan_text
-from tests.helpers import git
-from tollgate_analysis import approvals
-from tollgate_core import acts, cli, dod, git as core_git, phases
+from tests.helpers import board_token, git
+from tollgate_analysis import approvals, prblock
+from tollgate_core import acts, cli, dod, git as core_git, phases, slicing
 from tollgate_flow import finishcheck, gh, gitw
 
 BOTH_OK = "tests.test_app::test_somma ok\ntests.test_app::test_zero ok\n"
@@ -515,6 +515,31 @@ class L2ApprovalsTest(FinishCheckCase):
         self.assertFalse(self.item(r, "guard_scope").ok)
         self.assertFalse(self.item(r, "approvals").ok)
         self.assertIn(SPEC, " ".join(r.lines))
+
+
+class SliceBlockTest(FinishCheckCase):
+    def test_finish_check_block_has_slice(self):
+        """Il blocco che `finish check` passa al calcolo del gate è quello di `open-pr`, con il
+        campo `slice` della fetta 1 pronta (C5, decisione 7): qui il piano ricostruito da
+        `adopt`, con il collegamento visto su GitHub (il caso `null` lo provano i test di
+        `open-pr`: una ripetizione sullo stesso SHA darebbe l'esito salvato)."""
+        board_token(self)
+        fl = self.lab()
+        fl.conn.execute("UPDATE work_items SET repo_key = 'github.com/prova/flow'")
+        fl.conn.commit()
+        slicing.record_plan_from_github(fl.conn, phases.get_work(fl.conn, fl.work), n=3,
+                                        issues={1: 20, 2: 21}, deps=None, spec=None)
+        built, real = [], prblock.build
+
+        def spy(facts):
+            block = real(facts)
+            built.append(block)
+            return block
+        with mock.patch.object(prblock, "build", spy):
+            r = self.check(fl)
+        self.assertEqual(r.code, finishcheck.OK, r.lines)
+        self.assertEqual(len(built), 1)
+        self.assertEqual(built[0]["slice"], {"issue": 20, "parent": 7, "k": 1, "n": 3})
 
 
 class ProfileDodTest(FinishCheckCase):

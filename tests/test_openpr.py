@@ -5,9 +5,12 @@ from datetime import timedelta
 from unittest import mock
 
 from tests.flowkit import JUNIT_TOML, PLAN, SESSION, SPEC, FlowLab, plan_text
+from tests.helpers import board_token
 from tollgate_analysis import approvals, prblock, waivers
-from tollgate_core import (VERSION, acts, clock, config, effects, events, git as core_git,
-                           intents, phases, reviews, tasks)
+from tollgate_analysis.specdoc import slice_entries
+from tollgate_core import (VERSION, acts, boardtoken, clock, config, effects, events, ghcli,
+                           ghdrain, ghops, ghqueue, git as core_git, intents, phases, reviews,
+                           slicing, tasks)
 from tollgate_flow import finishcheck, gitw, openpr, prstate
 
 BRANCH = "tg/7-demo"
@@ -961,6 +964,217 @@ class OpenReviewMatchTest(OpenCase):
         reviews.open_cycle(fl.conn, fl.work, sha=head(fl), patch_id=None, code="c",
                            reviewers=[REVIEWER], now=fl.now)
         self.assertEqual(self.go(fl).code, 1)
+
+
+SLICE_REPO = "github.com/prova/flow"
+TWO_SLICES = "## Fette previste\n\n1. Prima\n2. Seconda\n"
+PENDING_S1 = ("rifiuto: la sotto-issue della fetta 1 non è ancora su GitHub: lancia /tollgate:board "
+              "sync e riprova; se GitHub non risponde, `board token remove` spegne la coda e la PR "
+              "chiuderà l'issue #7")
+FALLBACK = "avviso: sotto-issue della fetta 1 non disponibile: la PR chiude l'issue #7"
+
+
+def github_row(number):
+    """Un'issue aperta di `open_issues` di `fakegh`, dell'agente `prova`."""
+    return {"number": number, "id": 9000 + number, "node_id": f"I_{9000 + number}",
+            "title": f"issue {number}", "body": "", "state": "open", "user": {"login": "prova"},
+            "assignees": [], "sub_issues": [], "blocked_by": [], "comments": []}
+
+
+class SliceCase(OpenCase):
+    """Il lavoro #7 come madre di un piano a fette (C5, decisione 7): token delle bacheche dei test,
+    chiave del repo su github.com, la madre in `open_issues` di `fakegh` (non in `issues`, dove
+    `fakegh` non dà le sotto-issue: le etichette non si leggono, ed è un avviso)."""
+
+    def slice_lab(self, **kw):
+        board_token(self)
+        kw.setdefault("issues", {})
+        fl = self.lab(viewer={"id": "U_prova", "login": "prova"}, board_token="PROVA-123",
+                      board_scopes="project", agent_scopes="repo", projects=[],
+                      open_issues=[github_row(7)], **kw)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV, ghdrain.KICK_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda seconds: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        fl.conn.execute("UPDATE work_items SET repo_key = ?", (SLICE_REPO,))
+        fl.conn.commit()
+        return fl
+
+    def cfg(self, fl):
+        return config.load_config(fl.ts.state, fl.wt, work(fl)["work_base_sha"])
+
+    def plan(self, fl, spec=TWO_SLICES):
+        result = slicing.plan_slices(fl.conn, fl.ts.state, self.cfg(fl), work(fl), spec_path=SPEC,
+                                     entries=slice_entries(spec), now=clock.now())
+        self.assertEqual(result.outcome, "queued")
+
+    def drain(self, fl, rounds=3):
+        """Come `board sync` dal repo: `advance` e uno svuotamento, più volte."""
+        for _ in range(rounds):
+            slicing.advance(fl.conn, fl.ts.state, self.cfg(fl), SLICE_REPO, now=clock.now())
+            ghdrain.drain(fl.ts.state, budget=ghdrain.SYNC_BUDGET_S, force=True)
+
+    def issues(self, fl):
+        raw = fl.conn.execute("SELECT value FROM meta WHERE key = ?",
+                              (f"{slicing.PLAN_PREFIX}{fl.work}",)).fetchone()[0]
+        return {int(k): v for k, v in json.loads(raw)["issues"].items()}
+
+    def ready(self, fl, spec=TWO_SLICES):
+        """Il piano con le sotto-issue create e collegate su `fakegh`: S1 pronta. Dà {k: Sk}."""
+        self.plan(fl, spec)
+        self.drain(fl)
+        target = slicing.pr_target(fl.conn, fl.ts.state, self.cfg(fl), work(fl))
+        self.assertEqual(target.state, "ready")
+        return self.issues(fl)
+
+    def opened(self, fl):
+        r = self.go(fl)
+        self.assertEqual(r.code, 0, r.lines)
+        body = self.prs(fl)[0]["body"]
+        return r, body, prblock.parse(body)
+
+    def queue_states(self, fl, kind):
+        return [r[0] for r in fl.conn.execute("SELECT state FROM gh_queue WHERE kind = ? "
+                                              "ORDER BY id", (kind,))]
+
+    def assert_fallback(self, fl):
+        r, body, block = self.opened(fl)
+        self.assertEqual(body.splitlines()[0], "Closes #7")
+        self.assertIsNone(block["slice"])
+        self.assertIn(FALLBACK, r.lines)
+        self.assertIn(FALLBACK.removeprefix("avviso: "), body)
+        self.assertNotIn("init --update", " ".join(r.lines))
+        return r
+
+
+class SlicePrTest(SliceCase):
+    def test_open_pr_slice_one_closes_sub_issue(self):
+        fl = self.slice_lab()
+        issues = self.ready(fl)
+        r, body, block = self.opened(fl)
+        self.assertEqual(body.splitlines()[0], f"Closes #{issues[1]}")
+        self.assertNotIn("Closes #7", body)
+        self.assertEqual(block["slice"], {"issue": issues[1], "parent": 7, "k": 1, "n": 2})
+        self.assertEqual(block["issue"], 7)
+        self.assertEqual(list(block), list(prblock.FIELDS))
+        self.assertNotIn(FALLBACK, r.lines)
+        self.assertNotIn("init --update", " ".join(r.lines))
+        # il titolo della PR resta quello del ramo: nessun titolo delle fette fuori dalla coda
+        self.assertEqual(self.prs(fl)[0]["title"], "#7 demo")
+        self.assertNotIn("Prima", body)
+
+    def test_open_pr_later_slice_names_its_mother(self):
+        """Un lavoro fetta (k > 1) con la madre nota chiude la sua issue, come il nucleo, e il
+        blocco dice la madre; nessun avviso sul gate (solo la fetta 1)."""
+        fl = self.slice_lab()
+        slicing.record_slice_of(fl.conn, fl.work, mother=5, k=2, n=3, deps=(1,))
+        r, body, block = self.opened(fl)
+        self.assertEqual(body.splitlines()[0], "Closes #7")
+        self.assertEqual(block["slice"], {"issue": 7, "parent": 5, "k": 2, "n": 3})
+        self.assertNotIn(FALLBACK, r.lines)
+
+    def test_open_pr_refuses_while_s1_pending(self):
+        fl = self.slice_lab()
+        self.plan(fl)
+        with self.subTest("voce issue della fetta 1 in coda"):
+            r = self.go(fl)
+            self.assertEqual(r.code, 1, r.lines)
+            self.assertIn(PENDING_S1, r.lines)
+            self.assertEqual(self.prs(fl), [])
+            self.assertEqual(work(fl)["phase"], "review")
+        with self.subTest("sotto-issue creata, collegamento (N, S1) in coda"):
+            ghdrain.drain(fl.ts.state, budget=ghdrain.SYNC_BUDGET_S, force=True)
+            self.assertEqual(self.queue_states(fl, "sub_issue"), [])
+            r = self.go(fl)          # `advance` di `open-pr` mette in coda il collegamento
+            self.assertEqual(r.code, 1, r.lines)
+            self.assertIn(PENDING_S1, r.lines)
+            self.assertEqual(self.queue_states(fl, "sub_issue"), ["pending", "pending"])
+            self.assertEqual(self.prs(fl), [])
+
+    def test_open_pr_falls_back_when_queue_off_now(self):
+        fl = self.slice_lab()
+        self.ready(fl)
+        os.environ.pop(boardtoken.TOKEN_ENV)        # il token tolto dopo l'approvazione
+        self.assert_fallback(fl)
+
+    def test_open_pr_falls_back_when_queue_off_while_pending(self):
+        """La coda spenta vince sulle voci `pending` (dopo `board token remove` restano in coda):
+        la PR parte e chiude la madre."""
+        fl = self.slice_lab()
+        self.plan(fl)
+        os.environ.pop(boardtoken.TOKEN_ENV)
+        self.assert_fallback(fl)
+        self.assertEqual(self.queue_states(fl, "issue"), ["pending", "pending"])
+
+    def test_open_pr_falls_back_on_foreign_repo(self):
+        fl = self.slice_lab()
+        self.plan(fl)                       # voci ancora in coda: il repo segnato vince
+        ghqueue.set_foreign(fl.conn, SLICE_REPO, now=clock.now())
+        self.assert_fallback(fl)
+
+    def test_open_pr_falls_back_on_failed_issue(self):
+        fl = self.slice_lab()
+        self.plan(fl)
+        fl.conn.execute("UPDATE gh_queue SET state = 'abandoned' WHERE kind = 'issue'")
+        fl.conn.commit()
+        self.assert_fallback(fl)
+        plan = json.loads(fl.conn.execute("SELECT value FROM meta WHERE key = ?", (
+            f"{slicing.PLAN_PREFIX}{fl.work}",)).fetchone()[0])
+        self.assertEqual(plan["failed"], [1, 2])
+
+    def test_open_pr_falls_back_on_abandoned_link(self):
+        fl = self.slice_lab()
+        self.plan(fl)
+        self.drain(fl, rounds=1)
+        slicing.advance(fl.conn, fl.ts.state, self.cfg(fl), SLICE_REPO, now=clock.now())
+        fl.conn.execute("UPDATE gh_queue SET state = 'abandoned' WHERE kind = 'sub_issue'")
+        fl.conn.commit()
+        self.assert_fallback(fl)
+
+    def test_open_pr_off_closes_mother(self):
+        fl = self.slice_lab()                # mai pianificato: il nucleo, nessun avviso
+        r, body, block = self.opened(fl)
+        self.assertEqual(body.splitlines()[0], "Closes #7")
+        self.assertIsNone(block["slice"])
+        self.assertNotIn(FALLBACK, r.lines)
+        self.assertNotIn("fetta", " ".join(r.lines))
+
+    def test_open_pr_warns_old_gate_for_slice_pr(self):
+        fl = self.slice_lab()
+        issues = self.ready(fl)
+        fl.git("config", "user.name", "t")
+        fl.git("config", "user.email", "t@example.com")
+        (fl.main / ".github" / "tollgate" / "VERSION").write_text("0.0.1\n")
+        fl.git("commit", "-qam", "gate vecchio")
+        fl.git("push", "-q", "origin", "main")
+        r, body, block = self.opened(fl)
+        warning = (f"avviso: il gate su origin/main è alla versione 0.0.1, il plugin alla "
+                   f"{VERSION}: lancia /tollgate:init --update")
+        self.assertIn(warning, r.lines)
+        self.assertIn(warning.removeprefix("avviso: "), body)
+        self.assertEqual(body.splitlines()[0], f"Closes #{issues[1]}")
+
+    def test_open_pr_advance_error_is_a_warning(self):
+        fl = self.slice_lab()
+        fl.conn.execute("INSERT INTO meta (key, value) VALUES (?, ?)",
+                        (f"{slicing.PLAN_PREFIX}{fl.work}", "{"))
+        fl.conn.commit()
+        r = self.assert_fallback(fl)        # piano locale illeggibile: la madre
+        self.assertTrue(any(x.startswith("avviso: fette non aggiornate: ")
+                            and f"meta.{slicing.PLAN_PREFIX}{fl.work}" in x for x in r.lines),
+                        r.lines)
+
+    def test_open_pr_adopted_mother_closes_sub_issue(self):
+        """Il piano ricostruito da `adopt` (decisione 18): nessuna voce, 1 in `linked`."""
+        fl = self.slice_lab()
+        slicing.record_plan_from_github(fl.conn, work(fl), n=2, issues={1: 20, 2: 21}, deps=None,
+                                        spec=None)
+        r, body, block = self.opened(fl)
+        self.assertEqual(body.splitlines()[0], "Closes #20")
+        self.assertEqual(block["slice"], {"issue": 20, "parent": 7, "k": 1, "n": 2})
+        self.assertEqual(self.queue_states(fl, "sub_issue"), [])
+        self.assertNotIn(FALLBACK, r.lines)
 
 
 if __name__ == "__main__":

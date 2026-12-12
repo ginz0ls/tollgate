@@ -45,6 +45,15 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(body.rstrip().endswith("-->"))
         self.assertEqual(prblock.parse(body), BLOCK)
 
+    def test_render_closes_other_issue(self):
+        """La PR della fetta 1 chiude la sua sotto-issue (C5, decisione 7): `closes` cambia solo
+        la riga `Closes`; senza, resta l'issue del lavoro."""
+        body = render(closes=12)
+        self.assertEqual(body.splitlines()[0], "Closes #12")
+        self.assertNotIn("Closes #7", body)
+        self.assertEqual(body.splitlines()[1:], render().splitlines()[1:])
+        self.assertEqual(render(closes=None).splitlines()[0], "Closes #7")
+
     def test_sections_present(self):
         body = render(notes=[{"severity": "minor", "file": "a.py", "line": 3, "rule": "R-1",
                               "text": "nota"}],
