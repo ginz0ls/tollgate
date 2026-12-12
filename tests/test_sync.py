@@ -8,7 +8,6 @@ from unittest import mock
 
 from tests.flowkit import SESSION, FlowLab
 from tests.helpers import board_token, git as run_git, merge_pr_closing
-from tests.test_ghops import _row as gh_issue
 from tests.test_openpr import BRANCH, OpenCase, head, pr, work
 from tollgate_analysis.specdoc import slice_entries
 from tollgate_core import (acts, board_cli, clock, config, events, ghcli, ghdrain, ghops, git as core_git,
@@ -551,6 +550,13 @@ class SyncCliTest(SyncCase):
         self.assertEqual(again.returncode, 1, again.stdout + again.stderr)
 
 
+def github_row(number):
+    """Un'issue aperta di `open_issues` di `fakegh`, dell'agente `prova`."""
+    return {"number": number, "id": 9000 + number, "node_id": f"I_{9000 + number}", "title": f"issue {number}",
+            "body": "", "state": "open", "user": {"login": "prova"}, "assignees": [], "sub_issues": [],
+            "blocked_by": [], "comments": []}
+
+
 class SliceMergeTest(unittest.TestCase):
     """Decisione 8 dal comando vero: `sync` rileva il merge di una fetta (`fakegh`, `merge_pr_closing` chiude la
     sotto-issue della riga «Closes»), poi `board sync` mette in coda e manda `parent_close`: la madre si chiude solo
@@ -562,7 +568,9 @@ class SliceMergeTest(unittest.TestCase):
     def setUp(self):
         self.fl = FlowLab(issue=7, phase="execution")
         self.addCleanup(self.fl.close)
-        env = mock.patch.dict(os.environ, self.fl.env())
+        # `origin` va su github.com (sotto): con `GIT_ALLOW_PROTOCOL=file`, come `test_boards`, un `git fetch` di
+        # `sync` dopo una regressione fallisce senza uscire in rete.
+        env = mock.patch.dict(os.environ, {**self.fl.env(), "GIT_ALLOW_PROTOCOL": "file"})
         env.start()
         self.addCleanup(env.stop)
         board_token(self)
@@ -578,7 +586,7 @@ class SliceMergeTest(unittest.TestCase):
         fl.conn.execute("UPDATE work_items SET repo_key = ?", (self.REPO_KEY,))
         self.worktrees = {fl.work: fl.wt}
         fl.set_gh(viewer={"id": "U_prova", "login": "prova"}, board_token="PROVA-123", board_scopes="project",
-                  agent_scopes="repo", projects=[], open_issues=[gh_issue(7)], prs=[])
+                  agent_scopes="repo", projects=[], open_issues=[github_row(7)], prs=[])
 
     def data(self):
         return json.loads(self.fl.gh_data.read_text())

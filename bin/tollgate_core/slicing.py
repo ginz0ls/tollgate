@@ -402,7 +402,7 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
             after = _encode_plan(plan)
             if after != before:
                 _put(conn, row["key"], after)
-    for row in _merged(conn, repo_key):
+    for row in _closed_slices(conn, repo_key):
         try:
             queued += _close_parent(conn, state, cfg, repo_key, row, now=now, session=session)
         except DbError as e:
@@ -412,19 +412,25 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
     return queued
 
 
-def _merged(conn, repo_key: str) -> list:
-    """(lavoro, issue, chiave, valore) delle chiavi di fetta (`slice_plan:` e `slice_of:`) dei lavori del repo
-    chiusi con un evento `merge_detected` (decisione 8), in ordine di lavoro. Solo `SELECT`."""
+def _closed_slices(conn, repo_key: str) -> list:
+    """(lavoro, issue, chiave, valore) delle chiavi di fetta (`slice_plan:` e `slice_of:`) dei lavori chiusi del
+    repo, in ordine di lavoro. Solo `SELECT`, senza `events`: il merge lo cerca `_close_parent` per i soli candidati
+    (rilievo I1 del Task 7: a ogni hook, non gli eventi di tutti i lavori chiusi)."""
     return conn.execute("SELECT w.id AS work, w.issue AS issue, m.key AS key, m.value AS value "
                         "FROM work_items AS w JOIN meta AS m ON m.key IN (? || w.id, ? || w.id) "
-                        "WHERE w.repo_key = ? AND w.phase = 'closed' AND EXISTS (SELECT 1 FROM events AS e "
-                        "WHERE e.work = w.id AND e.type = 'merge_detected') ORDER BY w.id, m.key",
+                        "WHERE w.repo_key = ? AND w.phase = 'closed' ORDER BY w.id, m.key",
                         (PLAN_PREFIX, OF_PREFIX, repo_key)).fetchall()
 
 
+def _merge_detected(conn, work: int) -> bool:
+    return conn.execute("SELECT 1 FROM events WHERE work = ? AND type = 'merge_detected' LIMIT 1",
+                        (work,)).fetchone() is not None
+
+
 def _close_parent(conn, state, cfg, repo_key: str, row, *, now, session) -> int:
-    """La chiusura della madre dopo il merge del lavoro `row` (decisione 8), un passo a parte per ogni lavoro: per il
-    lavoro madre (`slice_plan:`) con S1 nota, per un lavoro fetta (`slice_of:`) con la madre nota, una voce
+    """La chiusura della madre dopo il merge del lavoro chiuso `row` (decisione 8), un passo a parte per ogni lavoro:
+    con `close_sent` falso, un evento `merge_detected` (cercato per ultimo, solo per i candidati), per il lavoro
+    madre (`slice_plan:`) con S1 nota, per un lavoro fetta (`slice_of:`) con la madre nota, una voce
     `parent_close` (`issue` N, `child` la sotto-issue unita, `n`) con `issue` e `work` del lavoro unito, poi
     `close_sent` vero nella sua chiave. Anche con il piano `complete` o senza il piano della madre su questa macchina.
     Dà 1 se la voce è nuova in coda; una chiave illeggibile è un `DbError`."""
@@ -435,7 +441,7 @@ def _close_parent(conn, state, cfg, repo_key: str, row, *, now, session) -> int:
     else:
         value = _decode_of(row["value"], row["key"])
         child = row["issue"] if value["mother"] is not None else None
-    if value["close_sent"] or child is None:
+    if value["close_sent"] or child is None or not _merge_detected(conn, row["work"]):
         return 0
     with tx(conn):
         result = ghqueue.submit(conn, state, cfg, "parent_close", repo_key, row["issue"],

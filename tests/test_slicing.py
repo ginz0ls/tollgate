@@ -540,6 +540,13 @@ class ParentCloseTest(SliceCase):
         self.assertEqual(self.advance(), 0)
         self.assertEqual(self.rows("parent_close"), [])
         self.assertFalse(self.meta(f"{slicing.OF_PREFIX}{work}")["close_sent"])
+        # S1 nota dopo il merge (`board retry` della fetta 1): la voce parte al primo `advance` dopo.
+        row = self.conn.execute("SELECT id FROM gh_queue WHERE key = ?", (self.issue_key(1),)).fetchone()
+        self.assertEqual(ghqueue.retry(self.conn, row["id"], now=T0), 1)
+        self.created(1, 11)
+        self.assertEqual(self.advance(), 2)                 # il collegamento di S1 e la chiusura
+        self.assertEqual(self.closes(), [(N, self.work, {"issue": N, "child": 11, "n": 2})])
+        self.assertTrue(self.plan_meta()["close_sent"])
 
     def test_abandoned_slice_queues_nothing(self):
         work = self.slice_work()
@@ -579,6 +586,23 @@ class ParentCloseTest(SliceCase):
                          [])
         self.assertEqual(self.closes(), [(12, work, {"issue": N, "child": 12, "n": 2})])
         self.assertIsNone(self.plan_meta())
+
+    def test_parent_close_reads_events_only_for_candidates(self):
+        # Rilievo I1: a regime `advance` non legge `events` per i lavori chiusi senza chiave di fetta né per quelli
+        # con `close_sent` già vero (la ricerca di `merge_detected` è solo per i candidati).
+        plain = phases.create_work(self.conn, repo_key=REPO, issue=21, level="L2", now=T0)
+        for _ in range(3):
+            events.record_event(self.conn, "commit", {"sha": "0" * 40}, now=T0, work=plain)
+        self.merged(plain)
+        work = self.slice_work()
+        self.merged(work)
+        self.assertEqual(self.advance(), 1)
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        self.addCleanup(self.conn.set_trace_callback, None)
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual([s for s in statements if "events" in s], [])
+        self.assertTrue(any(slicing.OF_PREFIX in s or "meta" in s for s in statements))   # le chiavi si leggono
 
     def test_bad_slice_key_does_not_stop_parent_close(self):
         # Una chiave di fetta illeggibile di un lavoro unito non ferma le altre: alla fine è un `DbError`.
