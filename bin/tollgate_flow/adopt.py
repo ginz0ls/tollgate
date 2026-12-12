@@ -13,12 +13,13 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from tollgate_analysis import (approvals, level as lv, plan as planmod, prblock, profiles as prof,
-                               specdoc, waivers, worksize)
-from tollgate_core import (acts, active, clock, config, db, git, phases, scope, sessions, sizes)
+from tollgate_analysis import (approvals, level as lv, outbound, plan as planmod, prblock,
+                               profiles as prof, specdoc, waivers, worksize)
+from tollgate_core import (acts, active, clock, config, db, git, phases, scope, sessions, sizes,
+                           slicing)
 from tollgate_core.paths import State, repo_key
 
-from . import gh, gitw, l2tree, start as flow_start
+from . import gh, gitw, l2tree, slicegh, start as flow_start
 
 OK, REFUSED, INCOMPLETE = 0, 1, 4
 FAILED = object()
@@ -396,6 +397,7 @@ def _adopt(state, conn, main: Path, ref: str, cfg, key: str, issue: int, session
     step("segnalino della sessione", lambda: sessions.mark_bound(state, session))
     step("info/exclude", lambda: gitw.add_excludes(main, flow_start.EXCLUDES))
     step("testo dell'issue", lambda: _write_issue(state, main, wt, issue, warnings))
+    _slices(state, conn, main, cfg, key, work, issue, sha, ev, lines, warnings)
     # C4b, decisione 25: la macchina che adotta il lavoro lo possiede.
     flow_start.claim_board(conn, state, cfg, work, now=now, session=session, notes=warnings)
 
@@ -409,6 +411,61 @@ def _adopt(state, conn, main: Path, ref: str, cfg, key: str, issue: int, session
            "pending e si rivedono una volta",
            f"prossimo passo: EnterWorktree {wt}"]
     return AdoptResult(INCOMPLETE if failed or unconsumed else OK, out, wt, work)
+
+
+def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: str,
+            ev: _Evidence, lines: list[str], warnings: list[str]) -> None:
+    """Le fette da GitHub (decisioni 11 e 18), dopo la creazione del lavoro. Con la coda spenta
+    non legge niente. Accesa: una seconda lettura dell'issue e `recognize`; una fetta riconosciuta
+    scrive `slice_of:`, altrimenti le sotto-issue di tollgate dell'issue, se ci sono, danno il
+    piano ricostruito (solo senza un piano locale). Un'approvazione della spec di un'altra issue
+    senza fetta riconosciuta dà `slice_of:` a madre nulla. Un errore è un avviso: il lavoro c'è
+    già e l'adozione non cambia esito (D10)."""
+    foreign = ev.spec_header is not None and not ev.spec_own
+    spec_path = _safe_rel(ev.spec_header.get("path")) if ev.spec_header else None
+    try:
+        if not slicing.queue_on(conn, state, cfg, key):
+            if foreign:
+                slicing.record_slice_of(conn, work, mother=None, k=None, n=None, deps=())
+            return
+        owner = outbound.repo_slug(key)[0]
+        rec = slicegh.recognize(state, main, gh.issue(state, main, issue), owner)
+        if rec.status == "slice":
+            text = git.text_at(main, sha, spec_path) if spec_path else None
+            deps, _ = slicegh.spec_deps(text, rec.k)
+            slicing.record_slice_of(conn, work, mother=rec.mother, k=rec.k, n=rec.n, deps=deps)
+            lines.append(f"fetta {rec.k} di {rec.n} di #{rec.mother}, riconosciuta da GitHub")
+            return
+        kids = slicegh.children(state, main, issue, owner)
+        planned = conn.execute("SELECT 1 FROM meta WHERE key = ?",
+                               (f"{slicing.PLAN_PREFIX}{work}",)).fetchone() is not None
+        if kids and not planned:
+            # `slice_line` dà solo 1 ≤ k ≤ n ≤ `specdoc.MAX_SLICES`: n e le fette stanno nei limiti
+            # che `record_plan_from_github` vuole (Task 5).
+            n = max(slicegh.slice_line(sub.body)[1] for sub in kids.values())
+            deps = _spec_plan_deps(main, sha, spec_path) if ev.spec_own else None
+            slicing.record_plan_from_github(
+                conn, phases.get_work(conn, work), n=n,
+                issues={k: sub.number for k, sub in kids.items()}, deps=deps,
+                spec=spec_path if ev.spec_own else None)
+            lines.append(f"piano a fette ricostruito da GitHub: {len(kids)} sotto-issue su {n} "
+                         "fette")
+        elif not kids and foreign:
+            slicing.record_slice_of(conn, work, mother=None, k=None, n=None, deps=())
+    except (gh.GhError, sqlite3.Error, db.DbError, ValueError) as e:
+        warnings.append(f"fette non riconosciute da GitHub: {e}")
+
+
+def _spec_plan_deps(main: Path, sha: str, spec_path: str | None
+                    ) -> dict[int, tuple[int, ...]] | None:
+    """Le dipendenze di tutte le fette dalla spec del lavoro (decisione 18); `None` se non si
+    legge per le dipendenze."""
+    text = git.text_at(main, sha, spec_path) if spec_path else None
+    try:
+        entries = specdoc.slice_entries(text) if text is not None else []
+    except specdoc.SliceFormatError:
+        return None
+    return specdoc.slice_deps(entries) if entries else None
 
 
 def _apply_cap(conn, main: Path, cfg, work: int, wt: Path, base: str, ev: _Evidence, now,

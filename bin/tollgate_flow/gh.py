@@ -61,6 +61,39 @@ def issue(state, repo, n: int) -> Issue:
                  author_association=text("author_association").upper())
 
 
+@dataclass(frozen=True)
+class SubIssue:
+    """Una sotto-issue (C5, decisione 11). Corpo e autore sono dati non fidati: si confrontano,
+    non si stampano."""
+    number: int
+    state: str
+    body: str
+    author: str | None
+
+
+# La lista delle sotto-issue del flusso (C5, Task 10): numero, stato, corpo e login dell'autore,
+# una riga per sotto-issue.
+SUB_ISSUES_JQ = ".[] | {number, state, body, author: .user.login}"
+
+
+def sub_issues(state, repo, n: int) -> list[SubIssue]:
+    """Le sotto-issue di `n`, tutte le pagine (`api --paginate`, come `prs_for_branch_prefix`);
+    `state` in maiuscolo, come `issue`. Un errore di `gh` o una riga senza numero intero è un
+    `GhError`."""
+    path = f"repos/{{owner}}/{{repo}}/issues/{int(n)}/sub_issues?per_page=100"
+    rows = run_json_lines(state, repo, ["api", "--paginate", path, "--jq", SUB_ISSUES_JQ])
+    out = []
+    for row in rows:
+        number = row.get("number") if isinstance(row, dict) else None
+        if not isinstance(number, int) or isinstance(number, bool):
+            raise GhError(f"sotto-issue di #{n}: risposta inattesa")
+        st, body, author = row.get("state"), row.get("body"), row.get("author")
+        out.append(SubIssue(number=number, state=st.upper() if isinstance(st, str) else "",
+                            body=body if isinstance(body, str) else "",
+                            author=author if isinstance(author, str) else None))
+    return out
+
+
 # L'API REST dà `state` in minuscolo e il merge solo in `merged_at`: si porta alla forma di
 # `gh pr list` (OPEN, CLOSED, MERGED), che si aspettano `start` e i task successivi.
 PR_JQ = (".[] | {number, headRefName: .head.ref, state: (if .merged_at then \"MERGED\" else "

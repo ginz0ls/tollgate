@@ -119,6 +119,54 @@ class PrReadTest(FakeGhCase):
         self.assertEqual(len(gh.prs_for_branch_prefix(self.state, self.tmp, "tg/")), 251)
 
 
+class SubIssuesTest(FakeGhCase):
+    """`gh.sub_issues` (C5, decisione 11): tutte le pagine delle sotto-issue, una riga JSON per sotto-issue."""
+
+    def rows(self, count):
+        mother = {"number": 5, "id": 5005, "user": {"login": "prova"},
+                  "sub_issues": [6000 + k for k in range(1, count + 1)]}
+        kids = [{"number": 100 + k, "id": 6000 + k, "body": f"corpo {k}", "state": "closed" if k == 2 else "open",
+                 "user": {"login": "prova" if k != 3 else "altro"}, "parent": 5} for k in range(1, count + 1)]
+        return [mother, *kids]
+
+    def test_sub_issues_paginated(self):
+        self.set(open_issues=self.rows(120))
+        got = gh.sub_issues(self.state, self.tmp, 5)
+        self.assertEqual(len(got), 120)
+        self.assertEqual(got[0], gh.SubIssue(number=101, state="OPEN", body="corpo 1", author="prova"))
+        self.assertEqual((got[1].state, got[2].author), ("CLOSED", "altro"))
+        [argv] = self.calls()
+        self.assertEqual(argv, ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues?per_page=100",
+                                "--jq", ".[] | {number, state, body, author: .user.login}"])
+
+    def test_sub_issues_without_children(self):
+        self.set(open_issues=[{"number": 5, "id": 5005}])
+        self.assertEqual(gh.sub_issues(self.state, self.tmp, 5), [])
+
+    def test_sub_issues_failure_is_gh_error(self):
+        path = "repos/{owner}/{repo}/issues/5/sub_issues?per_page=100"
+        for name, data in {"404": {"open_issues": []},
+                           "403": {"open_issues": self.rows(2),
+                                   "api_status": {path: {"status": 403, "message": "Forbidden"}}},
+                           "rete": {"open_issues": self.rows(2), "network_down": True}}.items():
+            with self.subTest(name):
+                self.set(**data)
+                with self.assertRaises(gh.GhError):
+                    gh.sub_issues(self.state, self.tmp, 5)
+
+    def test_sub_issues_shape(self):
+        """Corpo e autore nulli (issue senza testo, utente cancellato) restano dati; una riga senza numero intero è
+        una risposta inattesa."""
+        with mock.patch.object(gh, "run_json_lines", return_value=[
+                {"number": 8, "state": "open", "body": None, "author": None}]):
+            self.assertEqual(gh.sub_issues(self.state, self.tmp, 5),
+                             [gh.SubIssue(number=8, state="OPEN", body="", author=None)])
+        for row in ({"number": "8"}, {"number": True}, [8], {}):
+            with self.subTest(row=row), mock.patch.object(gh, "run_json_lines", return_value=[row]), \
+                    self.assertRaises(gh.GhError):
+                gh.sub_issues(self.state, self.tmp, 5)
+
+
 class RunJsonLinesTest(unittest.TestCase):
     def test_decodes_lines_and_multiline_objects(self):
         text = '{"a":1}\n{"b": 2}\n\n{\n  "c": 3\n}  {"d": 4}'
