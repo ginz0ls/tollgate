@@ -8,9 +8,10 @@ un valore illeggibile, così `open-pr`, la fotografia e il giro delle schede non
 
 `plan_slices` mette in coda una sotto-issue per fetta (tipo `issue`, `slot` = `fetta <k>`) e scrive il piano in una
 sola transazione (decisione 21); `advance` mette in coda, appena i numeri ci sono, i collegamenti (`sub_issue`) e le
-dipendenze (`blocked_by`), dallo stato locale e senza rete (decisione 6). Il titolo di una fetta è testo della spec,
-non fidato: va solo nel campo `title` del payload, che passa dal filtro di `submit`; il corpo è testo fisso con soli
-numeri. Questo modulo non importa `ghops`, `ghcli` né `boards` (è `boards` che chiama `slicing`)."""
+dipendenze (`blocked_by`), dallo stato locale e senza rete (decisione 6), e dopo il merge di una fetta la chiusura
+della madre (`parent_close`, decisione 8). Il titolo di una fetta è testo della spec, non fidato: va solo nel campo
+`title` del payload, che passa dal filtro di `submit`; il corpo è testo fisso con soli numeri. Questo modulo non
+importa `ghops`, `ghcli` né `boards` (è `boards` che chiama `slicing`)."""
 from __future__ import annotations
 
 import json
@@ -351,8 +352,10 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
     """Le voci messe in coda per i piani non `complete` del repo (decisione 6): i numeri delle sotto-issue create
     (`issues`), le fette la cui voce è finita senza numero (`failed`, rilette finché il piano non è completo), il
     collegamento `sub_issue` (N, Sk) appena Sk è noto (`linked`), la dipendenza `blocked_by` (Sk, Sj) appena Sk e Sj
-    sono noti, con j > 1 (`blocked`). Con la coda spenta esce con 0 e non segna niente. `meta` si scrive solo quando
-    qualcosa cambia. Un piano illeggibile non ferma gli altri: alla fine è un `DbError` (il primo)."""
+    sono noti, con j > 1 (`blocked`). Poi, per ogni lavoro del repo chiuso con un merge, anche con il piano
+    `complete`, la chiusura della madre (`parent_close`, decisione 8, `_close_parent`). Con la coda spenta esce con 0 e
+    non segna niente (né `close_sent`). `meta` si scrive solo quando qualcosa cambia. Un piano o una chiave di fetta
+    illeggibile non ferma gli altri: alla fine è un `DbError` (il primo)."""
     if not queue_on(conn, state, cfg, repo_key):
         return 0
     queued, broken = 0, None
@@ -399,9 +402,50 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
             after = _encode_plan(plan)
             if after != before:
                 _put(conn, row["key"], after)
+    for row in _merged(conn, repo_key):
+        try:
+            queued += _close_parent(conn, state, cfg, repo_key, row, now=now, session=session)
+        except DbError as e:
+            broken = broken or e
     if broken is not None:
         raise broken
     return queued
+
+
+def _merged(conn, repo_key: str) -> list:
+    """(lavoro, issue, chiave, valore) delle chiavi di fetta (`slice_plan:` e `slice_of:`) dei lavori del repo
+    chiusi con un evento `merge_detected` (decisione 8), in ordine di lavoro. Solo `SELECT`."""
+    return conn.execute("SELECT w.id AS work, w.issue AS issue, m.key AS key, m.value AS value "
+                        "FROM work_items AS w JOIN meta AS m ON m.key IN (? || w.id, ? || w.id) "
+                        "WHERE w.repo_key = ? AND w.phase = 'closed' AND EXISTS (SELECT 1 FROM events AS e "
+                        "WHERE e.work = w.id AND e.type = 'merge_detected') ORDER BY w.id, m.key",
+                        (PLAN_PREFIX, OF_PREFIX, repo_key)).fetchall()
+
+
+def _close_parent(conn, state, cfg, repo_key: str, row, *, now, session) -> int:
+    """La chiusura della madre dopo il merge del lavoro `row` (decisione 8), un passo a parte per ogni lavoro: per il
+    lavoro madre (`slice_plan:`) con S1 nota, per un lavoro fetta (`slice_of:`) con la madre nota, una voce
+    `parent_close` (`issue` N, `child` la sotto-issue unita, `n`) con `issue` e `work` del lavoro unito, poi
+    `close_sent` vero nella sua chiave. Anche con il piano `complete` o senza il piano della madre su questa macchina.
+    Dà 1 se la voce è nuova in coda; una chiave illeggibile è un `DbError`."""
+    mother_work = row["key"].startswith(PLAN_PREFIX)
+    if mother_work:
+        value = _decode_plan(row["value"], row["key"])
+        child = value["issues"].get(1)
+    else:
+        value = _decode_of(row["value"], row["key"])
+        child = row["issue"] if value["mother"] is not None else None
+    if value["close_sent"] or child is None:
+        return 0
+    with tx(conn):
+        result = ghqueue.submit(conn, state, cfg, "parent_close", repo_key, row["issue"],
+                                {"issue": value["mother"], "child": child, "n": value["n"]}, work=row["work"],
+                                now=now, session=session)
+        if not _accepted(result):
+            return 0
+        value["close_sent"] = True
+        _put(conn, row["key"], _encode_plan(value) if mother_work else {name: value[name] for name in _OF_KEYS})
+    return int(result.outcome == "queued")
 
 
 def pr_target(conn, state, cfg, work_row) -> SliceTarget | None:

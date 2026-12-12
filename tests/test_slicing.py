@@ -13,7 +13,7 @@ from unittest import mock
 from tests.helpers import BIN, TempState, board_token
 from tollgate_analysis import outbound
 from tollgate_analysis.specdoc import SliceEntry
-from tollgate_core import boards, boardtoken, clock, config, db, ghqueue, phases, slicing
+from tollgate_core import boards, boardtoken, clock, config, db, events, ghqueue, phases, slicing
 
 T0 = clock.parse("2026-12-10T10:00:00.000000Z")
 REPO = "github.com/prova/flow"
@@ -473,6 +473,124 @@ class OtherPlansTest(SliceCase):
         self.assertEqual(self.plan_meta(later)["cards"], [3])     # il piano buono ha fatto il suo passo (D11)
         self.conn.execute("DELETE FROM meta WHERE key = ?", (bad,))
         self.assertEqual(slicing.pending_cards(self.conn, REPO), [(later, 9, 2, 12)])
+
+
+class ParentCloseTest(SliceCase):
+    """Decisione 8: `advance` mette in coda la chiusura della madre dopo il merge di una fetta, dallo stato locale,
+    una sola volta per lavoro; mai per un lavoro abbandonato né senza la sotto-issue della fetta."""
+
+    def slice_work(self, issue=13, k=3, n=3, mother=N):
+        work = phases.create_work(self.conn, repo_key=REPO, issue=issue, level="L2", now=T0)
+        slicing.record_slice_of(self.conn, work, mother=mother, k=k, n=n, deps=tuple(range(1, k or 1)))
+        return work
+
+    def merged(self, work=None):
+        work = work or self.work
+        events.record_event(self.conn, "merge_detected", {"pr": 1, "merged_at": "2026-12-10T10:00:00Z"}, now=T0,
+                            work=work)
+        phases.set_phase(self.conn, self.state, work, "closed", "merged", now=T0)
+
+    def closes(self):
+        return [(r["issue"], r["work"], json.loads(r["payload"])) for r in self.rows("parent_close")]
+
+    def test_merge_of_last_slice_queues_parent_close(self):
+        work = self.slice_work()
+        self.assertEqual(self.advance(), 0)                 # ancora aperta: niente
+        self.merged(work)
+        self.assertEqual(self.advance(), 1)
+        self.assertEqual(self.closes(), [(13, work, {"issue": N, "child": 13, "n": 3})])
+        (row,) = self.rows("parent_close")
+        self.assertEqual(row["key"], ghqueue.item_key("parent_close", REPO, 13, {"issue": N, "child": 13}))
+        self.assertTrue(self.meta(f"{slicing.OF_PREFIX}{work}")["close_sent"])
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual(len(self.rows("parent_close")), 1)
+        # Un altro repo non vede la fetta.
+        self.assertEqual(self.advance(repo="github.com/prova/altro"), 0)
+
+    def test_merge_of_mother_queues_parent_close(self):
+        # Anche con il piano `complete`: la chiusura è un passo a parte.
+        self.plan(entries("A", "B"))
+        self.created(1, 11)
+        self.created(2, 12)
+        self.advance()
+        self.assertTrue(self.plan_meta()["complete"])
+        self.merged()
+        self.assertEqual(self.advance(), 1)
+        self.assertEqual(self.closes(), [(N, self.work, {"issue": N, "child": 11, "n": 2})])
+        plan = self.plan_meta()
+        self.assertEqual((plan["close_sent"], plan["complete"]), (True, True))
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual(len(self.rows("parent_close")), 1)
+
+    def test_merge_of_slice_without_s1_queues_nothing(self):
+        # S1 non ancora nota (voce in coda), poi finita senza numero: nessuna voce, `close_sent` resta falso.
+        self.plan(entries("A", "B"))
+        self.created(2, 12)
+        self.merged()
+        self.assertEqual(self.advance(), 1)                 # solo il collegamento di S2
+        self.assertEqual(self.rows("parent_close"), [])
+        self.abandon(self.issue_key(1))
+        self.advance()
+        plan = self.plan_meta()
+        self.assertEqual((plan["failed"], plan["close_sent"]), ([1], False))
+        self.assertEqual(self.rows("parent_close"), [])
+        # Una fetta che GitHub non ha riconosciuto (madre nulla) non chiude niente.
+        work = self.slice_work(issue=14, k=None, n=None, mother=None)
+        self.merged(work)
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual(self.rows("parent_close"), [])
+        self.assertFalse(self.meta(f"{slicing.OF_PREFIX}{work}")["close_sent"])
+
+    def test_abandoned_slice_queues_nothing(self):
+        work = self.slice_work()
+        phases.set_phase(self.conn, self.state, work, "closed", "abandoned", now=T0)
+        self.plan(entries("A", "B"))
+        self.created(1, 11)
+        self.advance()
+        phases.set_phase(self.conn, self.state, self.work, "closed", "closed_unmerged", now=T0)
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual(self.rows("parent_close"), [])
+        self.assertFalse(self.meta(f"{slicing.OF_PREFIX}{work}")["close_sent"])
+        self.assertFalse(self.plan_meta()["close_sent"])
+
+    def test_parent_close_queued_after_queue_was_off(self):
+        work = self.slice_work()
+        self.token.unlink()
+        self.merged(work)
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual(self.advance(cfg=OFF_CFG), 0)
+        self.assertEqual(self.rows("parent_close"), [])
+        self.assertFalse(self.meta(f"{slicing.OF_PREFIX}{work}")["close_sent"])
+        self.token.write_text("PROVA-123\n")
+        os.chmod(self.token, 0o600)
+        self.assertEqual(self.advance(), 1)
+        self.assertEqual(self.closes(), [(13, work, {"issue": N, "child": 13, "n": 3})])
+
+    def test_parent_close_for_slice_without_local_plan_queued_once(self):
+        # Solo `slice_of:`: la madre non ha un piano su questa macchina.
+        work = self.slice_work(issue=12, k=2, n=2)
+        self.merged(work)
+        self.assertEqual(self.advance(), 1)
+        statements = []
+        self.conn.set_trace_callback(statements.append)
+        self.addCleanup(self.conn.set_trace_callback, None)
+        self.assertEqual(self.advance(), 0)
+        self.assertEqual([s for s in statements if s.split()[0].upper() in ("INSERT", "UPDATE", "DELETE", "REPLACE")],
+                         [])
+        self.assertEqual(self.closes(), [(12, work, {"issue": N, "child": 12, "n": 2})])
+        self.assertIsNone(self.plan_meta())
+
+    def test_bad_slice_key_does_not_stop_parent_close(self):
+        # Una chiave di fetta illeggibile di un lavoro unito non ferma le altre: alla fine è un `DbError`.
+        bad = self.slice_work(issue=12, k=2, n=3)
+        self.merged(bad)
+        self.set_meta(f"{slicing.OF_PREFIX}{bad}", "{rotto")
+        work = self.slice_work()
+        self.merged(work)
+        with self.assertRaises(db.DbError) as caught:
+            self.advance()
+        self.assertIn(f"{slicing.OF_PREFIX}{bad}", str(caught.exception))
+        self.assertEqual(self.closes(), [(13, work, {"issue": N, "child": 13, "n": 3})])
 
 
 class PrTargetTest(SliceCase):
