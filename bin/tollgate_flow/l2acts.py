@@ -165,8 +165,9 @@ def _removed_lines(issue: int, removed) -> list[str]:
             out.append(f"fetta {k} tolta: la sotto-issue #{number} resta aperta, chiudila tu se non "
                        "serve")
         else:
-            out.append(f"fetta {k} tolta: la sua sotto-issue non è ancora su GitHub; se compare "
-                       f"sotto l'issue #{issue}, chiudila tu se non serve")
+            out.append(f"fetta {k} tolta: la sua sotto-issue non è ancora su GitHub; tollgate la "
+                       f"creerà lo stesso, non collegata a #{issue}: la trovi fra le issue aperte "
+                       "del repo e la chiudi tu se non serve")
     return out
 
 
@@ -192,12 +193,14 @@ def _slice_lines(conn, state, cfg, work, spec_path: str, text: str, slices: int,
         return ["questo lavoro è partito come fetta: tollgate non crea sotto-issue", *proposal]
     out = []
     if slices > 1:
-        out += ["", f"sotto-issue delle fette in coda: {result.queued} (le crea tollgate su GitHub; "
+        head = (f"sotto-issue delle fette in coda: {result.queued}" if result.queued
+                else "nessuna sotto-issue nuova da creare")
+        out += ["", f"{head} (le crea tollgate su GitHub; "
                     "`/tollgate:board status` per vederle). Dopo il merge di questa fetta avvia ogni "
                     "altra fetta con il comando qui sotto, al posto di #<numero> la sua sotto-issue "
                     f"(i numeri li trovi sotto l'issue #{work['issue']})", *_start_fence(spec_path)]
-    out += [f"fetta {k}: titolo rifiutato dal filtro, la sotto-issue ha il titolo «Fetta {k} di "
-            f"{slices}»" for k in result.fallback]
+    # Senza n: la voce `issue` è `keep`, il titolo su GitHub resta quello della prima creazione.
+    out += [f"fetta {k}: titolo di ripiego, senza il titolo della spec" for k in result.fallback]
     return out + _removed_lines(work["issue"], result.removed)
 
 

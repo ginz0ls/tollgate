@@ -515,9 +515,22 @@ class ApproveSpecSlicesTest(L2Case):
         msg = self.reapprove(2)
         self.assertIn("fetta 3 tolta: la sotto-issue #23 resta aperta, chiudila tu se non serve", msg)
         self.assertIn("fetta 4 tolta: la sotto-issue #24 resta aperta, chiudila tu se non serve", msg)
-        self.assertIn(f"{self.QUEUED}: 0 ", msg)
+        self.assertIn("nessuna sotto-issue nuova da creare (le crea tollgate su GitHub; ", msg)
+        self.assertNotIn(self.QUEUED, msg)
         self.assertEqual(len(self.issues()), 4)
         self.assertEqual(self.plan_meta()["n"], 2)
+
+    def test_reapprove_without_new_slices_says_nothing_new(self):
+        # Rilievo M2: con 0 voci nuove la riga lo dice, il resto resta uguale.
+        self.ready(3)
+        self.approve("spec 3")
+        msg = self.reapprove(3)
+        self.assertIn("nessuna sotto-issue nuova da creare (le crea tollgate su GitHub; `/tollgate:board status` per "
+                      "vederle). Dopo il merge di questa fetta avvia ogni altra fetta con il comando qui sotto", msg)
+        self.assertNotIn(self.QUEUED, msg)
+        self.assertNotIn("tolta", msg)
+        self.assertEqual(fenced(msg)[1], f'/tollgate:start #<numero> --spec "{SPEC}"')
+        self.assertEqual(len(self.issues()), 3)
 
     def test_reapprove_down_to_one_slice_lists_removed(self):
         self.ready(3)
@@ -526,8 +539,8 @@ class ApproveSpecSlicesTest(L2Case):
         msg = self.reapprove(1)
         # La fetta 2 ha la sua sotto-issue; la 3 non ancora (la voce è in coda).
         self.assertIn("fetta 2 tolta: la sotto-issue #22 resta aperta, chiudila tu se non serve", msg)
-        self.assertIn("fetta 3 tolta: la sua sotto-issue non è ancora su GitHub; se compare sotto l'issue #7, "
-                      "chiudila tu se non serve", msg)
+        self.assertIn("fetta 3 tolta: la sua sotto-issue non è ancora su GitHub; tollgate la creerà lo stesso, non "
+                      "collegata a #7: la trovi fra le issue aperte del repo e la chiudi tu se non serve", msg)
         self.assertNotIn(self.QUEUED, msg)
         self.assertNotIn("/tollgate:start", msg)
         self.assertEqual(self.plan_meta()["n"], 1)
@@ -562,19 +575,36 @@ class ApproveSpecSlicesTest(L2Case):
         text = spec_text(3)
         for k, title in enumerate(titles, start=1):
             text = text.replace(f"{k}. Fetta {k}", f"{k}. {title}")
-        cases = [("in coda", None), ("errore del produttore", RuntimeError("guasto finto")), ("spento", "off")]
+        cases = [("in coda", None), ("errore del produttore", RuntimeError("guasto finto")), ("spento", "off"),
+                 ("fetta, madre nulla", (None, None, None)), ("fetta, madre nota", (5, 2, 3))]
+        hidden = (*titles, SPEC, "2026-10-20-prova.md", "primo", "secondo", "terzo")
         for label, effect in cases:
             with self.subTest(case=label):
                 self.ready(3, text=text, token=effect != "off")
+                if isinstance(effect, tuple):
+                    mother, k, n = effect
+                    slicing.record_slice_of(self.fl.conn, self.fl.work, mother=mother, k=k, n=n, deps=())
                 if isinstance(effect, Exception):
                     with mock.patch.object(slicing, "plan_slices", side_effect=effect):
                         msg = self.approve("spec 3")
                 else:
                     msg = self.approve("spec 3")
                 outside, inside = fenced(msg)
-                for value in (*titles, SPEC, "2026-10-20-prova.md", "primo", "secondo", "terzo"):
+                for value in hidden:
                     self.assertNotIn(value, outside)
-                self.assertIn(SPEC, inside)
+                if effect != (5, 2, 3):
+                    self.assertIn(SPEC, inside)
+                if effect is None:
+                    # Rilievo M1: la fetta col titolo rifiutato lo dice, senza n (il titolo su GitHub resta quello
+                    # della prima creazione).
+                    self.assertIn("fetta 1: titolo di ripiego, senza il titolo della spec", outside)
+        # Il rifiuto della forma: nessun titolo nel messaggio.
+        with self.subTest(case="forma rifiutata"):
+            self.ready(3, text=text.replace("2. $(rm -rf ~) secondo", "2. $(rm -rf ~) secondo (dopo 3)"))
+            msg = self.refused("spec 3")
+            self.assertIn("fetta 2: una dipendenza non è fra 1 e 1", msg)
+            for value in hidden:
+                self.assertNotIn(value, msg)
 
 
 class ApprovePlanTest(L2Case):
