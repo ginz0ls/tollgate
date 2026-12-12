@@ -1,7 +1,8 @@
 """La fotografia dei lavori aperti per il gestionale (C1, decisione 8): sola lettura, JSON con
 versione, nessun testo libero (motivi dei blocchi, ruling, domande). Il campo `queue` (C4a,
 decisione 21) è lo stato della coda verso GitHub, da `ghqueue.summary`: `token` è lo stato di
-`boardtoken.status`, che guarda il file del token solo con `lstat`."""
+`boardtoken.status`, che guarda il file del token solo con `lstat`. I campi `slice_of` e `depends_on` (C5,
+decisione 15) vengono da `slicing.slice_info`: solo numeri, mai i titoli delle fette."""
 from __future__ import annotations
 
 import json
@@ -10,7 +11,7 @@ from datetime import datetime
 
 from tollgate_analysis.turn import TurnFacts, waiting_on
 
-from . import clock, ghqueue
+from . import clock, ghqueue, slicing
 from .db import DbError, load_json
 
 SNAPSHOT_VERSION = 1
@@ -79,13 +80,15 @@ def _cost(conn, work: int) -> dict:
 
 def work_summary(conn, row, answered: set | None = None) -> dict:
     """Il riassunto di un lavoro della fotografia (anche per le bacheche, C4b): `answered` (le domande già
-    risposte) si calcola qui se non è dato. `last_event_at` è l'ora dell'ultimo evento di qualunque tipo."""
+    risposte) si calcola qui se non è dato. `last_event_at` è l'ora dell'ultimo evento di qualunque tipo. Fuori dalle
+    fette, o con il `meta` delle fette illeggibile, `slice_of` è nullo e `depends_on` vuoto (decisione 15)."""
     if answered is None:
         answered = answered_ids(conn)
     work = row["id"]
     waiting = waiting_items(conn, work, answered)
     turn = waiting_on(TurnFacts(row["phase"], waiting))
     last = conn.execute("SELECT max(at) FROM events WHERE work = ?", (work,)).fetchone()[0]
+    sliced = slicing.slice_info(conn, row) or {"slice_of": None, "depends_on": []}
     return {
         "repo_key": row["repo_key"], "issue": row["issue"], "level": row["level"],
         "level_cap": row["level_cap"], "size": row["size"], "size_by": row["size_by"],
@@ -98,6 +101,7 @@ def work_summary(conn, row, answered: set | None = None) -> dict:
         "turn": turn, "waiting_user": len(waiting) + (1 if turn == "user" else 0),
         "waiting": waiting, "cost": _cost(conn, work),
         "created": row["created"], "updated": row["updated"], "last_event_at": last,
+        "slice_of": sliced["slice_of"], "depends_on": sliced["depends_on"],
     }
 
 
