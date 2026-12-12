@@ -33,7 +33,8 @@ TABLE = {"project": ("board", "check_first"), "field": ("board", "check_first"),
          "draft": ("board", "check_first"), "field_value": ("board", "safe"), "assignee": ("agent", "safe"),
          "issue": ("agent", "check_first"), "sub_issue": ("agent", "read_first"),
          "blocked_by": ("agent", "read_first"), "comment": ("agent", "check_first"),
-         "repo_card": ("board", "check_first"), "align": ("board", "safe")}
+         "repo_card": ("board", "check_first"), "align": ("board", "safe"),
+         "parent_close": ("agent", "read_first")}
 
 
 def _row(number, **extra):
@@ -154,11 +155,15 @@ def _all_payloads():
             ("comment", {"issue": 7, "body": "Commento", "slot": "c1"}, {}),
             ("repo_card", {"main": boardview.MAIN_TITLE, "repo": NAME, "phase": "esecuzione",
                            "last": "2026-11-30 14:00", "tick": 5}, {"issue": None}),
-            ("align", {"project": BOARD, "issue": 7, "status": "In corso", "machine": "0a1b2c3d", "tick": 3}, {})]
+            ("align", {"project": BOARD, "issue": 7, "status": "In corso", "machine": "0a1b2c3d", "tick": 3}, {}),
+            # dopo `sub_issue` (8 sotto 7) e per ultima: chiude la madre 7 (`run_all` scrive 8 chiusa, di tollgate)
+            ("parent_close", {"issue": 7, "child": 8, "n": 1}, {})]
 
 
 class TableTest(GhOpsCase):
     def run_all(self):
+        # la 8 chiusa e di tollgate: `parent_close` arriva fino al `PATCH` della madre (`issue_close`)
+        self.update(open_issues=[_row(7), _row(8, state="closed", body=ghops.marker("issue", "fetta 1"))])
         cl = self.clients()
         for kind, payload, target in _all_payloads():
             with self.subTest(kind=kind):
@@ -1397,6 +1402,118 @@ class DraftBodyTest(BoardsCase):
         self.clear_log()
         self.run_card()
         self.assertEqual(self.writes(), [])
+
+
+
+class ParentCloseTest(BoardsCase):
+    """C5, decisione 8 (Review Focus 1): la madre si chiude solo quando tutte le n fette di tollgate sono chiuse; una
+    sotto-issue senza marcatore o di un altro autore non conta, e la fetta unita ancora aperta è un guasto da
+    riprovare, non un «incompleto»."""
+
+    def slices(self, states, *, mother="open", others=()):
+        """La madre 7 con una sotto-issue di tollgate per ogni stato (le 21, 22, …: marcatore e autore dell'agente) e
+        le righe `others` in più sotto di lei, tutte in `open_issues`."""
+        children = [_row(20 + k, state=state, parent=7, body=f"Fetta {k}.\n\n" + ghops.marker("issue", f"fetta {k}"))
+                    for k, state in enumerate(states, 1)]
+        extra = [{**row, "parent": 7} for row in others]
+        self.update(open_issues=[_row(7, state=mother, sub_issues=[r["id"] for r in (*children, *extra)]),
+                     *children, *extra])
+
+    def close(self, child, n, **target):
+        return self.run_op("parent_close", {"issue": 7, "child": child, "n": n}, **target)
+
+    def mother(self):
+        return next(r for r in self.read()["open_issues"] if r["number"] == 7)
+
+    def test_close_parent_waits_for_all_n(self):
+        self.slices(["closed", "closed", "open"])
+        self.assertEqual(self.close(22, 3), {"closed": False, "reason": "incomplete", "found": 3, "open": 1})
+        self.slices(["closed", "closed", "closed"])
+        self.assertEqual(self.close(23, 4), {"closed": False, "reason": "incomplete", "found": 3, "open": 0})
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.mother()["state"], "open")
+
+    def test_close_parent_closes_when_all_closed(self):
+        self.slices(["closed", "closed", "closed"])
+        self.assertEqual(self.close(23, 3), {"closed": True, "reason": "closed", "found": 3, "open": 0})
+        self.assertEqual(self.writes(), ["issue_close"])
+        patch = next(e for e in self.calls() if self.name(e) == "issue_close")
+        self.assertEqual(json.loads(patch["inputs"][0]), {"state": "closed", "state_reason": "completed"})
+        self.assertEqual(patch["argv"][-1], f"{REPO}/issues/7")
+        self.assertEqual((self.mother()["state"], self.mother()["state_reason"]), ("closed", "completed"))
+        # ripetuta (un'altra fetta, o la stessa dopo un 500 a corpo vuoto): la madre è già chiusa, un solo `PATCH`
+        self.assertEqual(self.close(22, 3)["reason"], "already")
+        self.assertEqual(self.writes(), ["issue_close"])
+        self.assertTrue(all(e["auth"] == "agent" for e in self.calls()))
+
+    def test_close_parent_child_still_open_is_transient(self):
+        # GitHub chiude l'issue di «Closes» qualche istante dopo il merge: la voce riprova, con lo stato della lettura
+        self.slices(["closed", "closed", "open"])
+        failed = self.failed("parent_close", {"issue": 7, "child": 23, "n": 3})
+        self.assertEqual((failed.error_class, failed.status, failed.client), ("transient", 200, "agent"))
+        self.assertEqual(self.writes(), [])
+
+    def test_close_parent_ignores_foreign_and_unmarked(self):
+        unmarked = _row(30, state="closed", body="Fetta 3.")
+        foreign = _row(31, state="closed", user={"login": "altro"}, body=ghops.marker("issue", "fetta 3"))
+        self.slices(["closed", "closed"], others=[unmarked, foreign])
+        self.assertEqual(self.close(22, 3), {"closed": False, "reason": "incomplete", "found": 2, "open": 0})
+        self.assertEqual(self.writes(), [])
+        # e aperte non trattengono la madre: contano solo le fette di tollgate
+        self.slices(["closed", "closed"], others=[{**unmarked, "state": "open"}, {**foreign, "state": "open"}])
+        self.assertEqual(self.close(22, 2), {"closed": True, "reason": "closed", "found": 2, "open": 0})
+
+    def test_close_parent_already_closed_noop(self):
+        self.slices(["closed", "open"], mother="closed")
+        self.assertEqual(self.close(21, 2), {"closed": False, "reason": "already", "found": 0, "open": 0})
+        self.assertEqual(self.writes(), [])
+        self.assertEqual([n for n in self.names() if n != "Viewer"], ["issue_get"])
+
+    def test_close_parent_child_not_listed(self):
+        self.slices(["closed", "closed"])
+        self.update(open_issues=[*self.read()["open_issues"], _row(40, state="closed")])
+        self.assertEqual(self.close(40, 2), {"closed": False, "reason": "not_child", "found": 2, "open": 0})
+        self.assertEqual(self.writes(), [])
+
+    def test_close_parent_reads_the_mother_every_time(self):
+        # la madre si legge senza `cache`: chiusa a mano dopo una prima lettura nello stesso svuotamento
+        self.slices(["closed", "open"])
+        cl = self.clients()
+        self.assertEqual(self.close(21, 2, cl=cl)["reason"], "incomplete")
+        data = self.read()
+        next(r for r in data["open_issues"] if r["number"] == 7)["state"] = "closed"
+        self.data.write_text(json.dumps(data))
+        self.assertEqual(self.close(21, 2, cl=cl)["reason"], "already")
+        self.assertEqual(self.names().count("issue_get"), 2)
+
+    def test_close_parent_reads_all_pages(self):
+        self.slices(["closed"] * 101)
+        self.assertEqual(self.close(121, 101), {"closed": True, "reason": "closed", "found": 101, "open": 0})
+        self.assertEqual(self.names().count("sub_issues_list"), 2)
+
+
+class SliceForeignRepoTest(BoardsCase):
+    def test_slice_ops_refuse_foreign_repo(self):
+        # C5, D4: le operazioni delle fette e i valori sulle bacheche di tollgate su un repo di un altro proprietario
+        # si fermano prima di leggere l'issue, dopo il solo `Viewer` (decisione 18)
+        self.add_project(WORK_BOARD, 41)
+        self.add_project(MAIN, 42)
+        for kind, payload in (("issue", {"title": "Fetta", "body": "Corpo", "slot": "fetta 1"}),
+                              ("sub_issue", {"parent": 7, "child": 8}),
+                              ("blocked_by", {"issue": 7, "blocking": 8}),
+                              ("parent_close", {"issue": 7, "child": 8, "n": 2}),
+                              ("field_value", self.fv("Status", {"option": "Da fare"})),
+                              ("field_value", self.fv("Status", {"option": "Da fare"}, project=MAIN))):
+            with self.subTest(kind=kind, project=payload.get("project")):
+                self.clear_log()
+                with self.assertRaises(ghops.ForeignRepo) as caught:
+                    self.run_op(kind, payload, owner="altro")
+                self.assertEqual((caught.exception.error_class, caught.exception.status), ("rejected", None))
+                self.assertEqual(self.names(), ["Viewer"])
+        # un Project qualunque non si controlla (decisione 18: solo le bacheche di tollgate)
+        self.run_op("field", {"project": BOARD, "name": "Nota", "data_type": "TEXT"})
+        self.run_op("field_value", self.fv("Nota", {"text": "x"}, project=BOARD), owner="altro")
+        self.assertEqual(self.writes()[-1], "SetField")
 
 
 if __name__ == "__main__":

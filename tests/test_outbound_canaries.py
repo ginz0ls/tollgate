@@ -46,7 +46,7 @@ WRITERS = ("submit", "_enqueue")
 # Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
 GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
                 "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment", "ensure_columns",
-                "link_repo", "update_repo_card")
+                "link_repo", "update_repo_card", "close_parent")
 # Una scrittura SQL della tabella della coda: solo in `ghqueue.py`.
 QUEUE_SQL_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b[^;]*\bgh_queue\b")
 T0 = clock.parse("2026-11-29T10:00:00.000000Z")
@@ -70,6 +70,8 @@ CLEAN = {
     "notify": {"issue": 12, "reason": "decision", "episode": 1},
     # C4b, decisione 26: senza `status` né `machine` la scheda di `Bacheca` dell'issue 3 non ha differenze.
     "align": {"project": "Bacheca", "issue": 3, "tick": 9},
+    # C5, decisione 8: la madre 4 è già chiusa nei dati di `fakegh` (`test_canaries_never_reach_github`): `already`.
+    "parent_close": {"issue": 4, "child": 2, "n": 2},
 }
 # I tipi che manda lo svuotatore verso GitHub (canale `github`); `notify` la manda solo il notificatore.
 GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
@@ -576,7 +578,8 @@ class CanaryTest(unittest.TestCase):
         data, log = tmp / "data.json", tmp / "log.jsonl"
         data.write_text(json.dumps({
             "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
-            "agent_scopes": "repo, read:org, gist", "open_issues": [_row(1), _row(2), _row(3)], "projects": []}))
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_row(1), _row(2), _row(3), _row(4, state="closed")],
+            "projects": []}))
         env = mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
                                            "TOLLGATE_FAKEGH_DATA": str(data), "TOLLGATE_FAKEGH_LOG": str(log)})
         env.start()
@@ -612,7 +615,11 @@ class CanaryTest(unittest.TestCase):
         clean_rows = self.rows("SELECT kind, state FROM gh_queue WHERE issue = 12 ORDER BY id")
         self.assertEqual([(r["kind"], r["state"]) for r in clean_rows],
                          [(k, "done" if k in GITHUB_CLEAN else "pending") for k in CLEAN])
-        sent = [json.loads(line) for line in log.read_text().splitlines()]
+        # la madre era già chiusa: la voce è chiusa senza scrivere (decisione 8)
+        closing = ghqueue.item_key("parent_close", REPO, 12, CLEAN["parent_close"])
+        self.assertEqual(ghqueue.result(cs.conn, closing),
+                         {"closed": False, "reason": "already", "found": 0, "open": 0})
+        sent =[json.loads(line) for line in log.read_text().splitlines()]
         self.assertGreaterEqual(len(sent), len(GITHUB_CLEAN))
         shown = json.dumps([[e["argv"], e.get("inputs", [])] for e in sent], ensure_ascii=False)
         self.assertIn("Bacheca", shown)

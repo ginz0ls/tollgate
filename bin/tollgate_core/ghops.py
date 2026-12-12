@@ -10,7 +10,8 @@ nel file `--input`. Ogni chiamata, di tutti e due i client, fissa `--hostname gi
 Si ripetono senza controllo solo le scritture che GitHub rende idempotenti o che impostano uno stato (`safe`); le
 creazioni si ricontrollano prima (`check_first`), cercando il marcatore della voce (`marker`) e adottando ciò che lo
 porta solo se l'autore è il login del client che scrive (`viewer`): in un repo pubblico chiunque può scrivere un
-marcatore prevedibile. Sotto-issue e dipendenze si leggono prima (`read_first`). Ogni operazione comincia dal
+marcatore prevedibile. Sotto-issue e dipendenze si leggono prima (`read_first`), come la madre e le sue fette prima
+di chiuderla (C5). Ogni operazione comincia dal
 controllo, quindi dopo un 500 a corpo vuoto il tentativo successivo riparte da lì. Le liste lette prima di una
 creazione si leggono per intero (REST con `page` fino a una pagina corta, GraphQL con `$after` fino a `hasNextPage`
 falso), salvo `issues_recent`, una pagina delle ultime 100 (S22).
@@ -23,7 +24,8 @@ chiavi: riceve `Target.key` e, per un valore su una bozza, `Target.ref_key`.
 Le bacheche di C4b (decisioni 5-9 e 18 del piano di C4b) si riconoscono dal titolo (`boardview.project_title(repo)`
 e `boardview.MAIN_TITLE`): con più Project dal titolo esatto vale quello col `number` più basso. Su una bacheca di
 progetto `set_field` si ripara da sé (collegamento al repo, colonne di `Status`, campi di `WORK_FIELDS`); prima di
-scrivere su una bacheca di tollgate il proprietario del repo deve essere il login dell'agente (`ForeignRepo`)."""
+scrivere su una bacheca di tollgate, o su un'issue del repo (C5), il proprietario del repo deve essere il login
+dell'agente (`ForeignRepo`)."""
 from __future__ import annotations
 
 import hashlib
@@ -137,6 +139,10 @@ class Counts:
 def marker(kind: str, key: str) -> str:
     """Il marcatore stabile di una voce, in fondo al corpo: niente nomi, solo il tipo e l'impronta della chiave."""
     return "<!-- tollgate:" + kind + ":" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16] + " -->"
+
+
+# Il principio del marcatore di un'issue di tollgate (`marker("issue", …)`): riconosce le fette (C5, decisione 8).
+_ISSUE_MARK = "<!-- tollgate:issue:"
 
 
 def _with_marker(body: str, mark: str) -> str:
@@ -325,7 +331,8 @@ def _own_repo(cl: Clients, target) -> None:
 
 
 def _repo_card(cl: Clients, repo: tuple[str, str]) -> dict:
-    """`RepoCard` con il `gh` dell'agente, una volta per svuotamento: l'`id` del repo, le issue chiuse, aperte e
+    """`RepoCard` con il `gh` dell'agente, una volta per giro di cache del client (`Clients.cache`; `set_assignee` la
+    toglie dopo una scrittura): l'`id` del repo, le issue chiuse, aperte e
     assegnate al login dell'agente (senza le PR) e lo stato dei controlli del ramo predefinito (nullo senza)."""
     key = ("repo_card", *repo)
     if key not in cl.cache:
@@ -538,8 +545,9 @@ def set_field(cl: Clients, project_title: str, target: str, ref, field_name: str
     dipendenza: `transient` con lo stato della lettura (decisione 13).
 
     Sulla bacheca di progetto del repo (il titolo `boardview.project_title(repo)`, decisione 5: dal titolo, non da
-    una prova che l'abbia creata tollgate) prima di tutto il controllo dell'account (`ForeignRepo`, decisione 18),
-    poi la riparazione da sé: (a) collegamento al repo e colonne se il Project è stato appena creato o se la voce
+    una prova che l'abbia creata tollgate), e sulla principale (`boardview.MAIN_TITLE`) con `target = "issue"` (C5,
+    D4), prima di tutto il controllo dell'account (`ForeignRepo`, decisione 18). Sulla bacheca di progetto, poi,
+    la riparazione da sé: (a) collegamento al repo e colonne se il Project è stato appena creato o se la voce
     arriva da un fallimento (`last_error` non nullo, la classe di `Target.last_error`), una volta per svuotamento
     e per bacheca; (b) un campo di `WORK_FIELDS` che manca si crea col suo tipo; (c) un'opzione di `Status` che manca
     fa rifare le colonne e rileggere il campo una volta."""
@@ -549,7 +557,7 @@ def set_field(cl: Clients, project_title: str, target: str, ref, field_name: str
         raise CallFailed("rejected", "board", what="SetField: manca la chiave della bozza o l'issue")
     kind, raw = _check_value(value)
     ours = repo is not None and project_title == boardview.project_title(repo[1])
-    if ours:
+    if ours or (repo is not None and target == "issue" and project_title == boardview.MAIN_TITLE):
         _own_repo(cl, repo)
     if target == "issue":
         _issue(cl, repo, ref)
@@ -781,8 +789,10 @@ def align(cl: Clients, target: Target, payload: dict) -> dict:
     """L'allineamento di un lavoro (decisione 26 di C4b): legge l'issue, la bacheca del payload senza crearla
     (`find_project`) e la sua scheda (`BoardItems`), e dà solo codici di `boardview.DIFFERENCE_CODES`, nel loro
     ordine: mai un valore letto da GitHub. Senza `project` nel payload (un lavoro senza scheda) guarda solo l'issue;
-    senza `status` non confronta la colonna; una `Macchina` piena e diversa da `machine` (o con `machine` assente: un
-    lavoro non rivendicato) è `other_machine`, una `Macchina` vuota non è una differenza. Non scrive mai. Prima di tutto il controllo dell'account (decisione 18).
+    senza `status` non confronta la colonna; una `Macchina` piena e diversa da `machine` è `other_machine` (anche con
+    `machine` assente, che `boards.request_align` non manda più: manda sempre l'id di questa macchina), una
+    `Macchina` vuota (un lavoro che nessuna macchina ha rivendicato) non è una differenza. Non scrive mai. Prima di
+    tutto il controllo dell'account (decisione 18).
     L'issue si legge ogni volta (non dalla `cache`): un'altra voce dello stesso svuotamento può averla letta prima
     che l'utente la chiudesse."""
     issue, = _args(payload, "align", "issue")
@@ -811,7 +821,8 @@ def align(cl: Clients, target: Target, payload: dict) -> dict:
                 if "status" in payload and values.get(boardview.STATUS_FIELD) != payload["status"]:
                     found.add("status_moved")
                 # Una `Macchina` piena e diversa da quella del payload è di un'altra macchina, anche per un lavoro
-                # non rivendicato qui (senza `machine`): quel lavoro cede (decisione 25, rilievo I1).
+                # non rivendicato qui (il payload porta sempre l'id di questa macchina): quel lavoro cede (decisione
+                # 25, rilievo I1). Una `Macchina` vuota è un lavoro non rivendicato da nessuno: nessuna differenza.
                 other = values.get(boardview.MACHINE_FIELD)
                 if isinstance(other, str) and other and other != payload.get("machine"):
                     found.add("other_machine")
@@ -907,6 +918,43 @@ def add_blocked_by(cl: Clients, repo: tuple[str, str], issue: int, blocking: int
     return {"issue": issue, "blocking": blocking, "id": blocking_id}
 
 
+def close_parent(cl: Clients, repo: tuple[str, str], parent: int, child: int, n: int) -> dict:
+    """La madre `parent` chiusa dopo il merge della fetta `child` (C5, decisione 8), solo quando le sue `n` fette sono
+    tutte chiuse. Legge la madre ogni volta (`issue_get`, mai dalla `cache`: l'utente può averla chiusa a mano), poi
+    tutte le pagine delle sue sotto-issue. In quest'ordine: madre già chiusa, `already` (niente altro letto, conteggi
+    a zero); `child` non fra le sotto-issue, `not_child`; `child` ancora aperta, `transient` con lo stato della
+    lettura (GitHub chiude l'issue di «Closes» qualche istante dopo il merge: la coda riprova); poi il conteggio. Una
+    fetta di tollgate porta il marcatore `tollgate:issue` (`create_issue`) e ha per autore il login dell'agente: le
+    altre sotto-issue non contano (in un repo pubblico chiunque scrive un marcatore). Con almeno `n` fette (e almeno
+    una) tutte chiuse, `PATCH` con `state` `closed` e `state_reason` `completed` (`closed`), altrimenti `incomplete`.
+    Il risultato dice solo l'esito e i conteggi: `found` le fette di tollgate, `open` quelle aperte."""
+    answer = _rest(cl, "issue_get", owner=repo[0], name=repo[1], number=parent)
+    state = answer.get("state")
+    if not isinstance(state, str):
+        raise answer.shape()
+    if state.lower() == "closed":
+        return {"closed": False, "reason": "already", "found": 0, "open": 0}
+    login = viewer(cl, "agent").login
+    listed, found, still_open, child_open, status = False, 0, 0, False, None
+    for rows, answer in _rest_pages(cl, "sub_issues_list", owner=repo[0], name=repo[1], number=parent):
+        for row in rows:
+            closed = str(row.get("state")).lower() == "closed"
+            if row.get("number") == child:
+                listed, child_open, status = True, not closed, answer.status
+            if _has_marker(row.get("body"), _ISSUE_MARK) and _login(row, "user") == login:
+                found += 1
+                still_open += 0 if closed else 1
+    if not listed:
+        return {"closed": False, "reason": "not_child", "found": found, "open": still_open}
+    if child_open:
+        raise CallFailed("transient", "agent", status=status, what="sub_issues_list: fetta unita ancora aperta")
+    if found < max(n, 1) or still_open:
+        return {"closed": False, "reason": "incomplete", "found": found, "open": still_open}
+    _rest(cl, "issue_close", body={"state": "closed", "state_reason": "completed"}, owner=repo[0], name=repo[1],
+          number=parent)
+    return {"closed": True, "reason": "closed", "found": found, "open": 0}
+
+
 def comment(cl: Clients, repo: tuple[str, str], issue: int, key: str, body: str) -> dict:
     """Il commento della voce: prima tutti i commenti col marcatore e l'autore dell'agente, poi crea."""
     mark = marker("comment", key)
@@ -975,17 +1023,26 @@ def _run_assignee(cl, t, p):
 
 def _run_issue(cl, t, p):
     title, body = _args(p, "issue", "title", "body")
+    _own_repo(cl, t)                # decisione 18: prima di ogni lettura e scrittura dell'issue (C5, D4)
     return create_issue(cl, _repo(t), t.key, title, body)
 
 
 def _run_sub_issue(cl, t, p):
     parent, child = _args(p, "sub_issue", "parent", "child")
+    _own_repo(cl, t)
     return link_sub_issue(cl, _repo(t), parent, child)
 
 
 def _run_blocked_by(cl, t, p):
     issue, blocking = _args(p, "blocked_by", "issue", "blocking")
+    _own_repo(cl, t)
     return add_blocked_by(cl, _repo(t), issue, blocking)
+
+
+def _run_parent_close(cl, t, p):
+    issue, child, n = _args(p, "parent_close", "issue", "child", "n")
+    _own_repo(cl, t)
+    return close_parent(cl, _repo(t), issue, child, n)
 
 
 def _run_comment(cl, t, p):
@@ -1020,4 +1077,5 @@ OPS: dict[str, Op] = {
     "comment": Op(_run_comment, "agent", "check_first"),
     "repo_card": Op(_run_repo_card, "board", "check_first", ("board", "agent")),
     "align": Op(_run_align, "board", "safe", ("board", "agent")),
+    "parent_close": Op(_run_parent_close, "agent", "read_first"),
 }

@@ -93,7 +93,6 @@ PROBE_GRAPHQL = {
 _REPO = "repos/{owner}/{name}"
 
 PROBE_REST = {
-    "issue_close": ("PATCH", _REPO + "/issues/{number}"),
     "sub_issue_remove": ("DELETE", _REPO + "/issues/{number}/sub_issue"),
     "blocked_by_remove": ("DELETE", _REPO + "/issues/{number}/dependencies/blocked_by/{id}"),
     "ref_create": ("POST", _REPO + "/git/refs"),

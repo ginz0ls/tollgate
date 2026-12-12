@@ -380,7 +380,8 @@ def call(state, args, *, token: Secret | None = None, pin_host: bool = False,
     con la cartella di stato come `cwd`. Non solleva per un errore HTTP né per un `gh` assente o
     lento: la risposta ha la classe dell'errore. Con `token`, o senza e con `pin_host`,
     `--hostname github.com` subito dopo `api`, così la chiamata non va a un altro host (`GH_HOST`);
-    senza token l'ambiente ereditato resta com'è."""
+    senza token l'ambiente ereditato resta com'è. `errors` si prende solo da una chiamata GraphQL
+    (l'ultimo argomento è `graphql`): nel corpo di una REST riuscita è un dato qualunque."""
     args = list(args)
     if args[:1] != ["api"]:
         raise ValueError("call vuole gli argomenti di gh api, con api in testa")
@@ -399,7 +400,7 @@ def call(state, args, *, token: Secret | None = None, pin_host: bool = False,
         data = json.loads(text) if text.strip() else None
     except ValueError:
         data, unreadable = None, True
-    errors = data.get("errors") if isinstance(data, dict) else None
+    errors = data.get("errors") if isinstance(data, dict) and argv[-1] == "graphql" else None
     errors = errors if isinstance(errors, list) else []
     error_class = classify(r.returncode, status, headers, r.stderr, errors)
     if error_class is None and unreadable:

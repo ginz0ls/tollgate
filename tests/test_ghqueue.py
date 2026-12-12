@@ -703,6 +703,22 @@ class ChannelTest(ChannelCase):
         self.assertEqual(self.keys(), [other])
 
 
+def _hold_problems() -> list[str]:
+    """I tipi di `HOLD_WHILE_PENDING` che si elencano da sé (decisione 9 di C5): un tipo che aspetta i suoi simili
+    si ferma con un secondo simile nel gruppo, e i due si aspettano a vicenda per sempre."""
+    return [kind for kind, waits in ghqueue.HOLD_WHILE_PENDING.items() if kind in waits]
+
+
+class HoldGuardTest(ChannelCase):
+    def test_hold_while_pending_no_kind_lists_itself(self):
+        self.assertEqual(_hold_problems(), [])
+        # C5 non aggiunge voci (decisione 9).
+        self.assertEqual(ghqueue.HOLD_WHILE_PENDING, {"align": ("field_value",)})
+        # La guardia scatta: un tipo di prova che si elenca, tolto in `addCleanup` da `hold`.
+        self.hold({"prova": ("field_value", "prova")})
+        self.assertEqual(_hold_problems(), ["prova"])
+
+
 class ReopenTest(ChannelCase):
     def test_reopen(self):
         _, done = self.put("assignee", {"issue": 7, "on": "yes"})
