@@ -161,7 +161,7 @@ I doppioni si cancellano a mano, su GitHub. In queste righe `<repo>` è il repo 
 
 ### Scritte rifiutate dal filtro
 
-Nei campi tollgate scrive solo valori da elenchi chiusi, numeri, date e `#<n>`. L'unico testo che può fermare il filtro è il nome del repo, che sta nel titolo della scheda del repo e nel titolo della bacheca del repo. Un repo il cui nome contiene come parola il tuo nome utente o il nome della macchina (per esempio `mario-sito` se il tuo nome utente è `mario`) resta fuori da tutte e due le bacheche: il filtro rifiuta le sue scritte (vedi [cosa il filtro ferma anche quando è innocuo](#cosa-il-filtro-ferma-anche-quando-è-innocuo)). Fuori dalle bacheche passa dal filtro anche il titolo della sotto-issue di una fetta, che viene dalla spec: se il filtro lo rifiuta, la sotto-issue prende un titolo di ripiego (vedi [Cosa crea tollgate dopo l'approvazione](#cosa-crea-tollgate-dopo-lapprovazione)).
+Nei campi tollgate scrive solo valori da elenchi chiusi, numeri, date e `#<n>`. Sulle bacheche l'unico testo che può fermare il filtro è il nome del repo, che sta nel titolo della scheda del repo e nel titolo della bacheca del repo. Un repo il cui nome contiene come parola il tuo nome utente o il nome della macchina (per esempio `mario-sito` se il tuo nome utente è `mario`) resta fuori da tutte e due le bacheche: il filtro rifiuta le sue scritte (vedi [cosa il filtro ferma anche quando è innocuo](#cosa-il-filtro-ferma-anche-quando-è-innocuo)). Fuori dalle bacheche passa dal filtro anche il titolo della sotto-issue di una fetta, che viene dalla spec: se il filtro lo rifiuta, la sotto-issue prende un titolo di ripiego (vedi [Cosa crea tollgate dopo l'approvazione](#cosa-crea-tollgate-dopo-lapprovazione)).
 
 tollgate ricorda una scritta rifiutata e non la ripropone finché la parte rifiutata resta uguale: ci riprova quando cambia quella parte (non basta che cambi un altro campo della stessa scritta) o quando cambiano il nome utente, il nome della macchina o la cartella personale. `board status` le conta per repo: `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)`, con i codici del filtro (per il nome utente `user`, per il nome della macchina `host`).
 
@@ -217,7 +217,7 @@ Serve il gate della versione 0.3.0: dopo l'aggiornamento del plugin lancia `/tol
 
 ### Le altre fette
 
-Dopo il merge della fetta 1 avvii ogni altra fetta sulla sua sotto-issue, con il comando che `approve spec` ti ha dato: `/tollgate:start #<sotto-issue> --spec <percorso della spec>`. Il ramo è `tg/<sotto-issue>-…` e la PR chiude la sotto-issue, come un lavoro normale. Con le bacheche accese, `start` riconosce la fetta da GitHub e non dallo stato del computer, quindi funziona anche su un altro computer: legge la riga `tollgate: fetta k/n di #N` dell'issue, controlla che l'abbia scritta il proprietario del repo e che GitHub elenchi l'issue tra le sotto-issue della madre. Poi controlla le dipendenze della fetta, lette dalla spec sul ramo predefinito: una dipendenza è unita quando la sua sotto-issue è chiusa.
+Dopo il merge della fetta 1 avvii ogni altra fetta sulla sua sotto-issue, con il comando che `approve spec` ti ha dato: `/tollgate:start #<sotto-issue> --spec <percorso della spec>`. Il ramo è `tg/<sotto-issue>-…` e la PR chiude la sotto-issue, come un lavoro normale; quando `start` ha riconosciuto la fetta, il blocco JSON della PR la dichiara con il campo `slice`, che il gate qui non controlla. Con le bacheche accese, `start` riconosce la fetta da GitHub e non dallo stato del computer, quindi funziona anche su un altro computer: legge la riga `tollgate: fetta k/n di #N` dell'issue, controlla che l'abbia scritta il proprietario del repo e che GitHub elenchi l'issue tra le sotto-issue della madre. Poi controlla le dipendenze della fetta, lette dalla spec sul ramo predefinito: una dipendenza è unita quando la sua sotto-issue è chiusa.
 
 `start` rifiuta, con il motivo:
 
@@ -259,7 +259,7 @@ Ogni fetta costa almeno due scritte (la sotto-issue e il collegamento), più una
 
 - **L'issue doppia** (vedi [Un limite di GitHub: l'issue doppia](#un-limite-di-github-lissue-doppia)). Una sotto-issue creata due volte resta un'issue in più, visibile e non collegata alla madre: non conta per la chiusura della madre né per le dipendenze. Chiudila a mano.
 - **Due sotto-issue per la stessa fetta**, per esempio un doppione collegato a mano alla madre: per le dipendenze vale quella col numero più basso, e `start` rifiuta l'altra come non elencata, dicendo di chiuderla se è un doppione.
-- **Una sotto-issue scritta a mano** con la riga `tollgate: fetta k/n di #N` conta per le dipendenze, ma non per la chiusura della madre, che guarda solo le sotto-issue con il marcatore di tollgate.
+- **Una sotto-issue scritta a mano** con la riga `tollgate: fetta k/n di #N`, dal proprietario del repo, conta per le dipendenze (scritta da un altro non conta), ma non per la chiusura della madre, che guarda solo le sotto-issue con il marcatore di tollgate.
 - **Un'issue chiusa a mano** conta come unita: `start` lascia partire le fette che ne dipendono.
 
 ### Più computer
@@ -593,7 +593,7 @@ Lo svuotamento dopo un hook ha un tempo di 120 secondi, `board sync` di 10 minut
 
 ## Cosa esce dalla macchina e cosa no
 
-Su GitHub va solo ciò che il codice di tollgate mette nella coda: titoli, corpi brevi, numeri, date, valori dei campi di una bacheca. Prima di entrare in coda, e di nuovo prima di ogni chiamata, ogni testo passa da un filtro. Una voce che il filtro ferma non esce. tollgate lo scrive nel registro degli eventi (evento `sync`, esito `skipped`, motivo `forbidden`) con il nome del campo e un codice, mai con il testo.
+Su GitHub va solo ciò che il codice di tollgate mette nella coda: titoli, corpi brevi, numeri, date, valori dei campi di una bacheca. Un solo testo viene da un tuo file: il titolo di una fetta, preso da `## Fette previste` della spec, nel titolo della sua sotto-issue (vedi [Cosa crea tollgate dopo l'approvazione](#cosa-crea-tollgate-dopo-lapprovazione)); il corpo della sotto-issue ha solo numeri. Prima di entrare in coda, e di nuovo prima di ogni chiamata, ogni testo passa da un filtro. Una voce che il filtro ferma non esce. tollgate lo scrive nel registro degli eventi (evento `sync`, esito `skipped`, motivo `forbidden`) con il nome del campo e un codice, mai con il testo.
 
 Con Telegram attivo, verso `api.telegram.org` va il testo dell'avviso: una frase fissa e il link all'issue, che contiene il nome del tuo account e del repo (vedi [Cosa contiene il messaggio](#cosa-contiene-il-messaggio)). Passa dallo stesso filtro prima di ogni invio. Vanno anche il messaggio di prova `tollgate: avvisi attivi` di `board telegram chat` e, con lo stesso comando, la richiesta che legge gli ultimi messaggi arrivati al bot (lì è Telegram che manda a te il nome della chat e l'ultimo messaggio, che restano sul terminale).
 

@@ -460,6 +460,16 @@ class DocsTest(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertTrue(needle in flat, needle)
 
+    def test_spec_slice_field_for_every_ready_target(self):
+        """C5, decisione 7 (giro 1 della revisione del Task 12, I1): il campo `slice` del blocco vale per ogni
+        bersaglio `ready`, quindi anche nella PR di una fetta k > 1 con la madre nota, non solo nella fetta 1."""
+        text = SPEC.read_text(encoding="utf-8")
+        block = " ".join(" ".join(section(text, "### 18.1")).split())
+        self.assertNotIn("solo nella PR della fetta 1", block)
+        self.assertIn("una fetta k > 1 con la madre nota (`issue` Sk", block)
+        closing = " ".join(" ".join(section(text, "### 6.4")).split())
+        self.assertNotIn("`ready` scrive `Closes #S1`", closing)
+
     def test_version_in_docs_matches(self):
         """C5, decisione 13 e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella del
         plugin. Le righe «Dalla 0.2.0» di `limiti.md` sono storia e non si guardano."""

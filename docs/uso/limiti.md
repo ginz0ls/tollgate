@@ -131,6 +131,7 @@ tollgate chiude la madre quando vede il merge di una fetta e trova tutte le sott
 - nessun comando vede il merge dell'ultima fetta: il merge lo nota solo `/tollgate:start` in ripresa, `finish check`, `finish open-pr` o `/tollgate:sync` di quel lavoro;
 - una sotto-issue si chiude dopo l'ultimo merge, per esempio una fetta tolta che chiudi a mano più tardi: la chiusura la controlla il merge di una fetta, e non ne arrivano altri;
 - una fetta dalla 2 in poi non è mai stata creata su GitHub (la sua creazione è fallita e l'hai abbandonata): le sotto-issue di tollgate sono meno di n;
+- una fetta avviata senza `--spec`: `start` non la registra come fetta, e al suo merge nessuno controlla la madre;
 - una fetta partita senza token, o con GitHub che non l'ha riconosciuta: il lavoro non sa di quale madre è fetta, e se è l'ultima a essere unita nessuno controlla la madre;
 - la PR della fetta 1 è caduta sul ripiego `Closes #N`: chiude la madre subito, ma la sotto-issue della fetta 1 resta aperta e va chiusa a mano.
 
@@ -144,7 +145,7 @@ Le dipendenze scritte su GitHub sono un segnale per chi guarda, non un blocco: G
 - per un'issue creata a mano senza la riga `tollgate: fetta k/n di #N`, o con la riga scritta da chi non è il proprietario del repo: `start` avvisa e va avanti;
 - dopo un cambio della spec: le dipendenze tolte restano su GitHub finché non le togli tu, e una sotto-issue già creata tiene il titolo vecchio anche se la fetta è stata rinominata o rinumerata.
 
-Una fetta si riconosce dalla riga e dall'autore, senza guardare il marcatore di tollgate: un'issue scritta a mano con la riga giusta e collegata alla madre conta per le dipendenze, ma non per la chiusura della madre, che conta solo le sotto-issue con il marcatore. Con due sotto-issue sulla stessa fetta vale quella col numero più basso; l'altra, avviata con `start --spec`, è rifiutata come non elencata, e il messaggio dice di chiudere il doppione. Riapprovare la spec da una fetta non crea fette nuove: le pianifica solo la madre.
+Una fetta si riconosce dalla riga e dall'autore, senza guardare il marcatore di tollgate: un'issue scritta a mano con la riga giusta e collegata alla madre conta per le dipendenze, ma non per la chiusura della madre, che conta solo le sotto-issue con il marcatore. Con due sotto-issue sulla stessa fetta vale quella col numero più basso; l'altra, avviata con `start --spec`, è rifiutata come non elencata, e il messaggio dice di chiudere il doppione. Riapprovare la spec da una fetta non crea fette nuove: le pianifica solo la madre. Se la spec riapprovata da una fetta ha più fette di prima, nessuno crea le sotto-issue nuove e la madre si chiude quando sono chiuse quelle del vecchio n: le fette in più le crei e le colleghi tu.
 
 ### La PR della prima fetta si fida di ciò che GitHub dice della madre
 
@@ -152,7 +153,7 @@ Il gate accetta la PR della fetta 1 che chiude la sua sotto-issue se GitHub dice
 
 - il confronto è sul numero della madre, non sul repo: una sotto-issue con una madre #N in un altro repo dello stesso proprietario passerebbe;
 - il gate guarda solo la prima riga `Closes` del corpo della PR: con più righe `Closes`, al merge GitHub chiude anche le altre issue;
-- la lettura della madre di un'issue (la chiamata alle sotto-issue di GitHub) con il `GITHUB_TOKEN` del workflow non è ancora stata provata su GitHub vero: se il token non la può fare, il verdetto della PR della fetta 1 è un errore, con il motivo `lettura da GitHub non riuscita`, e serve una correzione del gate.
+- la lettura della madre di un'issue (la chiamata alle sotto-issue di GitHub) con il `GITHUB_TOKEN` del workflow non è ancora stata provata su GitHub vero: se il token non la può fare, il verdetto della PR della fetta 1 è un errore, con il motivo `lettura da GitHub non riuscita`; se GitHub risponde che l'issue non c'è o non ha una madre (404), la PR è rossa con `slice_not_child`. In tutti e due i casi serve una correzione del gate.
 
 ### La coda delle fette lavora a ogni hook
 

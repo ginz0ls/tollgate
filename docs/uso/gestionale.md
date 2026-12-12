@@ -49,9 +49,9 @@ Un `cost` è cumulativo per agente: un subagente ripreso rilegge tutta la sua tr
 
 `slice_of` dice se il lavoro fa parte di un lavoro a fette ([bacheche](bacheche.md#le-fette-di-un-lavoro-grande)):
 
-- per il lavoro madre (la fetta 1, sull'issue da cui è partito il lavoro grande), quando tollgate ne ha messo in coda le sotto-issue `{"mother": N, "k": 1, "n": n, "plan": {"<k>": [j, …]}}`: `mother` è l'issue del lavoro stesso, `plan` le dipendenze di tutte le fette, anche di quelle non ancora partite, con i numeri di fetta come chiavi (stringhe);
+- per il lavoro madre (la fetta 1, sull'issue da cui è partito il lavoro grande), quando tollgate ne ha messo in coda le sotto-issue o quando `adopt` ha ricostruito il piano da GitHub, `{"mother": N, "k": 1, "n": n, "plan": {"<k>": [j, …]}}`: `mother` è l'issue del lavoro stesso, `plan` le dipendenze di tutte le fette, anche di quelle non ancora partite, con i numeri di fetta come chiavi (stringhe);
 - per un lavoro partito come fetta `{"mother": N, "k": k, "n": n}`, con i tre valori nulli se GitHub non ha permesso di riconoscere la fetta (per esempio con le bacheche spente);
-- `null` fuori dalle fette.
+- `null` fuori dalle fette, e anche per un lavoro grande approvato con le bacheche spente (tollgate non ha un piano a fette) o per una fetta avviata senza `--spec`.
 
 `depends_on` è l'elenco ordinato dei numeri di fetta da cui il lavoro dipende: per una fetta riconosciuta con k maggiore di 1 c'è sempre la fetta 1. Vale `[]` per il lavoro madre e fuori dalle fette. Ci sono solo numeri, mai i titoli delle fette. Con lo stato delle fette illeggibile nel DB `slice_of` è nullo e `depends_on` vuoto.
 
