@@ -29,7 +29,7 @@ Ogni evento ha la stessa busta, alla versione 1:
 - `stop_asked`: una domanda diretta all'utente. `data`: `tool_use_id`, `questions` (`header`, `question`, `options`).
 - `stop_answered`: la risposta, o il rifiuto. `data`: `tool_use_id`, `answers` (o nullo), `source` (`tool_response`, `tool_input`, `failure`, `none`). Ha la stessa `tool_use_id` della domanda.
 - `cost`: il costo in token di un subagente. `data`: `agent`, `type`, `task`, `tokens`, `by_model` (`input`, `cache_creation`, `cache_read`, `output`), `usd` (sempre nullo: i dollari non si inventano), `source`.
-- `sync` (C4a): l'esito di una scritta verso GitHub o di un avviso su Telegram. `data`: `item` (il numero della voce nella coda, nullo per una scritta che il filtro ha fermato prima della coda), `kind` (il tipo di scritta; per le bacheche `field_value`, il valore di un campo di una scheda, `repo_card`, la scheda del repo sulla bacheca principale, `assignee`, l'issue assegnata o tolta durante un'attesa, `align`, l'allineamento di un lavoro; per Telegram `notify`, l'avviso), `outcome` (`done`, `retry`, `abandoned`, `skipped`), `attempts`, `error_class` (`transient`, `rate_limit`, `auth`, `rejected`, o nullo), `reason` per `skipped` (`forbidden`, il filtro; `foreign`, un repo di un altro account, per cui non parte niente; per un avviso `ended`, l'attesa è finita prima dell'invio, `stale`, sono passati più di 30 minuti dalla sua ora, `no_telegram`, mancano la chiave del bot o la chat), `problems` per `forbidden` (lista di `{"field", "code"}`: il nome del campo e il codice, mai il valore), `differences` per un `align` riuscito (lista di `{"code", "action"}`: il codice della differenza, come `card_missing` o `other_machine`, e `fixed` se tollgate la sistema o `reported` se è da guardare; i codici sono in [bacheche](bacheche.md#lallineamento)). Si scrive per `done`, `abandoned`, `skipped` e per il primo `retry` di una voce, non per ogni tentativo. Un `retry` può avere `attempts` a 0: un limite di frequenza o un accesso negato non contano un tentativo. Mai testo libero, mai il contenuto della scritta.
+- `sync` (C4a): l'esito di una scritta verso GitHub o di un avviso su Telegram. `data`: `item` (il numero della voce nella coda, nullo per una scritta che il filtro ha fermato prima della coda), `kind` (il tipo di scritta; per le bacheche `field_value`, il valore di un campo di una scheda, `repo_card`, la scheda del repo sulla bacheca principale, `assignee`, l'issue assegnata o tolta durante un'attesa, `align`, l'allineamento di un lavoro; per le fette di un lavoro grande, dalla 0.3.0, `issue`, la sotto-issue di una fetta, `sub_issue`, il suo collegamento alla madre, `blocked_by`, una dipendenza tra due fette, `parent_close`, la chiusura della madre; per Telegram `notify`, l'avviso), `outcome` (`done`, `retry`, `abandoned`, `skipped`), `attempts`, `error_class` (`transient`, `rate_limit`, `auth`, `rejected`, o nullo), `reason` per `skipped` (`forbidden`, il filtro; `foreign`, un repo di un altro account, per cui non parte niente; per un avviso `ended`, l'attesa è finita prima dell'invio, `stale`, sono passati più di 30 minuti dalla sua ora, `no_telegram`, mancano la chiave del bot o la chat), `problems` per `forbidden` (lista di `{"field", "code"}`: il nome del campo e il codice, mai il valore), `differences` per un `align` riuscito (lista di `{"code", "action"}`: il codice della differenza, come `card_missing` o `other_machine`, e `fixed` se tollgate la sistema o `reported` se è da guardare; i codici sono in [bacheche](bacheche.md#lallineamento)). Si scrive per `done`, `abandoned`, `skipped` e per il primo `retry` di una voce, non per ogni tentativo. Un `retry` può avere `attempts` a 0: un limite di frequenza o un accesso negato non contano un tentativo. Mai testo libero, mai il contenuto della scritta.
 
 Il tipo `session_start`, che già esisteva, ora si scrive davvero, con `data.source`.
 
@@ -44,7 +44,16 @@ Un `cost` è cumulativo per agente: un subagente ripreso rilegge tutta la sua tr
 - `tasks`: quanti task per stato;
 - `turn`: `decision` se qualcosa aspetta una scelta dell'utente, `user` se il passo dopo è suo (fase `pr_open`, il merge, o `approval`, l'approvazione del piano), `agent` negli altri casi;
 - `waiting`: le cose che aspettano una scelta, `{"kind": "block" | "effect" | "question", "id"}`, e `waiting_user`, il loro numero più uno se `turn` è `user`;
+- le fette (dalla 0.3.0): `slice_of` e `depends_on`, descritti sotto;
 - `cost`: `tokens` (la somma, per agente, dell'ultimo `cost`) e `by_task`, il costo per task: somma anche i revisori del task, perché il loro `cost` porta il task rivisto in `data.task` (la riga del subagente e il suo `subagent_stop` restano senza task). I `cost` scritti prima di questa correzione non portano il task del revisore: per quei lavori `by_task` conta solo gli implementatori.
+
+`slice_of` dice se il lavoro fa parte di un lavoro a fette ([bacheche](bacheche.md#le-fette-di-un-lavoro-grande)):
+
+- per il lavoro madre (la fetta 1, sull'issue da cui è partito il lavoro grande), quando tollgate ne ha messo in coda le sotto-issue `{"mother": N, "k": 1, "n": n, "plan": {"<k>": [j, …]}}`: `mother` è l'issue del lavoro stesso, `plan` le dipendenze di tutte le fette, anche di quelle non ancora partite, con i numeri di fetta come chiavi (stringhe);
+- per un lavoro partito come fetta `{"mother": N, "k": k, "n": n}`, con i tre valori nulli se GitHub non ha permesso di riconoscere la fetta (per esempio con le bacheche spente);
+- `null` fuori dalle fette.
+
+`depends_on` è l'elenco ordinato dei numeri di fetta da cui il lavoro dipende: per una fetta riconosciuta con k maggiore di 1 c'è sempre la fetta 1. Vale `[]` per il lavoro madre e fuori dalle fette. Ci sono solo numeri, mai i titoli delle fette. Con lo stato delle fette illeggibile nel DB `slice_of` è nullo e `depends_on` vuoto.
 
 `queue` è lo stato della coda delle scritte verso GitHub, di tutta la macchina (lo stesso di `board status --json`):
 
@@ -68,13 +77,14 @@ Una domanda diretta all'utente è in attesa se non ha una risposta con la stessa
 
 ### Versione
 
-Un campo nuovo non cambia `v`; uno tolto o cambiato sì. `queue` è arrivato così, con C4a. Avanzamento e dipendenze arrivano con le fette C4b e C5 del sotto-progetto C, come campi nuovi.
+Un campo nuovo non cambia `v`; uno tolto o cambiato sì. `queue` è arrivato così, con C4a; `slice_of` e `depends_on` con C5 (versione 0.3.0).
 
 ### Limiti noti
 
 - `reopen plan` rinumera i task: `cost.by_task` può unire i costi dei due piani sotto lo stesso numero.
 - `slices` è nullo per i lavori L1, per le fette dalla seconda in poi e per i lavori nati prima di C1; `size` è nullo per questi ultimi, e nessuna regola li ricalcola da sola.
-- Nel JSON le chiavi di `cost.by_task` sono stringhe.
+- Nel JSON le chiavi di `cost.by_task` e di `slice_of.plan` sono stringhe.
+- La fotografia ha solo i lavori aperti: dopo il merge della fetta 1 il lavoro madre esce dalla fotografia, e con lui `slice_of.plan`. Una fetta aperta dopo tiene la madre in `slice_of.mother` e le sue dipendenze in `depends_on`.
 - Un profilo `vertical` senza `paths` conta come un'area per ogni file toccato, e quindi spinge la taglia.
 - Il `cost` è in token, non in dollari, e non include la sessione principale.
 - `repo_key` è l'`origin` del repo normalizzato: con un `origin` su GitHub è `github.com/<proprietario>/<repo>`, ma con un remoto locale è un percorso della macchina (e può contenere il nome utente). Chi mostra la fotografia fuori dalla macchina lo filtra.

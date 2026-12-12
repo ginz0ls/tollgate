@@ -120,6 +120,44 @@ Il [controllo dei modelli](comandi.md#il-controllo-dei-modelli) prende la chiave
 
 Dove tollgate è attivo, il modello non può leggere il file del token delle bacheche chiamandolo per nome: un `Read`, un `Grep` o un comando Bash che nominano il file o la sua cartella sono negati. Ma chi cerca un'altra strada passa: una ricerca in tutta la cartella personale, un glob, un collegamento, un comando offuscato, un programma che il modello scrive e lancia. La protezione non è una cassaforte. La difesa vera è una sola, i permessi del file, che tengono fuori gli altri utenti della macchina ma non i programmi che girano con il tuo utente. Il token ha gli scope `project` e `repo`: chi prende il file prende l'accesso pieno a tutti i tuoi repo. L'elenco completo di ciò che ferma e di ciò che non ferma è nella pagina delle [bacheche](bacheche.md#il-file-del-token-che-cosa-ferma-la-protezione-e-che-cosa-no).
 
+## Le fette
+
+Dalla versione 0.3.0 tollgate crea le sotto-issue delle fette di un lavoro grande, ne scrive le dipendenze e chiude la madre ([Le fette di un lavoro grande](bacheche.md#le-fette-di-un-lavoro-grande)). Questi sono i casi in cui non lo fa, o lo fa a metà.
+
+### La madre di un lavoro a fette può restare aperta
+
+tollgate chiude la madre quando vede il merge di una fetta e trova tutte le sotto-issue chiuse. La madre resta aperta, e la chiudi tu, in questi casi:
+
+- nessun comando vede il merge dell'ultima fetta: il merge lo nota solo `/tollgate:start` in ripresa, `finish check`, `finish open-pr` o `/tollgate:sync` di quel lavoro;
+- una sotto-issue si chiude dopo l'ultimo merge, per esempio una fetta tolta che chiudi a mano più tardi: la chiusura la controlla il merge di una fetta, e non ne arrivano altri;
+- una fetta dalla 2 in poi non è mai stata creata su GitHub (la sua creazione è fallita e l'hai abbandonata): le sotto-issue di tollgate sono meno di n;
+- una fetta partita senza token, o con GitHub che non l'ha riconosciuta: il lavoro non sa di quale madre è fetta, e se è l'ultima a essere unita nessuno controlla la madre;
+- la PR della fetta 1 è caduta sul ripiego `Closes #N`: chiude la madre subito, ma la sotto-issue della fetta 1 resta aperta e va chiusa a mano.
+
+Una sotto-issue chiusa a mano, senza merge, conta come unita: per le dipendenze e per la chiusura della madre. Se chiudi la madre a mano prima del merge della fetta 1, la PR della fetta 1 è rossa per `issue_invalid`: riaprila.
+
+### Le dipendenze tra le fette le controlla solo `start`
+
+Le dipendenze scritte su GitHub sono un segnale per chi guarda, non un blocco: GitHub non impedisce il merge di un'issue bloccata, e il gate non le guarda. tollgate le controlla solo quando avvii una fetta con `/tollgate:start #<sotto-issue> --spec`, e solo con le bacheche accese. Non le controlla:
+
+- per una fetta avviata senza `--spec`, o con le bacheche spente (`start` lo dice);
+- per un'issue creata a mano senza la riga `tollgate: fetta k/n di #N`, o con la riga scritta da chi non è il proprietario del repo: `start` avvisa e va avanti;
+- dopo un cambio della spec: le dipendenze tolte restano su GitHub finché non le togli tu, e una sotto-issue già creata tiene il titolo vecchio anche se la fetta è stata rinominata o rinumerata.
+
+Una fetta si riconosce dalla riga e dall'autore, senza guardare il marcatore di tollgate: un'issue scritta a mano con la riga giusta e collegata alla madre conta per le dipendenze, ma non per la chiusura della madre, che conta solo le sotto-issue con il marcatore. Con due sotto-issue sulla stessa fetta vale quella col numero più basso; l'altra, avviata con `start --spec`, è rifiutata come non elencata, e il messaggio dice di chiudere il doppione. Riapprovare la spec da una fetta non crea fette nuove: le pianifica solo la madre.
+
+### La PR della prima fetta si fida di ciò che GitHub dice della madre
+
+Il gate accetta la PR della fetta 1 che chiude la sua sotto-issue se GitHub dice che la sotto-issue è figlia della madre. Ci sono tre limiti:
+
+- il confronto è sul numero della madre, non sul repo: una sotto-issue con una madre #N in un altro repo dello stesso proprietario passerebbe;
+- il gate guarda solo la prima riga `Closes` del corpo della PR: con più righe `Closes`, al merge GitHub chiude anche le altre issue;
+- la lettura della madre di un'issue (la chiamata alle sotto-issue di GitHub) con il `GITHUB_TOKEN` del workflow non è ancora stata provata su GitHub vero: se il token non la può fare, il verdetto della PR della fetta 1 è un errore, con il motivo `lettura da GitHub non riuscita`, e serve una correzione del gate.
+
+### La coda delle fette lavora a ogni hook
+
+Le fette avanzano alla fine di ogni hook di un repo attivo, anche senza eventi nuovi. Finché un lavoro grande del repo non ha tutti i collegamenti fatti, ogni hook prende per un attimo il lucchetto di scrittura del DB; se la creazione di una sotto-issue resta abbandonata, succede per sempre, finché non la riprovi con `/tollgate:board retry`. Lo stato delle fette di un lavoro chiuso, se diventa illeggibile nel DB, fa fallire questo passo a ogni hook con una riga in `board-errors.log`. Le scritte delle fette passano dalla stessa coda delle schede, una alla volta: con molte sotto-issue in coda la scheda della madre può aggiornarsi in ritardo.
+
 ## I guardrail locali
 
 ### I subagenti con `isolation: worktree` non vengono bloccati

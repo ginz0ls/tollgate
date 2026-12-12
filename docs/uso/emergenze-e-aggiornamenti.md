@@ -10,6 +10,8 @@ Quando aggiorni il plugin, la copia della CLI e i workflow nel tuo repo restano 
 
 Per questa corsia `guard` passa, test-guard e scope non si applicano e `attenzione` è sempre rosso, come previsto. Il riepilogo mostra le chiavi di `tollgate.toml` cambiate e l'impronta della CLI (`.github/tollgate/FINGERPRINT`, lo `sha256` di `bin/`) di testa e base: è il punto da leggere prima del merge.
 
+La versione corrente del plugin è la `0.3.0`. Rispetto alla 0.2.0 cambia il gate: accetta la PR della prima fetta di un lavoro grande, che chiude la sua sotto-issue invece dell'issue del lavoro (vedi [Le fette di un lavoro grande](bacheche.md#le-fette-di-un-lavoro-grande)). Dopo l'aggiornamento del plugin, in ogni repo con tollgate lancia una volta `/tollgate:init --update`, crea il ramo `tollgate-config/0.3.0`, apri la PR e uniscila con i controlli verdi. Finché un repo resta al gate 0.2.0, `/tollgate:start` lo ricorda, `finish open-pr` lo dice prima di aprire la PR della prima fetta, e quella PR lì è rossa (`closes_mismatch`).
+
 ## Aggiornare le azioni fissate
 
 Ogni `uses:` dei cinque workflow del gate è fissato per SHA, nella forma `<azione>@<SHA di 40 caratteri> # <tag>`. La fonte unica è `gate/workflows/PINS`, una riga per azione: `<azione> <tag> <sha>`. Lo SHA è quello del commit del tag, con i tag annotati già dereferenziati. Le azioni sono `actions/checkout`, `actions/cache` (`restore` e `save`), `actions/upload-artifact`, `actions/download-artifact` e `actions/setup-python`. Lo stesso vale per `.github/workflows/ci.yml` del plugin.

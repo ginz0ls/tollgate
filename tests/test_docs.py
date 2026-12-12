@@ -6,7 +6,7 @@ from unittest import mock
 from tests.helpers import ROOT
 from tollgate_analysis import boardview
 from tollgate_checks import session
-from tollgate_core import board_cli, boardtoken, db, events, paths
+from tollgate_core import VERSION, board_cli, boardtoken, db, events, paths
 
 SPEC = ROOT / "docs" / "superpowers" / "specs" / "2026-10-08-tollgate-nucleo-design.md"
 USO = ROOT / "docs" / "uso"
@@ -439,6 +439,35 @@ class DocsTest(unittest.TestCase):
         self.assertIn("gate/workflows/PINS", text)
         self.assertIn("init --update", text)
         self.assertTrue((ROOT / "gate" / "workflows" / "PINS").is_file())
+
+    def test_slices_page_mentions_dependency_form(self):
+        """C5, decisioni 2 e 19: le pagine delle bacheche e dei comandi dicono la forma `(dopo …)`, la regola mista e
+        la numerazione 1..n; `Da fare` non è più una colonna che tollgate non usa (ci vanno le fette)."""
+        for name in ("bacheche.md", "comandi.md"):
+            flat = " ".join((USO / name).read_text(encoding="utf-8").split())
+            for needle in ("(dopo ", "dipendono solo dalla fetta 1", "numerate da 1 a n"):
+                with self.subTest(page=name, needle=needle):
+                    self.assertTrue(needle in flat, needle)
+        boards = " ".join((USO / "bacheche.md").read_text(encoding="utf-8").split())
+        self.assertFalse("`Da fare`: tollgate non la usa" in boards, "le schede delle fette vanno in Da fare")
+
+    def test_spec_adversary_knows_dependency_form(self):
+        """C5, decisione 2: l'avversario della spec conosce la forma `(dopo …)`, la regola mista e la numerazione
+        obbligatoria, che `approve spec` rifiuta se sbagliate."""
+        flat = " ".join((ROOT / "agents" / "spec-adversary.md").read_text(encoding="utf-8").split())
+        for needle in ("(dopo ", "dipendono solo dalla fetta 1", "dalla precedente", "numerate da 1 a n",
+                       "approve spec"):
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in flat, needle)
+
+    def test_version_in_docs_matches(self):
+        """C5, decisione 13 e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella del
+        plugin. Le righe «Dalla 0.2.0» di `limiti.md` sono storia e non si guardano."""
+        text = " ".join((USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8").split())
+        found = re.findall(r"La versione corrente del plugin è la `(\d+\.\d+\.\d+)`", text)
+        self.assertEqual(found, [VERSION])
+        self.assertEqual(VERSION, "0.3.0")
+        self.assertIn(f"tollgate-config/{VERSION}", text)
 
     def test_spec_event_types_match_registry(self):
         """L'elenco «Tipi:» di 18.4 nomina esattamente i tipi di `events.EVENT_TYPES`."""

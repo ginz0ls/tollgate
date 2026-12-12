@@ -1,6 +1,6 @@
 # Le bacheche su GitHub
 
-tollgate può scrivere su GitHub per tenere aggiornate due bacheche dei lavori (due Project di GitHub): una per tutti i tuoi repo e una per ogni repo. Questa pagina spiega le due bacheche, il token, la coda delle scritte, gli avvisi quando un lavoro aspetta te (l'issue assegnata e, se vuoi, un messaggio su Telegram), il lavoro con più computer, i comandi `board`, cosa esce dalla macchina e cosa no, e che cosa protegge il file del token.
+tollgate può scrivere su GitHub per tenere aggiornate due bacheche dei lavori (due Project di GitHub): una per tutti i tuoi repo e una per ogni repo. Questa pagina spiega le due bacheche, il token, la coda delle scritte, le sotto-issue delle fette di un lavoro grande, gli avvisi quando un lavoro aspetta te (l'issue assegnata e, se vuoi, un messaggio su Telegram), il lavoro con più computer, i comandi `board`, cosa esce dalla macchina e cosa no, e che cosa protegge il file del token.
 
 Con il token nel suo file, tollgate mette già le scritte in coda da solo: alla fine degli hook di un repo attivo calcola le schede dallo stato locale e le manda a GitHub. Come sono fatte le bacheche, quando si aggiornano e quanto costano è in [Le due bacheche](#le-due-bacheche); gli avvisi in [Gli avvisi](#gli-avvisi) e [Telegram](#telegram).
 
@@ -48,7 +48,7 @@ Anche in questo caso il valore arriva nel file solo con `board token set`, lanci
 
 ### Come si toglie
 
-`<programma> board token remove` chiede conferma (scrivi `sì`) e cancella il file. Come `set`, funziona solo da un terminale vero. Il controllo guarda solo che l'ingresso sia un terminale: un terminale finto creato da un comando del modello lo passa, e allora il modello può sostituire o cancellare il token, mai leggerlo (nessuno dei due comandi lo stampa). Senza token tollgate funziona come prima, senza bacheche.
+`<programma> board token remove` chiede conferma (scrivi `sì` o `si`) e cancella il file. Come `set`, funziona solo da un terminale vero. Il controllo guarda solo che l'ingresso sia un terminale: un terminale finto creato da un comando del modello lo passa, e allora il modello può sostituire o cancellare il token, mai leggerlo (nessuno dei due comandi lo stampa). Senza token tollgate funziona come prima, senza bacheche.
 
 ### Quando scade
 
@@ -87,7 +87,7 @@ Le colonne sono le opzioni del campo `Status`:
 - `Aspetta te`: qualcosa aspetta te. L'approvazione del piano, una PR aperta da unire, una domanda senza risposta, un blocco aperto, un comando con effetti fuori dalla macchina fermato in attesa del tuo sì. Ogni blocco aperto conta, anche uno che non ti chiede niente.
 - `In revisione`: il lavoro è in revisione.
 - `In corso`: tutto il resto.
-- `Da fare`: tollgate non la usa. È per le schede che metti tu.
+- `Da fare`: le schede delle fette di un lavoro grande non ancora partite (vedi [Le fette di un lavoro grande](#le-fette-di-un-lavoro-grande)), e le schede che metti tu.
 
 Lo `Status` di una scheda lo scrive tollgate: se la sposti a mano, tollgate la rimette nella sua colonna al prossimo cambio.
 
@@ -122,7 +122,9 @@ Un caso raro: se due computer creano insieme la stessa bacheca, possono cancella
 
 Alla fine degli hook che seguono un'azione in un repo attivo (e di quelli che aprono una domanda, fermano un comando con effetti o ne eseguono uno che hai approvato), con o senza un lavoro e con tollgate acceso, tollgate guarda se dall'ultimo giro c'è un evento nuovo. Se c'è, ricalcola dallo stato locale le schede di quel repo e mette in coda solo i campi cambiati. Il giro non usa la rete e non cambia l'esito dell'hook: un suo errore finisce in `board-errors.log`. Poi lo svuotamento manda la coda a GitHub: al più ogni 30 secondi, ma subito quando cambia una colonna o la `Fase` della scheda del repo.
 
-Un comando che lanci tu dal terminale non fa girare hook: dopo un comando dal terminale la scheda si aggiorna al primo hook in quel repo. `board sync` da solo svuota la coda ma non ricalcola le schede.
+Prima di guardare gli eventi, lo stesso giro fa avanzare le fette dei lavori grandi del repo, anche quando non c'è un evento nuovo: un'issue creata da GitHub non è un evento di tollgate (vedi [Le fette di un lavoro grande](#le-fette-di-un-lavoro-grande)).
+
+Un comando che lanci tu dal terminale non fa girare hook: dopo un comando dal terminale la scheda si aggiorna al primo hook in quel repo. `board sync` da solo svuota la coda ma non ricalcola le schede: lanciato dalla cartella di un repo, fa avanzare solo le fette dei suoi lavori grandi.
 
 Due campi della scheda del lavoro, `Token (migliaia)` e `Ultima attività`, partono da soli al più ogni 10 minuti, oppure subito insieme a un altro campo cambiato. Lo stesso vale per `Ultima attività` della scheda del repo, se la `Fase` non cambia. Questi campi possono quindi restare indietro fino al prossimo evento nel repo dopo i 10 minuti: se il lavoro si ferma, mostrano il valore di prima.
 
@@ -159,13 +161,110 @@ I doppioni si cancellano a mano, su GitHub. In queste righe `<repo>` è il repo 
 
 ### Scritte rifiutate dal filtro
 
-Nei campi tollgate scrive solo valori da elenchi chiusi, numeri, date e `#<n>`. L'unico testo che può fermare il filtro è il nome del repo, che sta nel titolo della scheda del repo e nel titolo della bacheca del repo. Un repo il cui nome contiene come parola il tuo nome utente o il nome della macchina (per esempio `mario-sito` se il tuo nome utente è `mario`) resta fuori da tutte e due le bacheche: il filtro rifiuta le sue scritte (vedi [cosa il filtro ferma anche quando è innocuo](#cosa-il-filtro-ferma-anche-quando-è-innocuo)).
+Nei campi tollgate scrive solo valori da elenchi chiusi, numeri, date e `#<n>`. L'unico testo che può fermare il filtro è il nome del repo, che sta nel titolo della scheda del repo e nel titolo della bacheca del repo. Un repo il cui nome contiene come parola il tuo nome utente o il nome della macchina (per esempio `mario-sito` se il tuo nome utente è `mario`) resta fuori da tutte e due le bacheche: il filtro rifiuta le sue scritte (vedi [cosa il filtro ferma anche quando è innocuo](#cosa-il-filtro-ferma-anche-quando-è-innocuo)). Fuori dalle bacheche passa dal filtro anche il titolo della sotto-issue di una fetta, che viene dalla spec: se il filtro lo rifiuta, la sotto-issue prende un titolo di ripiego (vedi [Cosa crea tollgate dopo l'approvazione](#cosa-crea-tollgate-dopo-lapprovazione)).
 
 tollgate ricorda una scritta rifiutata e non la ripropone finché la parte rifiutata resta uguale: ci riprova quando cambia quella parte (non basta che cambi un altro campo della stessa scritta) o quando cambiano il nome utente, il nome della macchina o la cartella personale. `board status` le conta per repo: `bacheche: <repo>: <n> scritte rifiutate dal filtro (<codici>)`, con i codici del filtro (per il nome utente `user`, per il nome della macchina `host`).
 
 ### Repo di altri account
 
 tollgate scrive solo per i repo del tuo account: il proprietario del repo deve essere il login del `gh` dell'agente. Per un repo di un altro account, anche di un'organizzazione, le voci si chiudono senza mandare niente e il repo viene segnato: da lì tollgate non calcola più le sue schede. Queste voci non contano tra le abbandonate. `board status` lo dice così: `bacheche: <repo>: repo di un altro account, niente scritte: se adesso è tuo <programma> board retry`. Se il repo passa al tuo account, `board retry` toglie il segno e rimette in attesa le sue voci.
+
+## Le fette di un lavoro grande
+
+Un lavoro L2 con più fette è grande (`/tollgate:approve spec <n>` con n maggiore di 1). Dalla versione 0.3.0, con le bacheche accese, tollgate crea da sé su GitHub una sotto-issue per ogni fetta, sotto l'issue del lavoro (la **madre**), scrive le dipendenze tra le fette e chiude la madre quando l'ultima fetta è unita. Con le bacheche spente tutto resta com'era: `approve spec` propone le issue delle fette come testo e le crei tu.
+
+### Come si scrivono le fette nella spec
+
+Le fette stanno nella sezione `## Fette previste` della spec, una per riga, numerate da 1 a n in ordine: `1.`, `2.`, `3.`. La numerazione pigra del Markdown (`1.` ripetuto su ogni riga) non va. Se una fetta deve aspettare altre fette, scrivilo in fondo alla sua riga, tra parentesi, dopo la parola `dopo`:
+
+```markdown
+## Fette previste
+1. Lo schema dei dati
+2. Le pagine di consultazione (dopo 1)
+3. L'esportazione (dopo 1, 2)
+4. Le notifiche
+```
+
+Le regole:
+
+- Una parentesi in fondo alla riga è un'annotazione solo se comincia con `dopo` (maiuscole o no) seguito da un numero, per esempio `(dopo 2)` o `( Dopo 1,3 )`. Ogni altra parentesi resta nel titolo, anche `(dopo il rilascio)` o `(REST)`.
+- Dentro l'annotazione vanno solo numeri di fette precedenti, separati da virgole, senza ripetizioni: la fetta 3 può dipendere dalla 1 e dalla 2, non dalla 3 né dalla 4. La fetta 1 non può averne.
+- **Se nessuna riga ha un'annotazione, ogni fetta aspetta la precedente**: la 2 dopo la 1, la 3 dopo la 2, e così via.
+- **Appena una riga ha un'annotazione, le righe senza annotazione dipendono solo dalla fetta 1.** Nell'esempio la fetta 4 parte appena la fetta 1 è unita, senza aspettare la 2 e la 3. Se vuoi una catena, scrivi la parentesi su tutte le righe.
+- La fetta 1 viene sempre prima di tutte le altre, anche se non lo scrivi: le fette dalla 2 partono dopo il suo merge.
+- Al più 100 fette: GitHub non collega più di 100 sotto-issue a un'issue.
+
+`/tollgate:approve spec` controlla la forma prima di scrivere l'approvazione, anche con le bacheche spente, e rifiuta con il motivo una numerazione che non è 1..n in ordine, un'annotazione non valida, una riga senza titolo o più di 100 fette. Il rimedio: correggi `## Fette previste` e rilancia `audit prepare`. La spec cambia, quindi rifai il giro dell'audit.
+
+### Cosa crea tollgate dopo l'approvazione
+
+Con le bacheche accese per il repo (token presente, `[board] enabled`, repo di github.com del tuo account) `approve spec <n>` mette in coda una sotto-issue per ogni fetta, dalla 1 alla n, e lo dice con `sotto-issue delle fette in coda: <n>`. Le crea lo svuotamento, come ogni altra scritta.
+
+- **Titolo:** `<titolo della fetta> (fetta k/n)`, accorciato a 256 caratteri tagliando il titolo della fetta. Se il filtro di ciò che esce rifiuta il titolo (vedi [Cosa esce dalla macchina e cosa no](#cosa-esce-dalla-macchina-e-cosa-no)), la sotto-issue prende il titolo `Fetta k di n` e `approve spec` lo dice con `fetta k: titolo di ripiego, senza il titolo della spec`.
+- **Corpo:** un testo fisso con soli numeri, `Fetta k di n del lavoro #N.`, la riga `tollgate: fetta k/n di #N` e il marcatore nascosto di tollgate. Il titolo della spec non entra mai nel corpo. La riga serve a riconoscere la fetta da qualunque computer.
+
+Quando GitHub ha dato il numero di una sotto-issue, tollgate la collega alla madre (le sotto-issue di GitHub) e scrive le dipendenze tra le fette («bloccata da», le dipendenze delle issue di GitHub). La dipendenza dalla fetta 1 non si scrive: la garantisce già l'ordine dei merge. Queste scritte le mette in coda tollgate alla fine degli hook del repo, con `board sync` lanciato dalla cartella del repo e con `finish open-pr`: tra la creazione di un'issue e il suo collegamento passa almeno un hook o un comando. `board sync` dalla cartella del repo fa tutto in un colpo: svuota, mette in coda i collegamenti appena i numeri ci sono e svuota di nuovo, al più tre volte.
+
+Con le bacheche spente, con un repo che non è di github.com o di un altro account, `approve spec` non mette niente in coda e propone le issue come testo, come prima della 0.3.0. Se la messa in coda fallisce, `approve spec` lo dice con `sotto-issue non messe in coda: <motivo>`, dà la stessa proposta a testo e l'approvazione resta valida: le sotto-issue le crei tu.
+
+### La fetta 1 e la sua PR
+
+La fetta 1 è il lavoro su cui hai approvato la spec, sull'issue madre e sul ramo `tg/<N>-…`. La sua PR chiude la sotto-issue della fetta 1 (`Closes #<S1>`), non la madre, e il blocco JSON della PR dichiara la fetta con il campo `slice`. Il gate su GitHub accetta questa PR solo se il blocco dichiara proprio quella sotto-issue e quella madre, se la sotto-issue è un'issue aperta e se GitHub dice che è una sotto-issue della madre. Altrimenti è rosso: `slice_mismatch` se il blocco dichiara un'altra fetta, `closes_mismatch` se non ne dichiara nessuna (la regola di sempre: `Closes` deve chiudere l'issue del ramo), `slice_not_child` se GitHub non dà la sotto-issue figlia della madre, `issue_invalid` se la sotto-issue o la madre è chiusa. Etichette, livello minimo e deroghe restano quelli della madre.
+
+Serve il gate della versione 0.3.0: dopo l'aggiornamento del plugin lancia `/tollgate:init --update` in ogni repo (vedi [emergenze e aggiornamenti](emergenze-e-aggiornamenti.md)). Se il gate del ramo predefinito è a un'altra versione, `finish open-pr` lo dice prima di aprire la PR: `il gate su origin/<ramo> è alla versione <v>, il plugin alla 0.3.0: lancia /tollgate:init --update`.
+
+`finish open-pr` aspetta solo ciò che sta ancora arrivando. Se la sotto-issue della fetta 1, o il suo collegamento alla madre, è ancora in coda, rifiuta: ``la sotto-issue della fetta 1 non è ancora su GitHub: lancia /tollgate:board sync e riprova; se GitHub non risponde, `board token remove` spegne la coda e la PR chiuderà l'issue #<N>``. Negli altri casi senza la sotto-issue pronta la PR chiude la madre, come prima della 0.3.0, e tra gli avvisi della PR c'è `sotto-issue della fetta 1 non disponibile: la PR chiude l'issue #<N>`. Succede con le bacheche spente in quel momento, con un repo di un altro account, quando la sotto-issue della fetta 1 non è stata creata o il suo collegamento è stato abbandonato. Il bersaglio si ricalcola a ogni `open-pr`, anche in aggiornamento: se togli il token dopo aver aperto la PR, il suo aggiornamento passa a `Closes #<N>`.
+
+### Le altre fette
+
+Dopo il merge della fetta 1 avvii ogni altra fetta sulla sua sotto-issue, con il comando che `approve spec` ti ha dato: `/tollgate:start #<sotto-issue> --spec <percorso della spec>`. Il ramo è `tg/<sotto-issue>-…` e la PR chiude la sotto-issue, come un lavoro normale. Con le bacheche accese, `start` riconosce la fetta da GitHub e non dallo stato del computer, quindi funziona anche su un altro computer: legge la riga `tollgate: fetta k/n di #N` dell'issue, controlla che l'abbia scritta il proprietario del repo e che GitHub elenchi l'issue tra le sotto-issue della madre. Poi controlla le dipendenze della fetta, lette dalla spec sul ramo predefinito: una dipendenza è unita quando la sua sotto-issue è chiusa.
+
+`start` rifiuta, con il motivo:
+
+- una dipendenza non ancora unita: `la fetta k dipende dalla fetta j (#<Sj>), non ancora unita: avviala dopo il merge della fetta j`;
+- l'issue della fetta 1: `la fetta 1 è il lavoro #<N>: riprendilo con /tollgate:start #<N>`;
+- un'issue che dice di essere una fetta ma che GitHub non elenca tra le sotto-issue della madre (per esempio un collegamento abbandonato, o un doppione): il messaggio dice di lanciare `/tollgate:board retry` e poi `/tollgate:board sync` dalla cartella del repo, oppure di collegarla a mano su GitHub sotto la madre, e di chiuderla se è un doppione;
+- GitHub che non risponde.
+
+`start` avvisa e va avanti senza controllare le dipendenze quando l'issue non ha la riga delle fette (un'issue creata a mano, o una spec approvata prima della 0.3.0), quando la riga non l'ha scritta il proprietario del repo, quando la madre non ha sotto-issue di tollgate, quando la spec non si legge per le dipendenze e quando manca la sotto-issue di una dipendenza. Con le bacheche spente non legge niente e lo dice: `bacheche spente: dipendenze non controllate`.
+
+Un lavoro partito come fetta non crea altre sotto-issue. Se riapprovi la spec da una fetta, `approve spec` lo dice: `questo lavoro è la fetta k di #<N>: le fette nuove le pianifica la madre #<N> con una nuova approvazione`. Un lavoro partito come fetta che GitHub non ha riconosciuto dice `questo lavoro è partito come fetta: tollgate non crea sotto-issue`, con la proposta a testo.
+
+### La madre chiusa da tollgate
+
+La madre resta aperta finché tutte le fette non sono unite, e la chiude tollgate. Dopo il merge di una fetta, quando tollgate lo vede (con `/tollgate:start` in ripresa, `finish check`, `finish open-pr` o `/tollgate:sync` di quel lavoro), il primo hook del repo o `board sync` mette in coda la chiusura della madre. Lo svuotamento allora:
+
+- non fa niente se la madre è già chiusa;
+- se la sotto-issue della fetta unita è ancora aperta, riprova più tardi: GitHub chiude l'issue di `Closes` qualche istante dopo il merge;
+- conta le sotto-issue della madre create da tollgate (con il suo marcatore e con il login del `gh` dell'agente come autore): se sono almeno n e sono tutte chiuse, chiude la madre come completata; altrimenti non fa niente, e la chiude il merge di una fetta che viene dopo.
+
+Ogni fetta unita mette in coda la sua chiusura, in qualunque ordine le unisci: la chiude la prima che trova tutte le sotto-issue chiuse. I casi in cui la madre resta aperta e va chiusa a mano sono in [limiti](limiti.md#la-madre-di-un-lavoro-a-fette-può-restare-aperta).
+
+### Una spec cambiata dopo l'approvazione
+
+Una nuova `approve spec` sul lavoro madre unisce il piano per numero di fetta:
+
+- le fette già create tengono la loro sotto-issue, anche se il loro titolo nella spec è cambiato: su GitHub resta il titolo vecchio;
+- le fette nuove si creano;
+- le fette oltre il nuovo n restano su GitHub e il messaggio le elenca: `fetta k tolta: la sotto-issue #<Sk> resta aperta, chiudila tu se non serve`. Finché resta aperta, la madre non si chiude. Se la sotto-issue di una fetta tolta è ancora in coda, tollgate la crea lo stesso ma non la collega alla madre: la trovi fra le issue aperte del repo e la chiudi tu;
+- le dipendenze nuove si aggiungono; quelle tolte restano su GitHub finché non le togli tu.
+
+### Le schede delle fette
+
+Con la bacheca del repo accesa (`[board] project_board`), ogni sotto-issue dalla fetta 2 in poi, appena è collegata alla madre, riceve la sua scheda nella colonna `Da fare`. Quando avvii quella fetta, la scheda è la stessa (è la stessa issue) e prende i valori del lavoro. La fetta 1 non diventa mai un lavoro a sé: la sua scheda segue la colonna della madre, `Fatto` compreso. Sulla bacheca principale il campo `Fette` conta le sotto-issue chiuse sul totale.
+
+Ogni fetta costa almeno due scritte (la sotto-issue e il collegamento), più una per ogni dipendenza e, con la bacheca del repo, quelle della sua scheda; la scheda della fetta 1 costa una scritta in più a ogni cambio di colonna della madre. Con 100 fette sono qualche centinaio di scritte: la coda le manda una alla volta, almeno un secondo l'una dall'altra.
+
+### Doppioni e fette fatte a mano
+
+- **L'issue doppia** (vedi [Un limite di GitHub: l'issue doppia](#un-limite-di-github-lissue-doppia)). Una sotto-issue creata due volte resta un'issue in più, visibile e non collegata alla madre: non conta per la chiusura della madre né per le dipendenze. Chiudila a mano.
+- **Due sotto-issue per la stessa fetta**, per esempio un doppione collegato a mano alla madre: per le dipendenze vale quella col numero più basso, e `start` rifiuta l'altra come non elencata, dicendo di chiuderla se è un doppione.
+- **Una sotto-issue scritta a mano** con la riga `tollgate: fetta k/n di #N` conta per le dipendenze, ma non per la chiusura della madre, che guarda solo le sotto-issue con il marcatore di tollgate.
+- **Un'issue chiusa a mano** conta come unita: `start` lascia partire le fette che ne dipendono.
+
+### Più computer
+
+`/tollgate:adopt` riconosce le fette da GitHub come `start`: un'issue che è una fetta diventa un lavoro fetta; un'issue che ha sotto-issue di tollgate diventa un lavoro madre, con il piano ricostruito da GitHub (le fette riconosciute, le dipendenze dalla spec del lavoro se c'è). Le dipendenze già su GitHub restano e quelle mancanti non si aggiungono; una fetta che su GitHub non c'è non la crea nessuno da sé. Con le bacheche spente `adopt` non legge niente.
 
 ## Gli avvisi
 
@@ -213,7 +312,7 @@ Gli avvisi su Telegram sono facoltativi: senza, tollgate funziona come prima e l
 1. Su Telegram apri la chat con @BotFather e crea un bot nuovo solo per tollgate con `/newbot`: ti chiede un nome e un nome utente, poi ti dà la chiave. Un bot che usa già un altro programma non va bene (vedi sotto).
 2. In un **tuo terminale** (non nella chat di Claude), nella cartella di un tuo progetto con tollgate, lancia `<programma> board telegram set`. Incolla la chiave e premi Invio: non si vede mentre la incolli. Deve dire `chiave del bot salvata`.
 3. Su Telegram manda al tuo bot un messaggio qualunque, per esempio «ciao», **subito prima** del passo 4.
-4. Nel terminale lancia `<programma> board telegram chat`. Ti mostra il nome della chat e il tuo ultimo messaggio: se sono i tuoi scrivi `sì`. Guarda subito il telefono: arriva `tollgate: avvisi attivi`. Se non arriva, lancia `<programma> board telegram remove` e ricomincia dal passo 2.
+4. Nel terminale lancia `<programma> board telegram chat`. Ti mostra il nome della chat e il tuo ultimo messaggio: se sono i tuoi scrivi `sì` (va bene anche `si`). Guarda subito il telefono: arriva `tollgate: avvisi attivi`. Se non arriva, lancia `<programma> board telegram remove` e ricomincia dal passo 2.
 5. Lancia `<programma> board telegram status`: deve dire `avvisi Telegram: attivi`.
 
 Non incollare mai la chiave nella chat di Claude. Se succede, crea con @BotFather un bot nuovo (o revoca la chiave del vecchio e fattene dare una nuova) e rifai i passi 2-5.
@@ -244,7 +343,7 @@ Senza il token delle bacheche nessun avviso parte, anche con la chiave e la chat
 
 Con `non sicuri (<motivo>)` il file della chiave o quello della chat, o la loro cartella, hanno una forma o dei permessi sbagliati: con `symlink` o `mode` lancia `<programma> board telegram remove` e rifai i passi 2-5, che riscrivono i file come servono; con `not_file` (una cartella al posto del file), `owner`, `dir` o `dir_mode` sistema prima il percorso a mano (la cartella è quella del token: `board token status` dice se anche lei ha un problema). Il comando guarda solo i file, non li apre e non usa la rete.
 
-`<programma> board telegram remove` chiede conferma (scrivi `sì`) e cancella la chiave e la chat. Gli avvisi già in coda non partono più.
+`<programma> board telegram remove` chiede conferma (scrivi `sì` o `si`) e cancella la chiave e la chat. Gli avvisi già in coda non partono più.
 
 ### I casi rari
 
@@ -428,6 +527,8 @@ Manda subito le voci in coda, senza aspettare le attese. Usa la rete.
 
 Dopo `gh auth login` o `board token set`, `board sync` riprova subito.
 
+Lanciato dalla cartella di un repo, `board sync` fa anche avanzare le fette dei lavori grandi di quel repo (vedi [Le fette di un lavoro grande](#le-fette-di-un-lavoro-grande)): mette in coda ciò che manca, svuota, e se dopo lo svuotamento ci sono numeri nuovi da collegare mette in coda anche quelli e svuota di nuovo, al più tre svuotamenti. La riga finale è una sola, con i conti sommati. Se le fette non avanzano per un errore, lo dice in più con `bacheche: fette non avanzate: <motivo>`. Fuori da un repo svuota soltanto, e dice perché su una riga a parte (per esempio `bacheche: la cartella corrente non è in un repo con il remote origin`).
+
 ### `board retry`
 
 `<programma> board retry` rimette in attesa tutte le voci abbandonate, e toglie il segno ai repo di altri account rimettendo in attesa le loro voci chiuse senza invio; `board retry --id N` solo la voce `N`. Stampa `bacheche: 1 voce rimessa in attesa` o `bacheche: <n> voci rimesse in attesa` ed esce con 0. Con un `--id` che non è abbandonato né chiuso per un repo di altri, o che non esiste: `bacheche: la voce N non è abbandonata né chiusa per un repo di altri, o non esiste`, ed esce con 1.
@@ -436,7 +537,7 @@ Senza `--id` rimette in attesa solo le scritte verso GitHub, non gli avvisi su T
 
 ### `board align`
 
-`<programma> board align`, lanciato dalla cartella di un repo, allinea tutti i lavori aperti di quel repo (vedi [L'allineamento](#lallineamento)). Per ogni lavoro rimette in coda la scheda e il segnale d'attesa (non per un lavoro ceduto a un altro computer), poi l'allineamento, e svuota la coda come `board sync`: usa la rete e dura al più 10 minuti. Non prende i lavori per questo computer: `Macchina` la scrivono solo l'avvio e l'adozione.
+`<programma> board align`, lanciato dalla cartella di un repo, allinea tutti i lavori aperti di quel repo (vedi [L'allineamento](#lallineamento)). Per ogni lavoro rimette in coda la scheda (per un lavoro grande anche quella della fetta 1) e il segnale d'attesa (non per un lavoro ceduto a un altro computer), poi l'allineamento, e svuota la coda come `board sync`: usa la rete e dura al più 10 minuti. Non prende i lavori per questo computer: `Macchina` la scrivono solo l'avvio e l'adozione.
 
 Stampa la riga di `board sync` (`bacheche: <n> scritte, <m> da riprovare, <k> abbandonate, <p> in attesa`), poi una riga per ogni differenza trovata da questo comando:
 
@@ -458,9 +559,9 @@ Esce con 0, oppure con 1 in questi casi:
 I comandi degli avvisi su Telegram, spiegati in [Telegram](#telegram). `set`, `chat` e `remove` funzionano solo da un terminale vero, come `board token set`: la chiave del bot non passa da una pipe, da un argomento né dalla chat. Nessuno dei quattro stampa la chiave o il numero della chat, e nessuno crea o migra il database di tollgate. Parla con Telegram solo `chat`.
 
 - `board telegram set` chiede la chiave senza mostrarla. Rifiuta un valore vuoto, più lungo di 255 caratteri o che non ha la forma di una chiave di @BotFather (cifre, due punti, poi lettere, cifre, `_` o `-`). Stampa `chiave del bot salvata`.
-- `board telegram chat` legge gli ultimi messaggi arrivati al bot e prende l'unica chat privata. Ti mostra, solo sul terminale, il nome della chat, il nome utente e l'ultimo messaggio (senza caratteri di controllo, al più 80 caratteri ciascuno), poi chiede `sì`. Salva la chat senza stamparla, stampa `chat salvata` e manda il messaggio di prova `tollgate: avvisi attivi`. Se il messaggio di prova non parte lo dice ed esce con 1: la chat resta salvata, e per riprovare si rilancia `board telegram chat`.
+- `board telegram chat` legge gli ultimi messaggi arrivati al bot e prende l'unica chat privata. Ti mostra, solo sul terminale, il nome della chat, il nome utente e l'ultimo messaggio (senza caratteri di controllo, al più 80 caratteri ciascuno), poi chiede `sì` (o `si`). Salva la chat senza stamparla, stampa `chat salvata` e manda il messaggio di prova `tollgate: avvisi attivi`. Se il messaggio di prova non parte lo dice ed esce con 1: la chat resta salvata, e per riprovare si rilancia `board telegram chat`.
 - `board telegram status`: la riga dello stato degli avvisi, senza aprire i file.
-- `board telegram remove` chiede `sì` e cancella la chiave e la chat.
+- `board telegram remove` chiede `sì` (o `si`) e cancella la chiave e la chat.
 
 ### `board drain`
 
