@@ -715,6 +715,239 @@ class C4bFormsTest(FakeGhC4Case):
         self.assertEqual((gone.error_class, gone.errors[0]["type"]), ("rejected", "NOT_FOUND"))
 
 
+class SliceFormsTest(FakeGhC4Case):
+    """Le forme delle fette di C5: la madre di una sotto-issue (`…/parent`, `parent_issue_url`), l'autore
+    (`author_association`), la chiusura con `state_reason`, le letture del flusso (Task 9 e 10) e il merge con «Closes»
+    (`tests.helpers.merge_pr_closing`). Mai più gentile di GitHub: 404 senza madre, chiusura solo sul ramo
+    predefinito."""
+
+    def link(self, parent, child):
+        reply = self.rest("sub_issue_add", {"sub_issue_id": child["id"]}, number=parent["number"])
+        self.assertEqual(reply.status, 201, reply.data)
+
+    def parent(self, number):
+        """`GET …/issues/{n}/parent` nella forma del gate (`ghcli.api` con `--include`, il `slug` vero)."""
+        return ghcli.api(self.ts.state, self.tmp, f"{REPO}/issues/{number}/parent", include=True)
+
+    def flow_issue(self, number):
+        from tollgate_flow import gh as flowgh
+        return flowgh.issue(self.ts.state, self.tmp, number)
+
+    def flow_sub_issues(self, number, *, paginate=True):
+        """La lista delle sotto-issue nella forma esatta del Task 10 (`gh.sub_issues`)."""
+        args = ["api", *(["--paginate"] if paginate else []),
+                f"repos/{{owner}}/{{repo}}/issues/{number}/sub_issues?per_page=100",
+                "--jq", ".[] | {number, state, body, author: .user.login}"]
+        return ghcli.run_json_lines(self.ts.state, self.tmp, args)
+
+    def logged(self):
+        return [json.loads(line)["argv"] for line in self.log.read_text().splitlines()]
+
+    def test_parent_of_sub_issue(self):
+        mother, child = self.issue("madre"), self.issue("figlia")
+        self.link(mother, child)
+        got = self.parent(child["number"])
+        self.assertEqual((got.status, got.data["number"]), (200, mother["number"]))
+        self.assertEqual(got.data["title"], "madre")
+        self.assertIn(["api", "--include", f"{REPO}/issues/{child['number']}/parent"], self.logged())
+        # anche dalla forma di `ghqueries` (`ghcli.rest`) e per le issue del gate in `issues`
+        self.assertEqual(self.rest_path("GET", f"{REPO}/issues/{child['number']}/parent").data["number"],
+                         mother["number"])
+        self.update(issues={"7": {"number": 7, "title": "fetta", "state": "OPEN", "parent": 5},
+                            "5": {"number": 5, "title": "lavoro", "state": "OPEN"}})
+        got = self.parent(7)
+        self.assertEqual((got.status, got.data["number"], got.data["title"]), (200, 5, "lavoro"))
+        self.assertNotIn("parent", got.data)                    # `parent` è un dato del finto, non della REST
+        # una madre in `issues` di una figlia creata dalle operazioni
+        data = self.read()
+        data["open_issues"][1]["parent"] = 5
+        self.data.write_text(json.dumps(data))
+        self.assertEqual(self.parent(child["number"]).data["number"], 5)
+
+    def test_parent_of_plain_issue_is_404(self):
+        plain = self.issue("sola")
+        self.update(issues={"5": {"number": 5, "title": "lavoro", "state": "OPEN"}})
+        for number in (plain["number"], 5, 999):
+            with self.subTest(number=number):
+                got = self.parent(number)
+                self.assertEqual(got.status, 404)               # supposto: la pagina dà solo un 404 generico
+        with self.assertRaises(ghcli.GhError) as caught:        # senza `--include` la forma non c'è (Task 9)
+            ghcli.api(self.ts.state, self.tmp, f"{REPO}/issues/{plain['number']}/parent")
+        self.assertIn("chiamata non prevista", str(caught.exception))
+        # la sotto-issue tolta non ha più madre
+        mother, child = self.issue("madre"), self.issue("figlia")
+        self.link(mother, child)
+        gone = self.gh("api", "--method", "DELETE", "--include", f"{REPO}/issues/{mother['number']}/sub_issue",
+                       body={"sub_issue_id": child["id"]})
+        self.assertEqual(gone.returncode, 0, gone.stderr)
+        self.assertEqual(self.parent(child["number"]).status, 404)
+
+    def test_issue_has_parent_issue_url(self):
+        mother, child = self.issue("madre"), self.issue("figlia")
+        self.link(mother, child)
+        url = f"https://api.github.com/repos/{OWNER}/{NAME}/issues/{mother['number']}"
+        self.assertEqual(self.rest("issue_get", number=child["number"]).data["parent_issue_url"], url)
+        self.assertIsNone(self.rest("issue_get", number=mother["number"]).data["parent_issue_url"])
+        flow = ghcli.run_json(self.ts.state, self.tmp, ["api", f"repos/{{owner}}/{{repo}}/issues/{child['number']}"])
+        self.assertEqual(flow["parent_issue_url"], url)
+        # le issue di `issues` (gate e flusso) con il dato `parent`
+        self.update(issues={"7": {"number": 7, "state": "OPEN", "parent": 5}, "5": {"number": 5, "state": "OPEN"}})
+        self.assertEqual(self.rest("issue_get", number=7).data["parent_issue_url"],
+                         f"https://api.github.com/repos/{OWNER}/{NAME}/issues/5")
+        self.assertIsNone(self.rest("issue_get", number=5).data["parent_issue_url"])
+        self.assertNotIn("parent", self.rest("issue_get", number=7).data)
+
+    def test_issue_author_association(self):
+        mine = self.issue("mia")
+        data = self.read()
+        data["open_issues"].append({"number": 300, "id": 300, "node_id": "I_300", "title": "altrui", "body": "",
+                                    "state": "open", "user": {"login": "altro"}, "assignees": []})
+        self.data.write_text(json.dumps(data))
+        self.assertEqual(self.rest("issue_get", number=mine["number"]).data["author_association"], "OWNER")
+        self.assertEqual(self.rest("issue_get", number=300).data["author_association"], "NONE")
+        self.assertEqual(self.flow_issue(mine["number"]).author_association, "OWNER")
+        self.assertEqual(self.flow_issue(300).author_association, "NONE")
+        # il proprietario è `repository.owner` se c'è (senza maiuscole, come i login), altrimenti il `viewer`
+        self.update(repository={"owner": "ALTRO"})
+        self.assertEqual(self.rest("issue_get", number=300).data["author_association"], "OWNER")
+        self.assertEqual(self.rest("issue_get", number=mine["number"]).data["author_association"], "NONE")
+        # le issue di `issues` lo dichiarano nei dati, come prima
+        self.update(issues={"7": {"number": 7, "state": "OPEN", "author_association": "CONTRIBUTOR"}})
+        self.assertEqual(self.flow_issue(7).author_association, "CONTRIBUTOR")
+
+    def test_patch_state_reason(self):
+        made = self.issue("da chiudere")
+        path = f"{REPO}/issues/{made['number']}"
+        self.assertIsNone(self.rest("issue_get", number=made["number"]).data["state_reason"])
+        reply = self.rest_path("PATCH", path, {"state": "closed", "state_reason": "completed"})
+        self.assertEqual((reply.status, reply.data["state"], reply.data["state_reason"]), (200, "closed", "completed"))
+        got = self.rest("issue_get", number=made["number"]).data
+        self.assertEqual((got["state"], got["state_reason"]), ("closed", "completed"))
+        self.assertEqual(self.read()["open_issues"][0]["state_reason"], "completed")
+        self.assertIn({"state": "closed", "state_reason": "completed"},
+                      [json.loads(i) for line in self.log.read_text().splitlines()
+                       for i in json.loads(line).get("inputs", [])])
+        # un `state_reason` che GitHub non conosce: 422, niente scritto
+        bad = self.rest_path("PATCH", path, {"state": "closed", "state_reason": "finita"})
+        self.assertEqual((bad.status, bad.error_class), (422, "rejected"))
+        self.assertEqual(self.read()["open_issues"][0]["state_reason"], "completed")
+        # una PR non ha `state_reason`: la PATCH di `pulls/<n>` non lo conserva
+        data = self.read()
+        data["refs"] = {"tg/1": "a" * 40}
+        self.data.write_text(json.dumps(data))
+        pr = self.rest_path("POST", f"{REPO}/pulls", {"head": "tg/1", "base": "main", "title": "t", "body": ""}).data
+        self.rest_path("PATCH", f"{REPO}/pulls/{pr['number']}", {"state": "closed", "state_reason": "completed"})
+        row = next(r for r in self.read()["open_issues"] if r["number"] == pr["number"])
+        self.assertEqual(row["state"], "closed")
+        self.assertNotIn("state_reason", row)
+
+    def test_flow_lists_sub_issues_paginated(self):
+        mother = self.issue("madre")
+        data = self.read()
+        rows = [{"number": 500 + i, "id": 500 + i, "node_id": f"I_x{i}", "title": f"f{i}", "body": f"corpo {i}",
+                 "state": "closed" if i == 0 else "open", "user": {"login": "altro" if i == 1 else "prova"},
+                 "assignees": [], "parent": mother["number"]} for i in range(101)]
+        data["open_issues"] += rows
+        data["open_issues"][0]["sub_issues"] = [r["id"] for r in rows]
+        self.data.write_text(json.dumps(data))
+        got = self.flow_sub_issues(mother["number"])
+        self.assertEqual(len(got), 101)                         # `--paginate`: tutte le pagine
+        self.assertEqual(got[0], {"number": 500, "state": "closed", "body": "corpo 0", "author": "prova"})
+        self.assertEqual(got[1]["author"], "altro")
+        self.assertEqual(got[100]["number"], 600)
+        self.assertEqual(len(self.flow_sub_issues(mother["number"], paginate=False)), 100)    # una pagina sola
+        self.assertEqual(self.flow_sub_issues(500), [])         # nessuna sotto-issue
+        self.assertIn(["api", "--paginate", f"repos/{{owner}}/{{repo}}/issues/{mother['number']}/sub_issues"
+                       "?per_page=100", "--jq", ".[] | {number, state, body, author: .user.login}"], self.logged())
+        with self.assertRaises(ghcli.GhError) as caught:        # una madre che non c'è: 404
+            self.flow_sub_issues(999)
+        self.assertIn("404", str(caught.exception))
+        # un filtro diverso da quello del Task 10 non passa in silenzio
+        r = self.gh("api", "--paginate", f"repos/{{owner}}/{{repo}}/issues/{mother['number']}/sub_issues?per_page=100",
+                    "--jq", ".[] | .number")
+        self.assertEqual(r.returncode, 1)
+
+    def test_flow_sub_issues_refuse_mother_only_in_issues(self):
+        """Le sotto-issue si leggono solo da `open_issues`: una madre solo in `issues` è un errore dei dati."""
+        self.update(issues={"5": {"number": 5, "state": "OPEN"}})
+        with self.assertRaises(ghcli.GhError) as caught:
+            self.flow_sub_issues(5)
+        self.assertIn("si leggono solo da open_issues", str(caught.exception))
+
+    def test_parent_missing_mother_fails(self):
+        """Un dato `parent` che punta a una madre assente dai dati è un errore dei dati, non un 404."""
+        self.update(issues={"7": {"number": 7, "state": "OPEN", "parent": 5}})
+        r = self.gh("api", "--include", f"{REPO}/issues/7/parent")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("fakegh: issue madre 5 assente dai dati", r.stderr)
+        self.assertNotIn("HTTP/2.0", r.stdout)
+
+    def test_flow_reads_queue_created_issue(self):
+        made = self.issue("fetta 2", "tollgate: fetta 2/3 di #7")
+        got = self.flow_issue(made["number"])
+        self.assertEqual((got.number, got.title, got.body, got.state, got.author_association),
+                         (made["number"], "fetta 2", "tollgate: fetta 2/3 di #7", "OPEN", "OWNER"))
+        self.assertIn(["api", f"repos/{{owner}}/{{repo}}/issues/{made['number']}"], self.logged())
+        # le issue di `issues` si leggono come prima, accanto a quelle create dalle operazioni
+        self.update(issues={"7": {"number": 7, "title": "dal gate", "state": "CLOSED", "author_association": "OWNER"}})
+        self.assertEqual(self.flow_issue(7).title, "dal gate")
+        self.assertEqual(self.flow_issue(made["number"]).title, "fetta 2")
+        with self.assertRaises(ghcli.GhError):                  # un'issue che non c'è resta un errore
+            self.flow_issue(999)
+
+    def test_merge_closes_issue_of_closes_line(self):
+        from tests.helpers import merge_pr_closing
+        made = self.issue("fetta 1")
+        body = f"Lavoro.\n\nCloses #{made['number']}\n\n```\nCloses #7\n```\n"
+        self.update(issues={"7": {"number": 7, "state": "OPEN"}, "8": {"number": 8, "state": "OPEN"}},
+                    prs=[{"number": 3, "headRefName": "tg/7", "baseRefName": "main", "state": "OPEN",
+                          "mergedAt": None, "body": body},
+                         {"number": 4, "headRefName": "tg/8", "baseRefName": "rilascio", "state": "OPEN",
+                          "mergedAt": None, "body": "Closes #8"}])
+        self.assertEqual(merge_pr_closing(self.data, 3), made["number"])
+        data = self.read()
+        pr = data["prs"][0]
+        self.assertEqual(pr["state"], "MERGED")
+        self.assertTrue(pr["mergedAt"])
+        row = data["open_issues"][0]
+        self.assertEqual((row["state"], row["state_reason"]), ("closed", "completed"))
+        self.assertEqual(data["issues"]["7"]["state"], "OPEN")          # nel recinto non conta
+        self.assertEqual(self.flow_issue(made["number"]).state, "CLOSED")
+        # una PR unita in un ramo che non è il predefinito: unita, ma l'issue resta aperta
+        self.assertIsNone(merge_pr_closing(self.data, 4))
+        data = self.read()
+        self.assertEqual((data["prs"][1]["state"], data["issues"]["8"]["state"]), ("MERGED", "OPEN"))
+        # il ramo predefinito viene dai dati come per `fakegh`; un'issue di `issues` si chiude in maiuscolo
+        self.update(repository={"default_branch": "rilascio"},
+                    prs=[{"number": 5, "headRefName": "tg/8", "baseRefName": "rilascio", "state": "OPEN",
+                          "mergedAt": None, "body": "Prima.\ncloses #8"}])
+        self.assertEqual(merge_pr_closing(self.data, 5), 8)
+        self.assertEqual(self.read()["issues"]["8"]["state"], "CLOSED")
+        with self.assertRaises(KeyError):                       # una PR che non c'è
+            merge_pr_closing(self.data, 99)
+
+    def test_merge_refuses_ambiguous_or_baseless_pr(self):
+        """`merge_pr_closing` chiude una sola issue (D13): un corpo con più riferimenti di chiusura fuori dai recinti
+        (GitHub li chiuderebbe tutti) o una PR senza base sono errori, prima di ogni scrittura."""
+        from tests.helpers import merge_pr_closing
+        self.update(issues={"7": {"number": 7, "state": "OPEN"}, "8": {"number": 8, "state": "OPEN"}})
+        bodies = ("Closes #7\nCloses #8", "Closes #7\nVedi anche, fixes #8.", "Closes #7\nResolved #8",
+                  "Closes #7 e closes #8")
+        for body in bodies:
+            with self.subTest(body=body):
+                self.update(prs=[{"number": 3, "headRefName": "tg/7", "baseRefName": "main", "state": "OPEN",
+                                  "mergedAt": None, "body": body}])
+                with self.assertRaises(ValueError):
+                    merge_pr_closing(self.data, 3)
+                self.assertEqual(self.read()["prs"][0]["state"], "OPEN")
+        self.update(prs=[{"number": 3, "headRefName": "tg/7", "state": "OPEN", "mergedAt": None,
+                          "body": "Closes #7"}])
+        with self.assertRaises(ValueError):
+            merge_pr_closing(self.data, 3)
+        data = self.read()
+        self.assertEqual((data["prs"][0]["state"], data["issues"]["7"]["state"]), ("OPEN", "OPEN"))
+
+
 class PageTest(unittest.TestCase):
     """`fakegh._page` importato: le regole di GitHub che i modelli di `ghqueries.REST` non raggiungono."""
 
@@ -736,6 +969,10 @@ class PageTest(unittest.TestCase):
         self.assertEqual(self.page(values, "?per_page=100&page=4"), [])         # oltre la fine
         exact = list(range(100))
         self.assertEqual([len(self.page(exact, f"?per_page=100&page={p}")) for p in (1, 2)], [100, 0])
+
+    def test_default_branch_matches_helpers(self):
+        from tests.helpers import FAKEGH_DEFAULT_BRANCH
+        self.assertEqual(FAKEGH_DEFAULT_BRANCH, self.fake.DEFAULT_REPOSITORY["default_branch"])
 
 
 class ClassifyFormsTest(FakeGhC4Case):

@@ -11,14 +11,17 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import TempState, board_token
-from tollgate_core import boardtoken, cli, db, effects, events, ghqueue, phases, snapshot, tasks
+from tollgate_analysis import boardview
+from tollgate_analysis.specdoc import SliceEntry
+from tollgate_core import (boards, boardtoken, cli, config, db, effects, events, ghqueue, phases, slicing, snapshot,
+                           tasks)
 
 T0 = datetime(2026, 11, 21, 10, 0, tzinfo=timezone.utc)
 T1 = datetime(2026, 11, 21, 11, 0, tzinfo=timezone.utc)
 HOST = "macchina-prova"
 KEYS = {"repo_key", "issue", "level", "level_cap", "size", "size_by", "slices", "phase",
         "phase_before_block", "branch", "pr_number", "tasks", "turn", "waiting_user", "waiting",
-        "cost", "created", "updated", "last_event_at"}
+        "cost", "created", "updated", "last_event_at", "slice_of", "depends_on"}
 QUEUE_KEYS = {"state", "reason", "until", "pending", "due", "abandoned", "last_done_at", "notify"}
 EMPTY_COUNTS = {"until": None, "pending": 0, "due": 0, "abandoned": 0, "last_done_at": None,
                 "notify": {"pending": 0, "abandoned": 0}}
@@ -85,6 +88,7 @@ class SnapshotShapeTest(SnapshotBase):
         self.assertEqual((item["turn"], item["waiting"], item["waiting_user"]),
                          ("agent", [], 0))
         self.assertEqual(item["last_event_at"], events.export_events(self.conn, 0)[-1]["at"])
+        self.assertEqual((item["slice_of"], item["depends_on"]), (None, []))
         json.dumps(snap, sort_keys=True)
 
     def test_cost_last_per_agent(self):
@@ -259,6 +263,71 @@ class QueueSnapshotTest(SnapshotBase):
                 ghqueue.set_block(self.conn, reason, until=None, strikes=0)
                 queue = snapshot.build(self.conn, now=T1, host=HOST, token="present")["queue"]
                 self.assertEqual((queue["state"], queue["reason"], queue["until"]), ("blocked", reason, None))
+
+
+class SliceSnapshotTest(SnapshotBase):
+    """Decisione 15: `slice_of` e `depends_on` per lavoro, solo numeri; un `meta` illeggibile non rompe niente."""
+    CANARY = "titolo-canarino-della-fetta"
+    CFG = config.load_config_text('schema_version = 1\n[gate]\nmode = "detect"\n')
+
+    def work(self, issue):
+        return phases.create_work(self.conn, repo_key="github.com/o/r", issue=issue, level="L2", now=T0)
+
+    def items(self):
+        return {item["issue"]: item for item in self.build()["works"]}
+
+    def set_meta(self, key, text):
+        with db.tx(self.conn):
+            self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, text))
+
+    def test_snapshot_slice_fields(self):
+        board_token(self)
+        ents = [SliceEntry(1, self.CANARY + "-1", None), SliceEntry(2, self.CANARY + "-2", None),
+                SliceEntry(3, self.CANARY + "-3", (2,))]
+        result = slicing.plan_slices(self.conn, self.ts.state, self.CFG, phases.get_work(self.conn, self.w),
+                                     spec_path="docs/spec.md", entries=ents, now=T0, session="sessione-prova")
+        self.assertEqual(result.outcome, "queued")
+        later = self.work(13)
+        slicing.record_slice_of(self.conn, later, mother=7, k=3, n=3, deps=(2, 1))
+        unknown = self.work(14)
+        slicing.record_slice_of(self.conn, unknown, mother=None, k=None, n=None, deps=())
+        self.work(15)
+        items = self.items()
+        self.assertEqual((items[7]["slice_of"], items[7]["depends_on"]),
+                         ({"mother": 7, "k": 1, "n": 3, "plan": {"1": [], "2": [1], "3": [1, 2]}}, []))
+        self.assertEqual((items[13]["slice_of"], items[13]["depends_on"]), ({"mother": 7, "k": 3, "n": 3}, [1, 2]))
+        self.assertEqual((items[14]["slice_of"], items[14]["depends_on"]),
+                         ({"mother": None, "k": None, "n": None}, []))
+        self.assertEqual((items[15]["slice_of"], items[15]["depends_on"]), (None, []))
+        # Solo numeri: il titolo della fetta resta nella coda, mai nella fotografia.
+        self.assertIn(self.CANARY, " ".join(r["payload"] for r in self.conn.execute("SELECT payload FROM gh_queue")))
+        self.assertNotIn(self.CANARY, json.dumps(self.build(), ensure_ascii=False))
+        # Il riassunto delle bacheche (C4b) è lo stesso.
+        self.assertEqual(snapshot.work_summary(self.conn, phases.get_work(self.conn, later))["depends_on"], [1, 2])
+
+    def test_snapshot_bad_slice_meta_does_not_break(self):
+        later = self.work(13)
+        # L'ultimo è annidato a fondo (minore 41 della revisione finale): `RecursionError` in `json.loads`.
+        for bad in ("{rotto", "[]", json.dumps({"v": 1, "n": "tre"}), json.dumps({"v": 2}), "[" * 200000):
+            with self.subTest(bad=bad[:20]):
+                self.set_meta(f"{slicing.PLAN_PREFIX}{self.w}", bad)
+                self.set_meta(f"{slicing.OF_PREFIX}{later}", bad)
+                items = self.items()
+                for issue in (7, 13):
+                    self.assertEqual((items[issue]["slice_of"], items[issue]["depends_on"]), (None, []))
+                for work in (self.w, later):
+                    row = phases.get_work(self.conn, work)
+                    self.assertEqual(snapshot.work_summary(self.conn, row)["slice_of"], None)
+                    self.assertIn(boardview.STATUS_FIELD, boards._values(self.conn, row, []))
+
+    def test_snapshot_version_unchanged(self):
+        slicing.record_slice_of(self.conn, self.w, mother=3, k=2, n=2, deps=(1,))
+        snap = self.build()
+        self.assertEqual((snapshot.SNAPSHOT_VERSION, snap["v"]), (1, 1))
+        self.assertEqual(set(snap), {"v", "at", "host", "works", "queue"})
+        (item,) = snap["works"]
+        self.assertEqual(set(item), KEYS)
+        self.assertEqual((item["slice_of"], item["depends_on"]), ({"mother": 3, "k": 2, "n": 2}, [1]))
 
 
 class CliSnapshotTest(unittest.TestCase):

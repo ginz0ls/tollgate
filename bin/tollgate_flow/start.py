@@ -15,17 +15,20 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from tollgate_analysis import approvals, brief, level as levels, naming, worksize
+from tollgate_analysis import approvals, brief, level as levels, naming, outbound, worksize
 from tollgate_core import (VERSION, active, boards, clock, config, db, git, phases, sessions,
-                           sizes, subagents)
+                           sizes, slicing, subagents)
 from tollgate_core.paths import State, repo_key
 from tollgate_gate import protection
 
-from . import gh, gitw, housekeeping, l2tree, models_check, prereq, prstate, sync as flow_sync
+from . import (gh, gitw, housekeeping, l2tree, models_check, prereq, prstate, slicegh,
+               sync as flow_sync)
 
 OK, REFUSED, NEEDS_CONFIRM, INCOMPLETE = 0, 1, 3, 4
 TRUSTED_AUTHORS = ("OWNER", "MEMBER", "COLLABORATOR")
 SPECS_DIR = "docs/superpowers/specs/"
+OFF_NOTE = "bacheche spente: dipendenze non controllate"
+_NO_SLICE = {"mother": None, "k": None, "n": None, "deps": ()}
 EXCLUDES = [".claude/worktrees/", ".tollgate-run/", "docs/superpowers/reviews/*/checkpoint.md"]
 
 
@@ -73,11 +76,12 @@ class _Steps:
 def claim_board(conn, state, cfg, work: int, *, now, session, notes: list[str]) -> None:
     """La bacheca dopo `start` e `adopt` (C4b, decisione 25): questa macchina prende il lavoro
     (`boards.claim`: scheda con `Macchina` e allineamento in coda, senza rete). Un errore è un
-    avviso, non una registrazione incompleta: la scheda la rifà il primo hook."""
+    avviso, non una registrazione incompleta: la scheda la rifà il primo hook. Qualunque
+    `Exception` (decisione 20 di C5): il lavoro è già registrato e `start` non si interrompe."""
     try:
         boards.claim(conn, state, cfg, phases.get_work(conn, work), now=now, session=session)
-    except (sqlite3.Error, db.DbError, ValueError, OSError) as e:
-        notes.append(f"bacheca non aggiornata: {e}")
+    except Exception as e:      # la bacheca non ferma mai `start` né `adopt`
+        notes.append(f"bacheca non aggiornata: {type(e).__name__}: {e}")
 
 
 def _refuse(*reasons: str) -> StartResult:
@@ -388,6 +392,57 @@ def _slice(main, base_sha: str, issue: int, spec: str) -> _Slice | str:
             "predefinito: serve prima /tollgate:approve spec sulla prima fetta, unita sul predefinito")
 
 
+def _slice_of(state, conn, main, base_sha: str, cfg, key: str, iss: gh.Issue, issue: int,
+              later: _Slice, notes: _Notes) -> dict | list[str]:
+    """La fetta di `start --spec #M` riconosciuta da GitHub (decisione 11): gli argomenti di
+    `slicing.record_slice_of`, oppure i motivi del rifiuto. Con la coda spenta non legge niente
+    (D7). Rifiuta la fetta 1, `not_listed` e ogni dipendenza j > 1 con la sotto-issue aperta;
+    avvisa e va avanti senza la riga, senza il proprietario, senza sotto-issue, con la spec non
+    leggibile per le dipendenze e senza la sotto-issue di una dipendenza. Nei messaggi solo
+    numeri. `GhError` se GitHub non risponde."""
+    if not slicing.queue_on(conn, state, cfg, key):
+        notes.warnings.append(OFF_NOTE)
+        return _NO_SLICE
+    rec = slicegh.recognize(state, main, iss, outbound.repo_slug(key)[0])
+    if rec.status == "no_line":
+        notes.warnings.append(f"#{issue} non porta la riga delle fette di tollgate (issue creata "
+                              "a mano o spec approvata prima delle fette): dipendenze non "
+                              "controllate")
+        return _NO_SLICE
+    if rec.status == "not_owner":
+        notes.warnings.append(f"#{issue} porta la riga delle fette ma non l'ha scritta il "
+                              "proprietario del repo: dipendenze non controllate")
+        return _NO_SLICE
+    if rec.status == "no_children":
+        notes.warnings.append(f"#{rec.mother} non ha sotto-issue di tollgate: dipendenze non "
+                              "controllate")
+        return _NO_SLICE
+    if rec.status == "not_listed":
+        return [f"#{issue} dice di essere la fetta {rec.k} di #{rec.mother}, ma GitHub non la "
+                "elenca fra le sue sotto-issue: lancia /tollgate:board retry e poi "
+                "/tollgate:board sync dalla cartella del repo, oppure collegala a mano su GitHub "
+                f"sotto l'issue #{rec.mother}; se è un doppione di una fetta già collegata, "
+                "chiudila; poi riprova"]
+    if rec.k == 1:
+        return [f"la fetta 1 è il lavoro #{rec.mother}: riprendilo con /tollgate:start "
+                f"#{rec.mother}"]
+    deps, why = slicegh.spec_deps(git.text_at(main, base_sha, later.path), rec.k)
+    if why is not None:
+        notes.warnings.append(f"{why}: dipendenze della fetta {rec.k} non controllate")
+    refusals = []
+    for j in deps:
+        if j == 1:      # la regola del nucleo: la spec è sul ramo predefinito (`_slice`)
+            continue
+        sub = rec.siblings.get(j)
+        if sub is None:
+            notes.warnings.append(f"la sotto-issue della fetta {j} non c'è su GitHub: la "
+                                  f"dipendenza della fetta {rec.k} non è controllata")
+        elif sub.state != "CLOSED":
+            refusals.append(f"la fetta {rec.k} dipende dalla fetta {j} (#{sub.number}), non ancora "
+                            f"unita: avviala dopo il merge della fetta {j}")
+    return refusals or {"mother": rec.mother, "k": rec.k, "n": rec.n, "deps": deps}
+
+
 def start(state: State, cwd: Path, issue: int, *, level: str | None, confirm: bool,
           reopen_execution: bool, claude_dir: Path, now=None,
           argv: list[str] | None = None, spec: str | None = None) -> StartResult:
@@ -446,6 +501,15 @@ def start(state: State, cwd: Path, issue: int, *, level: str | None, confirm: bo
             existing = _existing_branches(state, main, issue)
         except gh.GhError as e:
             return _refuse(f"lettura da GitHub non riuscita: {e}")
+        slice_of = None
+        if later is not None:
+            try:
+                slice_of = _slice_of(state, conn, main, base_sha, cfg, key, iss, issue, later,
+                                     notes)
+            except gh.GhError as e:
+                return _refuse(f"lettura da GitHub non riuscita: {e}")
+            if isinstance(slice_of, list):
+                return _refuse(*slice_of)
         _checks(state, main, ref, cfg, iss, notes)
         if later is not None and not later.current:
             notes.confirms.append(
@@ -461,13 +525,13 @@ def start(state: State, cwd: Path, issue: int, *, level: str | None, confirm: bo
                 "per procedere ripeti il comando con --confirm"])
         notes.warnings.extend(f"confermato: {c}" for c in notes.confirms)
         return _create(state, conn, main, ref, base_sha, cfg, iss, issue, key, session,
-                       level, notes, now, later)
+                       level, notes, now, later, slice_of)
     finally:
         conn.close()
 
 
 def _create(state, conn, main, ref, base_sha, cfg, iss, issue, key, session, level, notes,
-            now, later: _Slice | None = None) -> StartResult:
+            now, later: _Slice | None = None, slice_of: dict | None = None) -> StartResult:
     reasons = [level or "L0", levels.labels_level(iss.labels, cfg.get("levels.sensitive_labels"))]
     if later is not None:
         reasons.append("L2")
@@ -520,6 +584,8 @@ def _create(state, conn, main, ref, base_sha, cfg, iss, issue, key, session, lev
         issue_file = None
     size_line = steps.run("taglia", lambda: sizes.decide(
         conn, work, worksize.Signals(lvl, 0, 0, 1), cause="start", now=now, session=session))
+    if slice_of is not None:        # `--spec`: sempre, a madre nulla se GitHub non la riconosce
+        steps.run("fetta", lambda: slicing.record_slice_of(conn, work, **slice_of))
     incomplete = steps.failed
     claim_board(conn, state, cfg, work, now=now, session=session, notes=notes.warnings)
     notes.warnings.extend(housekeeping.run(conn, state, cfg, now=now))

@@ -1,19 +1,24 @@
+import io
 import json
+import os
 import unittest
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from tests.flowkit import SESSION
-from tests.helpers import git as run_git
-from tests.test_openpr import BRANCH, OpenCase, head, pr, work
-from tollgate_core import (acts, clock, events, git as core_git, intents, phases, reviews, sessions,
-                           subagents)
+from tests.flowkit import SESSION, FlowLab
+from tests.helpers import board_token, git as run_git, merge_pr_closing
+from tests.test_openpr import BRANCH, SLICE_REPO, OpenCase, SliceCase, github_row, head, pr, work
+from tollgate_analysis import prblock
+from tollgate_analysis.specdoc import slice_entries
+from tollgate_core import (acts, board_cli, clock, config, events, ghcli, ghdrain, ghops, git as core_git,
+                           intents, phases, reviews, sessions, slicing, subagents)
 from tollgate_flow import gitw, prstate, sync
 
 TWELVE = "".join(f"x{i} = {i}\n" for i in range(1, 13))
 TWELVE_WORK = TWELVE.replace("x2 = 2\n", "x2 = 20\n")
 TWELVE_MAIN = TWELVE.replace("x5 = 5\n", "x5 = 50\n")
+SLICE_CFG = config.load_config_text('schema_version = 1\n[gate]\nmode = "detect"\n')
 
 
 class SyncCase(OpenCase):
@@ -544,6 +549,206 @@ class SyncCliTest(SyncCase):
         self.assertEqual(gitw.remote_sha(fl.wt, BRANCH), head(fl))
         again = fl.cli("sync", cwd=fl.wt)         # senza un nuovo atto: rifiuto
         self.assertEqual(again.returncode, 1, again.stdout + again.stderr)
+
+
+class SliceMergeTest(unittest.TestCase):
+    """Decisione 8 dal comando vero: `sync` rileva il merge di una fetta (`fakegh`, `merge_pr_closing` chiude la
+    sotto-issue della riga «Closes»), poi `board sync` mette in coda e manda `parent_close`: la madre si chiude solo
+    dopo il merge dell'ultima fetta, in qualunque ordine. Le PR sono scritte a mano con `Closes #Sk` (la riga la
+    sceglie `open-pr`, non qui)."""
+
+    REPO_KEY = "github.com/prova/flow"
+
+    def setUp(self):
+        self.fl = FlowLab(issue=7, phase="execution")
+        self.addCleanup(self.fl.close)
+        # `origin` va su github.com (sotto): con `GIT_ALLOW_PROTOCOL=file`, come `test_boards`, un `git fetch` di
+        # `sync` dopo una regressione fallisce senza uscire in rete.
+        env = mock.patch.dict(os.environ, {**self.fl.env(), "GIT_ALLOW_PROTOCOL": "file"})
+        env.start()
+        self.addCleanup(env.stop)
+        board_token(self)
+        for name in (*ghcli.TOKEN_ENV_DROP, ghcli.RETRY_DELAYS_ENV, ghdrain.KICK_ENV):
+            os.environ.pop(name, None)
+        sleep = mock.patch.object(ghops, "_sleep", lambda seconds: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        # Il banco su github.com, come `test_boards.github`: niente `insteadOf` (`sync` si ferma prima del fetch).
+        fl = self.fl
+        run_git(fl.main, "config", "--unset-all", f"url.{fl.origin}.insteadOf")
+        run_git(fl.main, "config", "remote.origin.url", "https://github.com/prova/flow.git")
+        fl.conn.execute("UPDATE work_items SET repo_key = ?", (self.REPO_KEY,))
+        self.worktrees = {fl.work: fl.wt}
+        fl.set_gh(viewer={"id": "U_prova", "login": "prova"}, board_token="PROVA-123", board_scopes="project",
+                  agent_scopes="repo", projects=[], open_issues=[github_row(7)], prs=[])
+
+    def data(self):
+        return json.loads(self.fl.gh_data.read_text())
+
+    def github_issue(self, number):
+        return next(r for r in self.data()["open_issues"] if r["number"] == number)
+
+    def board_sync(self):
+        out, err = io.StringIO(), io.StringIO()
+        code = board_cli.sync(self.fl.ts.state, self.fl.main, out=out, err=err)
+        self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
+        return out.getvalue()
+
+    def planned(self, spec):
+        """Il piano della madre (#7) dalla sezione delle fette, e un `board sync` che crea e collega le sotto-issue
+        (D5: primo svuotamento `force`, poi senza). Dà {k: Sk}."""
+        fl = self.fl
+        result = slicing.plan_slices(fl.conn, fl.ts.state, SLICE_CFG, phases.get_work(fl.conn, fl.work),
+                                     spec_path="docs/spec.md", entries=slice_entries(spec), now=clock.now())
+        self.assertEqual(result.outcome, "queued")
+        forces, real = [], ghdrain.drain
+
+        def drain(state, **kw):
+            forces.append(kw["force"])
+            return real(state, **kw)
+        with mock.patch.object(ghdrain, "drain", drain):
+            self.board_sync()
+        self.assertEqual(forces, [True, False])
+        plan = json.loads(fl.conn.execute("SELECT value FROM meta WHERE key = ?",
+                                          (f"{slicing.PLAN_PREFIX}{fl.work}",)).fetchone()[0])
+        self.assertTrue(plan["complete"])
+        issues = {int(k): v for k, v in plan["issues"].items()}
+        self.assertEqual(self.github_issue(7)["sub_issues"], [self.github_issue(s)["id"] for s in issues.values()])
+        return issues
+
+    def slice_work(self, number, k, n, deps):
+        """Il lavoro della fetta k (issue `number`, partito con `--spec`) nel suo worktree."""
+        fl = self.fl
+        branch = f"tg/{number}-demo"
+        wt = fl.tmp / f"wt {number}"
+        run_git(fl.main, "worktree", "add", "-q", "-b", branch, str(wt))
+        wid = phases.create_work(fl.conn, repo_key=self.REPO_KEY, issue=number, level="L1", now=fl.now,
+                                 branch=branch, worktree=str(wt), work_base_sha=fl.lab.base, gate_mode="protected")
+        slicing.record_slice_of(fl.conn, wid, mother=7, k=k, n=n, deps=deps)
+        self.worktrees[wid] = wt
+        return wid
+
+    def open_pr(self, wid, number, closes):
+        fl = self.fl
+        row = phases.get_work(fl.conn, wid)
+        phases.set_pr(fl.conn, wid, number, f"https://github.com/prova/flow/pull/{number}", now=fl.now)
+        data = self.data()
+        data["prs"].append(pr(number, branch=row["branch"], baseRefName="main", body=f"Closes #{closes}\n"))
+        fl.gh_data.write_text(json.dumps(data))
+
+    def merge(self, wid, number):
+        """Il merge su GitHub, poi `/tollgate:sync` dal worktree del lavoro: il merge è rilevato, il lavoro chiuso."""
+        fl = self.fl
+        merge_pr_closing(fl.gh_data, number)
+        at = clock.now()
+        acts.record_act(fl.conn, type_="sync", typed_text="/tollgate:sync", session=SESSION, work=wid, now=at,
+                        ttl_minutes=10)
+        sessions.note_cli_call(fl.ts.state, SESSION, str(self.worktrees[wid]), ["sync"], now=at)
+        r = sync.sync(fl.ts.state, self.worktrees[wid], now=at, environ=fl.env())
+        self.assertEqual(r.code, sync.REFUSED, r.lines)
+        self.assertIn(f"la PR #{number} è stata unita", " ".join(r.lines))
+        self.assertEqual(phases.get_work(fl.conn, wid)["phase"], "closed")
+
+    def mother_state(self):
+        row = self.github_issue(7)
+        return row["state"], row.get("state_reason")
+
+    def closes(self):
+        return [(r["state"], json.loads(r["result"] or "null")) for r in self.fl.conn.execute(
+            "SELECT state, result FROM gh_queue WHERE kind = 'parent_close' ORDER BY id")]
+
+    def test_parent_close_after_second_merge_closes(self):
+        issues = self.planned("## Fette previste\n\n1. Prima\n2. Seconda\n")
+        second = self.slice_work(issues[2], 2, 2, (1,))
+        self.open_pr(self.fl.work, 1, issues[1])
+        self.open_pr(second, 2, issues[2])
+        self.merge(self.fl.work, 1)
+        self.assertEqual(self.github_issue(issues[1])["state"], "closed")
+        self.board_sync()
+        self.assertEqual(self.mother_state(), ("open", None))
+        self.assertEqual(self.closes(), [("done", {"closed": False, "reason": "incomplete", "found": 2, "open": 1})])
+        self.merge(second, 2)
+        self.board_sync()
+        self.assertEqual(self.mother_state(), ("closed", "completed"))
+        self.assertEqual(self.closes()[1], ("done", {"closed": True, "reason": "closed", "found": 2, "open": 0}))
+        # Un altro `board sync` non rimette niente in coda.
+        self.board_sync()
+        self.assertEqual(len(self.closes()), 2)
+
+    def test_parallel_slices_merged_out_of_order_close_mother(self):
+        issues = self.planned("## Fette previste\n\n1. Prima\n2. Seconda\n3. Terza (dopo 1)\n")
+        works = {1: self.fl.work, 2: self.slice_work(issues[2], 2, 3, (1,)), 3: self.slice_work(issues[3], 3, 3, (1,))}
+        for k in (1, 2, 3):
+            self.open_pr(works[k], k, issues[k])
+        for k, after in ((1, ("open", None)), (3, ("open", None)), (2, ("closed", "completed"))):
+            with self.subTest(merged=k):
+                self.merge(works[k], k)
+                self.board_sync()
+                self.assertEqual(self.mother_state(), after)
+        self.assertEqual([result["reason"] for _, result in self.closes()], ["incomplete", "incomplete", "closed"])
+
+
+class SliceOpenPrMergeTest(SliceCase):
+    """Dalla PR vera di `open-pr` alla madre chiusa (rilievo del Task 7 di C5): la PR della fetta 1 scrive
+    `Closes #S1` e il blocco con `slice`; il merge (`merge_pr_closing`) chiude S1, `sync` lo rileva, `board sync`
+    manda `parent_close` e la madre si chiude. La fetta 2 si unisce prima, con una PR scritta a mano come in
+    `SliceMergeTest`: è l'ultimo merge, quello della PR vera, a chiudere la madre."""
+
+    def setUp(self):
+        # Dopo `open-pr` `origin` torna su github.com (come `SliceMergeTest`): con `GIT_ALLOW_PROTOCOL=file` un
+        # `git fetch` di `sync` dopo una regressione fallisce senza uscire in rete.
+        env = mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def github_issue(self, fl, number):
+        return next(r for r in json.loads(fl.gh_data.read_text())["open_issues"] if r["number"] == number)
+
+    def merge(self, fl, wid, wt, number):
+        merge_pr_closing(fl.gh_data, number)
+        at = clock.now()
+        acts.record_act(fl.conn, type_="sync", typed_text="/tollgate:sync", session=SESSION, work=wid, now=at,
+                        ttl_minutes=10)
+        sessions.note_cli_call(fl.ts.state, SESSION, str(wt), ["sync"], now=at)
+        r = sync.sync(fl.ts.state, wt, now=at, environ=fl.env())
+        self.assertEqual(r.code, sync.REFUSED, r.lines)
+        self.assertIn(f"la PR #{number} è stata unita", " ".join(r.lines))
+        self.assertEqual(phases.get_work(fl.conn, wid)["phase"], "closed")
+        out, err = io.StringIO(), io.StringIO()
+        code = board_cli.sync(fl.ts.state, fl.main, out=out, err=err)
+        self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
+
+    def test_open_pr_of_slice_one_merged_closes_mother(self):
+        fl = self.slice_lab()
+        issues = self.ready(fl)
+        r = self.go(fl)
+        self.assertEqual(r.code, 0, r.lines)
+        (made,) = json.loads(fl.gh_data.read_text())["prs"]
+        self.assertEqual(made["body"].splitlines()[0], f"Closes #{issues[1]}")
+        self.assertEqual(prblock.parse(made["body"])["slice"], {"issue": issues[1], "parent": 7, "k": 1, "n": 2})
+        # La fetta 2 nel suo worktree, con la PR scritta a mano (numero 2).
+        wt2 = fl.tmp / f"wt {issues[2]}"
+        run_git(fl.main, "worktree", "add", "-q", "-b", f"tg/{issues[2]}-demo", str(wt2))
+        second = phases.create_work(fl.conn, repo_key=SLICE_REPO, issue=issues[2], level="L1", now=fl.now,
+                                    branch=f"tg/{issues[2]}-demo", worktree=str(wt2),
+                                    work_base_sha=fl.lab.base, gate_mode="protected")
+        slicing.record_slice_of(fl.conn, second, mother=7, k=2, n=2, deps=(1,))
+        phases.set_pr(fl.conn, second, 2, "https://github.com/prova/flow/pull/2", now=fl.now)
+        data = json.loads(fl.gh_data.read_text())
+        data["prs"].append(pr(2, branch=f"tg/{issues[2]}-demo", baseRefName="main", body=f"Closes #{issues[2]}\n"))
+        fl.gh_data.write_text(json.dumps(data))
+        # Da qui `origin` è github.com: niente `insteadOf` (`board sync` legge il repo dalla cartella).
+        run_git(fl.main, "config", "--unset-all", f"url.{fl.origin}.insteadOf")
+        self.merge(fl, second, wt2, 2)
+        self.assertEqual(self.github_issue(fl, 7)["state"], "open")
+        self.assertEqual(self.github_issue(fl, issues[1])["state"], "open")
+        self.merge(fl, fl.work, fl.wt, made["number"])
+        self.assertEqual(self.github_issue(fl, issues[1])["state"], "closed")
+        mother = self.github_issue(fl, 7)
+        self.assertEqual((mother["state"], mother.get("state_reason")), ("closed", "completed"))
+        closes = [json.loads(row[0]) for row in fl.conn.execute(
+            "SELECT result FROM gh_queue WHERE kind = 'parent_close' ORDER BY id")]
+        self.assertEqual([c["reason"] for c in closes], ["incomplete", "closed"])
 
 
 if __name__ == "__main__":

@@ -13,18 +13,25 @@ FIELDS = (
     "level_cap_reason", "gate_mode", "plan", "plan_sha", "spec", "spec_reviews_dir",
     "plan_reviews_dir", "spec_audit", "head_sha", "receipts", "waivers_file", "blocks", "acts",
     "dod", "verdict", "findings", "fix_rounds", "subagents", "effects", "components_off",
-    "off_periods", "tasks_over", "skills_absent")
-# Campi nuovi (decisione 21 di P4): un blocco costruito da chi non li conosce ha elenchi vuoti.
-DEFAULTS = {"tasks_over": [], "skills_absent": []}
+    "off_periods", "tasks_over", "skills_absent", "slice")
+# Campi nuovi (decisione 21 di P4): un blocco costruito da chi non li conosce ha elenchi vuoti;
+# `slice` (C5, decisione 7: la fetta con la sua madre) vale `null` fuori dalle fette.
+DEFAULTS = {"tasks_over": [], "skills_absent": [], "slice": None}
 _OPEN = "<!-- tollgate "
 _CLOSE = " -->"
 _ESCAPES = (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"))
 
 
+def _default(key: str):
+    """Il valore di `DEFAULTS`, con un elenco nuovo per ogni blocco."""
+    value = DEFAULTS[key]
+    return list(value) if isinstance(value, list) else value
+
+
 def build(facts: dict) -> dict:
     """I campi di 18.1 nell'ordine della spec; `KeyError` se ne manca uno (salvo quelli di
-    `DEFAULTS`, che valgono elenchi vuoti)."""
-    return {key: facts[key] if key in facts or key not in DEFAULTS else list(DEFAULTS[key])
+    `DEFAULTS`, che valgono il loro valore: elenchi vuoti, `slice` nullo)."""
+    return {key: facts[key] if key in facts or key not in DEFAULTS else _default(key)
             for key in FIELDS}
 
 

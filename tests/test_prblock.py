@@ -12,7 +12,7 @@ SPEC_ORDER = [
     "level_cap_reason", "gate_mode", "plan", "plan_sha", "spec", "spec_reviews_dir",
     "plan_reviews_dir", "spec_audit", "head_sha", "receipts", "waivers_file", "blocks", "acts",
     "dod", "verdict", "findings", "fix_rounds", "subagents", "effects", "components_off",
-    "off_periods", "tasks_over", "skills_absent"]
+    "off_periods", "tasks_over", "skills_absent", "slice"]
 
 
 def facts(**kw):
@@ -42,17 +42,33 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn("extra", block)
 
     def test_fields_order_with_new_fields(self):
-        """Decisione 21: `tasks_over` e `skills_absent` sono le ultime due voci; un blocco
-        scritto prima di P4, senza le due voci, si legge ancora."""
-        self.assertEqual(list(prblock.FIELDS[-2:]), ["tasks_over", "skills_absent"])
+        """Decisione 21 di P4: `tasks_over` e `skills_absent`, poi `slice` (C5, decisione 7) in
+        fondo; un blocco scritto prima, senza queste voci, si legge ancora."""
+        self.assertEqual(list(prblock.FIELDS[-3:]), ["tasks_over", "skills_absent", "slice"])
         block = prblock.build(facts(tasks_over=[{"task": 2, "lines": 300, "size_reason": None}],
-                                    skills_absent=[{"task": 1, "skills": ["a"]}]))
-        self.assertEqual(list(block)[-2:], ["tasks_over", "skills_absent"])
+                                    skills_absent=[{"task": 1, "skills": ["a"]}],
+                                    slice={"issue": 12, "parent": 7, "k": 1, "n": 2}))
+        self.assertEqual(list(block)[-3:], ["tasks_over", "skills_absent", "slice"])
         old = {k: v for k, v in block.items() if k not in prblock.DEFAULTS}
         parsed = prblock.parse(prblock.render(old))
         self.assertEqual(parsed, old)
         self.assertNotIn("tasks_over", parsed)
-        self.assertEqual(prblock.build({**old})["skills_absent"], [])
+        self.assertNotIn("slice", parsed)
+        rebuilt = prblock.build({**old})
+        self.assertEqual((rebuilt["skills_absent"], rebuilt["slice"]), ([], None))
+
+    def test_slice_defaults_to_null(self):
+        """Fuori dalle fette `slice` vale `null` (decisione 7); i valori di `DEFAULTS` non si
+        condividono fra due blocchi."""
+        block = prblock.build(facts())
+        self.assertIsNone(block["slice"])
+        self.assertIn('"slice":null', prblock.render(block))
+        self.assertEqual(prblock.parse(prblock.render(block))["slice"], None)
+        bare = {k: v for k, v in facts().items() if k != "tasks_over"}
+        prblock.build(bare)["tasks_over"].append({"task": 1})
+        self.assertEqual(prblock.build(bare)["tasks_over"], [])
+        given = {"issue": 12, "parent": 7, "k": 1, "n": 2}
+        self.assertEqual(prblock.build(facts(slice=given))["slice"], given)
 
     def test_new_fields_default_to_empty_lists(self):
         block = prblock.build(facts())

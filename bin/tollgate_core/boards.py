@@ -2,7 +2,8 @@
 messi in coda con `ghqueue.submit`. L'unico produttore di C4b (`COVERED_PRODUCERS` dei canarini).
 
 `refresh` gira alla fine degli hook (`run_hook`, dopo `render`). Esce subito senza token, con `[board] enabled`
-falso, con un remoto che non è di github.com, con un repo di un altro account (`ghqueue.foreign`) o se l'ultimo
+falso, con un remoto che non è di github.com, con un repo di un altro account (`ghqueue.foreign`) o, dopo il passo
+delle fette (C5, decisioni 6 e 19: `slicing.advance` e le schede delle fette), se l'ultimo
 evento che non è `sync` di tutto il DB (`last_event_seq`) è quello dell'ultimo giro riuscito (`board_seen:`), salvo
 un'attesa per un effetto aperta (decisione 4: la sua fine può venire da un hook senza eventi). Nessuna scelta si fa
 con un'ora: il `seq` letto all'inizio del giro si scrive alla fine, quindi un evento nato durante il giro lo vede il
@@ -37,7 +38,7 @@ from datetime import timedelta
 from tollgate_analysis import boardview, outbound
 from tollgate_analysis.boardview import WaitItem
 
-from . import boardtoken, clock, ghqueue, paths, snapshot
+from . import boardtoken, clock, ghqueue, paths, slicing, snapshot
 from .db import DbError, load_json, tx
 
 REPO_CARD_MIN_S = 600
@@ -404,6 +405,33 @@ def _card(conn, state, cfg, repo_key: str, work_issue: int, target_issue: int, v
     return results
 
 
+def _work_card(conn, state, cfg, repo_key: str, work_row, values: dict[str, dict], memory: _Refused, *, now, progress,
+               session) -> list:
+    """La scheda del lavoro e, per il lavoro madre di un piano a fette con S1 nota, lo stesso `Status` sulla scheda
+    di S1 (decisione 19: la fetta 1 non diventa mai un lavoro a sé, la sua scheda segue la madre, `Fatto` compreso)."""
+    issue = work_row["issue"]
+    results = _card(conn, state, cfg, repo_key, issue, issue, values, memory, work=work_row["id"], now=now,
+                    progress=progress, session=session)
+    first = slicing.first_issue(conn, work_row) if boardview.STATUS_FIELD in values else None
+    if first is not None:
+        results += _card(conn, state, cfg, repo_key, issue, first,
+                         {boardview.STATUS_FIELD: values[boardview.STATUS_FIELD]}, memory, work=work_row["id"],
+                         now=now, progress=progress, session=session)
+    return results
+
+
+def submit_work_card(conn, state, cfg, repo_key: str, work_row, values: dict[str, dict], *, now, progress=None,
+                     session: str | None = None) -> list:
+    """`submit_card` della scheda del lavoro, con la scheda di S1 che segue lo `Status` della madre (`board align`;
+    il giro di `refresh` fa lo stesso con `_work_card`)."""
+    memory = _Refused(conn, repo_key)
+    try:
+        return _work_card(conn, state, cfg, repo_key, work_row, values, memory, now=now, progress=progress,
+                          session=session)
+    finally:
+        memory.flush()
+
+
 def submit_card(conn, state, cfg, repo_key: str, work_issue: int, target_issue: int, values: dict[str, dict], *,
                 work: int | None, now, progress=None, session: str | None = None) -> list:
     """Mette in coda i valori di una scheda della bacheca di progetto del repo, una voce `field_value` per campo, nel
@@ -518,9 +546,9 @@ def reported(conn) -> dict[int, list[str]]:
 
 
 def board_on(conn, state, cfg, repo_key: str) -> bool:
-    """Le bacheche lavorano su questo repo: token presente, `[board] enabled`, repo di github.com e dell'account."""
-    return boardtoken.status(state)[0] == "present" and bool(cfg.get("board.enabled")) \
-        and outbound.repo_slug(repo_key) is not None and repo_key not in ghqueue.foreign(conn)
+    """Le bacheche lavorano su questo repo: token presente, `[board] enabled`, repo di github.com e dell'account. La
+    condizione è una sola, quella della coda delle fette (`slicing.queue_on`)."""
+    return slicing.queue_on(conn, state, cfg, repo_key)
 
 
 def _work_tick(conn, work: int) -> int:
@@ -825,8 +853,8 @@ def _round(conn, state, cfg, repo_key: str, seen: dict | None, *, now, session, 
                     effect_wait = effect_wait or any(i.kind == "effect_veto" and not i.superseded for i in items)
                 if project_board and has_card(conn, repo_key, row):
                     values = _values(conn, row, items, answered)
-                    results = _card(conn, state, cfg, repo_key, row["issue"], row["issue"], values,
-                                    memory, work=row["id"], now=now, progress=progress, session=session)
+                    results = _work_card(conn, state, cfg, repo_key, row, values, memory, now=now,
+                                         progress=progress, session=session)
                     submitted += sum(1 for r in results if r.outcome in _SENT)
                 signals = wait_signals(conn, state, cfg, repo_key, row, now=now, progress=progress,
                                        session=session, answered=answered, memory=memory)
@@ -844,22 +872,58 @@ def _round(conn, state, cfg, repo_key: str, seen: dict | None, *, now, session, 
     return len(closed) + len(open_rows), submitted, effect_wait
 
 
+def _slices(conn, state, cfg, repo_key: str, *, now, session, progress) -> int:
+    """Il passo delle fette di `refresh` (decisioni 6 e 19): `slicing.advance` mette in coda collegamenti e
+    dipendenze; con `[board] project_board` le fette collegate senza scheda ricevono la loro, `Status` `Da fare`, nel
+    gruppo del lavoro madre. Un errore (un piano illeggibile, un guasto del DB) è una riga in `board-errors.log`
+    e non ferma il giro; un `BaseException` (lo scadere dell'hook) passa. Dà le voci messe in coda."""
+    submitted = 0
+    try:
+        submitted += slicing.advance(conn, state, cfg, repo_key, now=now, session=session)
+    except Exception as e:
+        _log_error(state, e, now)
+    if not cfg.get("board.project_board"):
+        return submitted
+    try:
+        for work, mother, k, number in slicing.pending_cards(conn, repo_key):
+            results = submit_card(conn, state, cfg, repo_key, mother, number,
+                                  {boardview.STATUS_FIELD: {"option": boardview.COLUMNS[0]}}, work=work, now=now,
+                                  progress=progress, session=session)
+            submitted += sum(1 for r in results if r.outcome in _SENT)
+            # Segnata anche se il filtro l'ha rifiutata (la memoria dei rifiuti non la ripropone); non con la coda
+            # spenta nel frattempo.
+            if all(r.outcome in _ACCEPTED or r.problems for r in results):
+                slicing.mark_cards(conn, work, [k])
+    except Exception as e:
+        _log_error(state, e, now)
+    return submitted
+
+
+def _log_error(state, error: Exception, now) -> None:
+    from . import ghdrain           # `ghdrain` importa `boards`: niente import in testa (come `runner`)
+    ghdrain.log_error(state, error, (), now)
+
+
 def refresh(conn, state, cfg, repo_key: str, *, now, session: str | None = None,
             progress: RefreshProgress | None = None) -> RefreshResult:
     """Un giro del produttore sul repo (decisione 12): le schede e i segnali d'attesa dei lavori guardati, poi la
     scheda del repo, poi `board_seen:`. Se durante il giro è nato un evento (un altro hook insieme: F2 della parte 1)
     il giro si rifà una volta, con il `seq` nuovo: i valori calcolati prima dell'evento non restano in coda.
-    Un'eccezione lascia `board_seen:` com'era: l'hook dopo rifà il giro."""
+    Il passo delle fette (`_slices`) gira prima dell'uscita «nessun evento nuovo». Un'eccezione lascia
+    `board_seen:` com'era: l'hook dopo rifà il giro."""
     progress = progress if progress is not None else RefreshProgress()
     if not board_on(conn, state, cfg, repo_key):
         return RefreshResult(0, 0, True, progress.signals)
+    # Le fette prima dell'uscita rapida: un'issue creata dallo svuotatore non è un evento (decisione 6).
+    sliced = _slices(conn, state, cfg, repo_key, now=now, session=session, progress=progress)
     seq = last_event_seq(conn)
     seen = _meta(conn, SEEN_PREFIX + repo_key)
     seen = seen if isinstance(seen, dict) and boardview.is_count(seen.get("seq")) else None
     if seen is not None and seen["seq"] == seq and not seen.get("effect_wait"):
-        return RefreshResult(0, 0, False, progress.signals)
+        return RefreshResult(0, sliced, False, progress.signals)
     works, submitted, effect_wait = _round(conn, state, cfg, repo_key, seen, now=now, session=session,
                                            progress=progress)
+    submitted += sliced
     if last_event_seq(conn) != seq:
         seq = last_event_seq(conn)
         works, more, effect_wait = _round(conn, state, cfg, repo_key, seen, now=now, session=session,

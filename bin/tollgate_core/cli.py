@@ -303,7 +303,8 @@ def _restore(state) -> int:
 def _board(state, args) -> int:
     """`board token …` (C4a, decisione 4) e `board telegram …` (C4b, decisione 27): prima
     dell'apertura del DB, che non si crea (D12); `board sync|drain|retry|status` (Task 9) e
-    `board align` (C4b, decisione 26, dalla cartella corrente) aprono il DB da sé."""
+    `board align` (C4b, decisione 26, dalla cartella corrente) aprono il DB da sé; `board sync`
+    riceve la cartella corrente per le fette del suo repo (C5, decisione 6)."""
     import getpass
     from . import board_cli
     if args.board_cmd == "telegram":
@@ -321,7 +322,7 @@ def _board(state, args) -> int:
     if args.board_cmd == "align":
         return board_cli.align(state, Path.cwd(), out=sys.stdout, err=sys.stderr)
     if args.board_cmd == "sync":
-        return board_cli.sync(state, out=sys.stdout, err=sys.stderr)
+        return board_cli.sync(state, Path.cwd(), out=sys.stdout, err=sys.stderr)
     if args.board_cmd == "drain":
         return board_cli.drain_cmd(state)
     if args.board_cmd == "notify-wait":

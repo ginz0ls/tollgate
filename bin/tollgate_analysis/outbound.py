@@ -89,10 +89,13 @@ KINDS: dict[str, Kind] = {
     "notify": _kind({"issue": "int", "reason": "enum:decision|user", "episode": "int"}, ("issue",), "replace",
                     channel="telegram"),
     # C4b (decisione 26): l'allineamento di un lavoro, uno per lavoro (la chiave è l'issue). `project` e `status` (la
-    # colonna che la scheda deve avere) solo per un lavoro con la scheda, `machine` solo per un lavoro rivendicato
-    # da questa macchina; `tick` l'ultimo evento che non è `sync`.
+    # colonna che la scheda deve avere) solo per un lavoro con la scheda; `machine` l'id di questa macchina, che
+    # `boards.request_align` manda sempre (facoltativo per le voci di prima); `tick` l'ultimo evento che non è `sync`.
     "align": _kind({"project": "title", "issue": "int", "status": "enum:" + "|".join(COLUMNS), "machine": "machine",
                     "tick": "int"}, ("issue",), "replace", optional=("project", "status", "machine")),
+    # C5 (decisione 8): la chiusura della madre `issue` dopo il merge della fetta `child`, quando le `n` fette di
+    # tollgate sono tutte chiuse; una per fetta unita (la chiave è la madre con la fetta).
+    "parent_close": _kind({"issue": "int", "child": "int", "n": "int"}, ("issue", "child"), "keep"),
 }
 
 # Un campo che serve solo con un certo valore di un altro: `field_value.issue` con `target = "issue"`.

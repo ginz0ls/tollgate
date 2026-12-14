@@ -660,6 +660,24 @@ class CallTest(EnvGhCase):
         self.assertEqual(got.errors, [{"type": "X", "message": "m"}])
         self.assertEqual((got.status, got.error_class), (200, "transient"))
 
+    def test_rest_errors_key_is_not_a_failure(self):
+        # C5, D3: `errors` è la chiave degli errori di GraphQL; in un corpo REST riuscito è un dato qualunque.
+        body = {"id": 1, "errors": [{"type": "X", "message": "m"}]}
+        self.answer(stdout=_http(200, body=body))
+        got = ghcli.rest(self.state, "GET", "repos/o/r", tmpdir=self.tmpdir, timeout=5)
+        self.assertEqual((got.status, got.data, got.errors, got.error_class), (200, body, [], None))
+        self.answer(stdout=_http(201, body=body))
+        got = ghcli.rest(self.state, "PATCH", "repos/o/r/issues/7", body={"state": "closed"},
+                         tmpdir=self.tmpdir, timeout=5)
+        self.assertEqual((got.status, got.errors, got.error_class), (201, [], None))
+        got = ghcli.call(self.state, ["api", "repos/o/r"])
+        self.assertEqual((got.errors, got.error_class), ([], None))
+        # GraphQL con `errors` a HTTP 200 resta un errore.
+        self.answer(stdout=_http(200, body={"data": {"x": 1}, "errors": [{"type": "X", "message": "m"}]}))
+        got = ghcli.graphql(self.state, "query { x }", {}, tmpdir=self.tmpdir, timeout=5)
+        self.assertEqual((got.status, got.errors, got.error_class),
+                         (200, [{"type": "X", "message": "m"}], "transient"))
+
     def test_rest_body_in_input(self):
         ghcli.rest(self.state, "POST", "repos/o/r/issues", body={"title": "t"},
                    tmpdir=self.tmpdir, timeout=5)

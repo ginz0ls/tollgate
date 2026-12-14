@@ -14,10 +14,10 @@ from pathlib import Path
 from tollgate_analysis import (approvals as approvals_mod, level as lv, prblock, prbody,
                                profiles as prof, size, waivers)
 from tollgate_core import (VERSION, acts, clock, config, db, dod, events, git, intents, phases,
-                           receipts, reviews, sessions, stats, verify, violations)
+                           receipts, reviews, sessions, slicing, stats, verify, violations)
 from tollgate_core.paths import program_command
 
-from . import finishcheck, gh, gitw, l2tree, prstate
+from . import finishcheck, gh, gitw, l2tree, prereq, prstate
 
 OK, REFUSED = 0, 1
 REVIEWER = "tollgate:final-reviewer"
@@ -207,6 +207,11 @@ def _open(state, conn, cwd: Path, update: bool, now, argv, via_sync, environ) ->
         problems.append(f"la PR #{existing['number']} del ramo risulta già unita")
     if update and open_pr_ is None:
         problems.append("--update richiede una PR aperta per il ramo " + branch)
+    target = _slice_target(conn, state, work, cfg, main, warnings, now=now, session=session)
+    if target is not None and target.state == "pending":
+        problems.append("la sotto-issue della fetta 1 non è ancora su GitHub: lancia "
+                        "/tollgate:board sync e riprova; se GitHub non risponde, `board token "
+                        f"remove` spegne la coda e la PR chiuderà l'issue #{work['issue']}")
     if problems:
         return _refuse(*problems, warnings=warnings)
 
@@ -217,12 +222,13 @@ def _open(state, conn, cwd: Path, update: bool, now, argv, via_sync, environ) ->
         warnings.append("avviso: revisione non verificata (approvata dall'utente senza esito)")
     first_time = work["pr_number"] is None
     data = facts(conn, state, work, cfg, wt, head, now=now, dod=items, labels=labels,
-                 cycle=review.cycle if review.required else None)
+                 cycle=review.cycle if review.required else None, target=target)
     block = prblock.build(data)
     body = prbody.render(issue=work["issue"], level=work["level"], dod_lines=dod_lines,
                          notes=_notes(conn, wid, review),
                          unverified=_unverified(conn, wid, review), waivers=_waiver_lines(work, cfg, conn),
-                         warnings=[w.removeprefix("avviso: ") for w in warnings], block=block)
+                         warnings=[w.removeprefix("avviso: ") for w in warnings], block=block,
+                         closes=target.issue if _ready(target) else None)
     body_file = wt / ".tollgate-run" / str(work["issue"]) / "pr-body.md"
     body_file.parent.mkdir(parents=True, exist_ok=True)
     body_file.write_text(body, encoding="utf-8")
@@ -252,6 +258,42 @@ def _open(state, conn, cwd: Path, update: bool, now, argv, via_sync, environ) ->
              "prossimo passo: attendi il gate su GitHub (tollgate/guard e tollgate/verdict); "
              "il merge è tuo"]
     return OpenResult(OK, lines, pr["url"])
+
+
+def _ready(target: slicing.SliceTarget | None) -> bool:
+    return target is not None and target.state == "ready"
+
+
+def _slice_target(conn, state, work, cfg, main, warnings: list[str], *, now,
+                  session) -> slicing.SliceTarget | None:
+    """Il bersaglio della PR (C5, decisione 7), ricalcolato a ogni `open-pr`: prima `advance` per il
+    repo del lavoro (un suo errore è un avviso), poi `slicing.pr_target`. Con `fallback` la PR
+    chiude l'issue del lavoro e lo dice tra gli avvisi (con il piano o `slice_of:` illeggibile un
+    avviso a parte, che non nomina la fetta 1); con la fetta 1 `ready` avvisa se il gate
+    del ramo predefinito non è alla versione del plugin (decisione 13). `pending` lo rifiuta il
+    chiamante. `None` fuori dalle fette."""
+    try:
+        slicing.advance(conn, state, cfg, work["repo_key"], now=now, session=session)
+    except SIDE_EFFECT_ERRORS as e:
+        warnings.append(f"avviso: fette non aggiornate: {e}")
+    target = slicing.pr_target(conn, state, cfg, work)
+    if target is None:
+        return None
+    if target.state == "fallback" and target.k is None:      # piano o `slice_of:` illeggibile
+        warnings.append("avviso: dati delle fette illeggibili nello stato locale: la PR chiude "
+                        f"l'issue #{work['issue']}")
+    elif target.state == "fallback":
+        warnings.append("avviso: sotto-issue della fetta 1 non disponibile: la PR chiude l'issue "
+                        f"#{work['issue']}")
+    elif target.state == "ready" and target.k == 1:
+        default = git.default_branch(main)        # lo stesso riferimento di `start`
+        ref = f"origin/{default}" if default else None
+        gate_version = prereq.gate_status(main, ref)[1] if ref else VERSION
+        if gate_version != VERSION:
+            warnings.append(f"avviso: il gate su {ref} è alla versione "
+                            f"{gate_version or 'sconosciuta'}, il plugin alla {VERSION}: lancia "
+                            "/tollgate:init --update")
+    return target
 
 
 def _publish(state, conn, work, wt, main, branch, head, remote, diverged, open_pr_, body_file,
@@ -398,12 +440,16 @@ def _l2_dirs(wt: Path, head: str, work) -> tuple[str | None, dict, str | None]:
 
 
 def facts(conn, state, work, cfg, wt: Path, head: str, *, now, dod=None, labels=None,
-          cycle=_AUTO) -> dict:
+          cycle=_AUTO, target=_AUTO) -> dict:
     """I campi del blocco 18.1 (decisione 11). `dod` sono le voci ricalcolate da `open-pr`,
     `labels` le etichette dell'issue (assenti: il livello minimo viene dal solo diff), `cycle`
     il ciclo di revisione che vale per HEAD (`None`: nessuno; omesso: l'ultimo chiuso sullo
-    stesso SHA)."""
+    stesso SHA), `target` il bersaglio della PR (C5, decisione 7; omesso: `slicing.pr_target`,
+    senza `advance`). `slice` si scrive solo con `ready`: con un altro stato i numeri non sono
+    quelli di una fetta pronta."""
     wid, issue = work["id"], work["issue"]
+    if target is _AUTO:
+        target = slicing.pr_target(conn, state, cfg, work)
     base = work["work_base_sha"] or git.default_ref(wt)
     exclude = config.output_excludes(cfg)
     changes = git.changes(wt, base, head=head, exclude=exclude)
@@ -482,6 +528,8 @@ def facts(conn, state, work, cfg, wt: Path, head: str, *, now, dod=None, labels=
         "off_periods": stats.off_periods(conn, clock.parse(work["created"]), now),
         "tasks_over": _tasks_over(conn, wt, work, cfg),
         "skills_absent": _skills_absent(conn, wid),
+        "slice": {"issue": target.issue, "parent": target.parent, "k": target.k, "n": target.n}
+        if _ready(target) else None,
     }
 
 

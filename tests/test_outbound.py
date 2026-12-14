@@ -13,12 +13,12 @@ from tollgate_core import ghcli, ghops, ghqueue, telegram
 UPSERT = {"project": "keep", "field": "keep", "item": "keep", "draft": "replace",
           "field_value": "replace", "assignee": "replace", "issue": "keep", "sub_issue": "keep",
           "blocked_by": "keep", "comment": "keep", "repo_card": "replace", "notify": "replace",
-          "align": "replace"}
+          "align": "replace", "parent_close": "keep"}
 KEY_FIELDS = {"project": ("title",), "field": ("project", "name"), "item": ("project", "issue"),
               "draft": ("project",), "field_value": ("project", "target", "issue", "field"),
               "assignee": ("issue",), "issue": ("slot",), "sub_issue": ("parent", "child"),
               "blocked_by": ("issue", "blocking"), "comment": ("issue", "slot"), "repo_card": ("main",),
-              "notify": ("issue",), "align": ("issue",)}
+              "notify": ("issue",), "align": ("issue",), "parent_close": ("issue", "child")}
 # `repo_card.phase`: un'etichetta di `boardview.PHASE_LABELS` o vuota (nessun lavoro aperto), un elenco chiuso.
 PHASE_ENUM = "enum:" + "|".join(("", *boardview.PHASE_LABELS.values()))
 FIELDS = {
@@ -41,6 +41,8 @@ FIELDS = {
     # C4b, decisione 26: l'allineamento di un lavoro; `status` è una colonna, `machine` l'id opaco della macchina.
     "align": {"project": "title", "issue": "int", "status": "enum:" + "|".join(boardview.COLUMNS),
               "machine": "machine", "tick": "int"},
+    # C5, decisione 8: la chiusura della madre N dopo il merge della fetta `child`, quando le `n` fette sono chiuse.
+    "parent_close": {"issue": "int", "child": "int", "n": "int"},
 }
 
 
@@ -105,6 +107,7 @@ GOOD = {
     "comment": {"issue": 3, "body": "x", "slot": "c1"},
     "repo_card": {"main": "tollgate", "repo": "flow", "phase": "esecuzione", "last": "2026-11-30 14:00", "tick": 9},
     "align": {"project": "flow · tollgate", "issue": 3, "status": "In corso", "machine": "0a1b2c3d", "tick": 9},
+    "parent_close": {"issue": 3, "child": 5, "n": 3},
 }
 # Un valore cattivo per ogni forma di ogni tipo di campo (`ghops` controlla solo la presenza: il filtro è l'unica
 # difesa sui tipi).
@@ -381,6 +384,26 @@ class AlignKindTest(unittest.TestCase):
         self.assertEqual(outbound.check("align", {**GOOD["align"], "machine": "macchina-finta"}, F),
                          [outbound.Problem("machine", "type"), outbound.Problem("machine", "host")])
         self.assertEqual(outbound.KINDS["align"].channel, "github")
+
+
+class ParentCloseKindTest(unittest.TestCase):
+    def test_parent_close_kind(self):
+        """C5, decisione 8: `parent_close` porta solo numeri, tutti obbligatori; la chiave è la madre con la fetta
+        unita, e una seconda richiesta uguale non rifà niente (`keep`)."""
+        kind = outbound.KINDS["parent_close"]
+        self.assertEqual((kind.key_fields, kind.upsert, kind.channel), (("issue", "child"), "keep", "github"))
+        self.assertEqual(kind.required, frozenset({"issue", "child", "n"}))
+        self.assertEqual(outbound.check("parent_close", GOOD["parent_close"], F), [])
+        for name in ("issue", "child", "n"):
+            with self.subTest(field=name):
+                self.assertEqual(outbound.check("parent_close", {**GOOD["parent_close"], name: "7"}, F),
+                                 [outbound.Problem(name, "type")])
+        self.assertEqual(ghqueue.item_key("parent_close", "github.com/prova/flow", 5, GOOD["parent_close"]),
+                         ghqueue.item_key("parent_close", "github.com/prova/flow", 5,
+                                          {**GOOD["parent_close"], "n": 4}))
+        self.assertNotEqual(ghqueue.item_key("parent_close", "github.com/prova/flow", 5, GOOD["parent_close"]),
+                            ghqueue.item_key("parent_close", "github.com/prova/flow", 5,
+                                             {**GOOD["parent_close"], "child": 6}))
 
 
 class StampTest(unittest.TestCase):

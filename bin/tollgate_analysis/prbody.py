@@ -50,8 +50,8 @@ def _unverified(n: dict) -> str:
     return _note(n) + (f" [non verificato: {why}]" if why else " [non verificato]")
 
 
-def _render(issue, level, sections, block) -> str:
-    out = [f"Closes #{int(issue)}", "", f"Livello: {level}", ""]
+def _render(closes, level, sections, block) -> str:
+    out = [f"Closes #{int(closes)}", "", f"Livello: {level}", ""]
     for title, lines, limit in sections:
         out += _section(title, lines, limit)
     out.append(prblock.render(block))
@@ -60,10 +60,12 @@ def _render(issue, level, sections, block) -> str:
 
 def render(*, issue: int, level: str, dod_lines: list[str], notes: list[dict],
            waivers: list[str], warnings: list[str], block: dict,
-           unverified: list[dict] = ()) -> str:
+           unverified: list[dict] = (), closes: int | None = None) -> str:
     """Il corpo sta entro `MAX_BODY`: se lo supera, le voci si accorciano (tetto per voce sempre
     più basso) e, in ultima istanza, si tolgono dalla coda con una nota. Il blocco JSON di 18.1
-    resta intero e ultimo."""
+    resta intero e ultimo. La prima riga è `Closes #<closes>` se dato (la sotto-issue della fetta
+    1, C5 decisione 7), altrimenti `Closes #<issue>`."""
+    closes = issue if closes is None else closes
     parts = [("Definition of Done", list(dod_lines))]
     if notes:
         parts.append(("Note della revisione (non bloccanti)", [_note(n) for n in notes]))
@@ -74,7 +76,7 @@ def render(*, issue: int, level: str, dod_lines: list[str], notes: list[dict],
     if warnings:
         parts.append(("Avvisi", list(warnings)))
     for limit in CAPS:
-        body = _render(issue, level, [(t, ls, limit) for t, ls in parts], block)
+        body = _render(closes, level, [(t, ls, limit) for t, ls in parts], block)
         if len(body) <= MAX_BODY:
             return body
     keep = max(len(ls) for _, ls in parts)
@@ -82,8 +84,8 @@ def render(*, issue: int, level: str, dod_lines: list[str], notes: list[dict],
         keep //= 2
         cut = [(t, ls[:keep] + ([f"… (troncato: altre {len(ls) - keep} voci omesse)"]
                                  if len(ls) > keep else []), 60) for t, ls in parts]
-        body = _render(issue, level, cut, block)
+        body = _render(closes, level, cut, block)
         if len(body) <= MAX_BODY:
             return body
     # ultimo taglio: nessuna voce, solo la nota; il blocco JSON resta intero
-    return _render(issue, level, [("Definition of Done", ["… (troncato: voci omesse)"], 60)], block)
+    return _render(closes, level, [("Definition of Done", ["… (troncato: voci omesse)"], 60)], block)

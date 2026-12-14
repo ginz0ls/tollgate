@@ -1,16 +1,19 @@
 import json
+import os
 import unittest
 from unittest import mock
 
 import tests.test_audit_prepare as tap
 from tests.flowkit import PLAN, SESSION, SPEC, FlowLab, plan_text, spec_text
+from tests.helpers import board_token
 from tests.test_finishcheck import TOML as FINISH_TOML
 from tests.test_actapply import ApplyCase
 from tollgate_analysis import approvals, brief as briefs
-from tollgate_core import audits, config, phases, scope, subagents, tasks, violations
+from tollgate_core import audits, boardtoken, config, ghqueue, phases, scope, slicing, subagents, tasks, violations
 from tollgate_flow import actapply, audit, l2acts
 
 ADV, LENS, PLAN_ADV = "spec-adversarial", "spec-lens", "plan-adversarial"
+REPO = "github.com/prova/flow"
 MAJOR = {"major": 1}
 CLEAN: dict = {}
 SPEC_APPROVAL, PLAN_APPROVAL = approvals.approval_paths(7)
@@ -370,6 +373,253 @@ class ApproveSpecTest(L2Case):
     def test_wrong_phase_refused(self):
         self.lab("plan").write_spec()
         self.assertIn("spec_audit", self.refused("spec 1"))
+
+
+def fenced(msg: str) -> tuple[str, str]:
+    """(testo fuori dai recinti, testo dentro): un recinto è una riga di soli backtick, lunga almeno tre."""
+    outside, inside, fence = [], [], None
+    for line in msg.splitlines():
+        if fence is None and len(line) >= 3 and set(line) == {"`"}:
+            fence = line
+        elif fence is not None and line == fence:
+            fence = None
+        else:
+            (inside if fence is not None else outside).append(line)
+    return "\n".join(outside), "\n".join(inside)
+
+
+class ApproveSpecSlicesTest(L2Case):
+    """C5, Task 6 (decisioni 3, 14, 16, 21): `approve spec` legge le voci della spec prima di scrivere
+    l'approvazione e, dopo la fase, chiama il produttore delle fette. Il token è `PROVA-123`
+    (`board_token`); il lavoro del banco passa sulla chiave di github.com solo prima dell'atto."""
+
+    QUEUED = "sotto-issue delle fette in coda"
+
+    def ready(self, slices=3, *, text=None, token=True):
+        fl = self.lab()
+        if text is None:
+            fl.write_spec(slices=slices)
+        else:
+            fl.commit(SPEC, text, "spec")
+        self.spec_round()
+        if slices > 1:
+            self.lens_closed()
+        if token:
+            board_token(self)
+        fl.conn.execute("UPDATE work_items SET repo_key = ? WHERE id = ?", (REPO, fl.work))
+        return fl
+
+    def issues(self):
+        return [json.loads(r["payload"]) for r in self.fl.conn.execute(
+            "SELECT payload FROM gh_queue WHERE kind = 'issue' ORDER BY id")]
+
+    def plan_meta(self):
+        row = self.fl.conn.execute("SELECT value FROM meta WHERE key = ?",
+                                   (f"{slicing.PLAN_PREFIX}{self.fl.work}",)).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    def created(self, k, number):
+        key = ghqueue.item_key("issue", REPO, 7, {"slot": f"fetta {k}"})
+        row = self.fl.conn.execute("SELECT id, rev FROM gh_queue WHERE key = ?", (key,)).fetchone()
+        self.assertTrue(ghqueue.mark_done(self.fl.conn, row["id"], row["rev"],
+                                          {"number": number, "id": 1000 + number, "node_id": f"I_{number}"},
+                                          now=self.fl.now))
+
+    def reapprove(self, slices):
+        """Riapre la spec, la riscrive con `slices` fette e la riapprova."""
+        self.commit_file(SPEC_APPROVAL)
+        self.act("tollgate:reopen", "spec cambiano le fette")
+        self.apply()
+        self.fl.write_spec(slices=slices, note=f"ora {slices} fette")
+        self.spec_round()
+        return self.approve(f"spec {slices}")
+
+    def test_approve_three_slices_queues_issues(self):
+        fl = self.ready()
+        msg = self.approve("spec 3")
+        self.assertEqual(self.phase(), "plan")
+        self.assertEqual([(p["slot"], p["title"]) for p in self.issues()],
+                         [(f"fetta {k}", f"Fetta {k} (fetta {k}/3)") for k in range(1, 4)])
+        self.assertIn(f"{self.QUEUED}: 3 (le crea tollgate su GitHub; `/tollgate:board status` per vederle). "
+                      "Dopo il merge di questa fetta avvia ogni altra fetta con il comando qui sotto, al posto di "
+                      "#<numero> la sua sotto-issue (i numeri li trovi sotto l'issue #7)", msg)
+        outside, inside = fenced(msg)
+        self.assertEqual(inside, f'/tollgate:start #<numero> --spec "{SPEC}"')
+        self.assertIn(briefs.DATA_NOTE, outside)
+        # Niente proposta a testo: né le righe delle fette né l'invito a crearle.
+        self.assertNotIn("fetta 2/3 di", msg)
+        self.assertNotIn("/tollgate:approve effect", msg)
+        self.assertEqual(self.plan_meta()["n"], 3)
+        self.assertEqual(fl.gh_calls(), [])
+
+    def test_approve_refuses_bad_dependencies(self):
+        cases = [("dipendenza in avanti", spec_text(3).replace("2. Fetta 2", "2. Fetta 2 (dopo 3)"), 3,
+                  "fetta 2: una dipendenza non è fra 1 e 1"),
+                 ("numerazione pigra", spec_text(3).replace("2. Fetta 2", "1. Fetta 2").replace("3. Fetta 3",
+                                                                                              "1. Fetta 3"), 3,
+                  "numerazione delle fette: la voce 2 non ha il numero 2")]
+        for label, text, slices, reason in cases:
+            for token in (True, False):
+                with self.subTest(case=label, token=token):
+                    self.ready(slices, text=text, token=token)
+                    msg = self.refused(f"spec {slices}")
+                    self.assertIn(reason, msg)
+                    self.assertIn("correggi `## Fette previste` e rilancia ", msg)
+                    tap.assert_program_before_prepare(self, msg)
+                    self.assertFalse((self.fl.wt / SPEC_APPROVAL).exists())
+                    self.assertEqual(self.phase(), "spec_audit")
+                    self.assertEqual(self.issues(), [])
+
+    def test_approve_on_spec_started_work_plans_nothing(self):
+        # Decisione 16: un lavoro con `slice_of:` non pianifica fette.
+        self.ready(2)
+        slicing.record_slice_of(self.fl.conn, self.fl.work, mother=None, k=None, n=None, deps=())
+        msg = self.approve("spec 2")
+        self.assertIn("questo lavoro è partito come fetta: tollgate non crea sotto-issue", msg)
+        self.assertIn("fetta 2/2 di 2026-10-20-prova.md: Fetta 2", msg)
+        self.assertNotIn(self.QUEUED, msg)
+        self.assertEqual((self.issues(), self.plan_meta()), ([], None))
+        self.ready(2)
+        slicing.record_slice_of(self.fl.conn, self.fl.work, mother=5, k=2, n=3, deps=(1,))
+        msg = self.approve("spec 2")
+        self.assertIn("questo lavoro è la fetta 2 di #5: le fette nuove le pianifica la madre #5 con una nuova "
+                      "approvazione", msg)
+        self.assertNotIn("fetta 2/2 di", msg)
+        self.assertNotIn(self.QUEUED, msg)
+        self.assertEqual((self.issues(), self.plan_meta()), ([], None))
+        self.assertEqual(self.phase(), "plan")
+
+    def test_approve_on_spec_started_work_off_keeps_text_proposal(self):
+        self.ready(2, token=False)
+        slicing.record_slice_of(self.fl.conn, self.fl.work, mother=5, k=2, n=3, deps=(1,))
+        msg = self.approve("spec 2")
+        self.assertIn("fetta 2/2 di 2026-10-20-prova.md: Fetta 2", msg)
+        self.assertIn("/tollgate:approve effect", msg)
+        self.assertNotIn("questo lavoro è", msg)
+        self.assertEqual(self.issues(), [])
+
+    def test_reapprove_keeps_issues_adds_new_lists_removed(self):
+        self.ready(3)
+        self.approve("spec 3")
+        for k, number in ((1, 21), (2, 22), (3, 23)):
+            self.created(k, number)
+        slicing.advance(self.fl.conn, self.fl.ts.state, config.load_config_text(
+            'schema_version = 1\n[gate]\nmode = "detect"\n'), REPO, now=self.fl.now)
+        msg = self.reapprove(4)
+        # Le fette note tengono la loro sotto-issue; la quarta si crea.
+        self.assertEqual([p["slot"] for p in self.issues()], [f"fetta {k}" for k in range(1, 5)])
+        self.assertEqual(self.issues()[0]["title"], "Fetta 1 (fetta 1/3)")
+        self.assertIn(f"{self.QUEUED}: 1 ", msg)
+        self.assertNotIn("tolta", msg)
+        self.assertEqual(self.plan_meta()["issues"], {"1": 21, "2": 22, "3": 23})
+        self.created(4, 24)
+        msg = self.reapprove(2)
+        self.assertIn("fetta 3 tolta: la sotto-issue #23 resta aperta, chiudila tu se non serve", msg)
+        self.assertIn("fetta 4 tolta: la sotto-issue #24 resta aperta, chiudila tu se non serve", msg)
+        self.assertIn("nessuna sotto-issue nuova da creare (le crea tollgate su GitHub; ", msg)
+        self.assertNotIn(self.QUEUED, msg)
+        self.assertEqual(len(self.issues()), 4)
+        self.assertEqual(self.plan_meta()["n"], 2)
+
+    def test_reapprove_without_new_slices_says_nothing_new(self):
+        # Rilievo M2: con 0 voci nuove la riga lo dice, il resto resta uguale.
+        self.ready(3)
+        self.approve("spec 3")
+        msg = self.reapprove(3)
+        self.assertIn("nessuna sotto-issue nuova da creare (le crea tollgate su GitHub; `/tollgate:board status` per "
+                      "vederle). Dopo il merge di questa fetta avvia ogni altra fetta con il comando qui sotto", msg)
+        self.assertNotIn(self.QUEUED, msg)
+        self.assertNotIn("tolta", msg)
+        self.assertEqual(fenced(msg)[1], f'/tollgate:start #<numero> --spec "{SPEC}"')
+        self.assertEqual(len(self.issues()), 3)
+
+    def test_reapprove_down_to_one_slice_lists_removed(self):
+        self.ready(3)
+        self.approve("spec 3")
+        self.created(2, 22)
+        msg = self.reapprove(1)
+        # La fetta 2 ha la sua sotto-issue; la 3 non ancora (la voce è in coda).
+        self.assertIn("fetta 2 tolta: la sotto-issue #22 resta aperta, chiudila tu se non serve", msg)
+        self.assertIn("fetta 3 tolta: la sua sotto-issue non è ancora su GitHub; tollgate la creerà lo stesso, non "
+                      "collegata a #7: la trovi fra le issue aperte del repo e la chiudi tu se non serve", msg)
+        self.assertNotIn(self.QUEUED, msg)
+        self.assertNotIn("/tollgate:start", msg)
+        self.assertEqual(self.plan_meta()["n"], 1)
+
+    def test_approve_survives_planner_error(self):
+        for slices in (3, 1):
+            with self.subTest(slices=slices):
+                self.ready(slices)
+                with mock.patch.object(slicing, "plan_slices", side_effect=RuntimeError("guasto finto")):
+                    act_id = self.act("tollgate:approve", f"spec {slices}")
+                    msg = self.apply()
+                self.assertEqual(self.state_of(act_id), "consumed")
+                self.assertEqual(self.phase(), "plan")
+                self.assertTrue((self.fl.wt / SPEC_APPROVAL).exists())
+                self.assertIn("sotto-issue non messe in coda: guasto finto", msg)
+                if slices > 1:
+                    self.assertIn("fetta 2/3 di 2026-10-20-prova.md: Fetta 2", msg)
+                else:
+                    self.assertNotIn("/tollgate:start", msg)
+
+    def test_approve_single_slice_with_token_queues_nothing(self):
+        messages = []
+        for token in (False, True):
+            self.ready(1, token=token)
+            messages.append(self.approve("spec 1"))
+            self.assertEqual((self.issues(), self.plan_meta()), ([], None))
+        self.assertEqual(messages[0], messages[1])
+        self.assertEqual(len(messages[1].splitlines()), 3)
+
+    def test_approve_message_has_no_titles_outside_fence(self):
+        titles = ["primo `x` /home/qualcuno/.ssh", "$(rm -rf ~) secondo", "ghp terzo\u202e"]
+        text = spec_text(3)
+        for k, title in enumerate(titles, start=1):
+            text = text.replace(f"{k}. Fetta {k}", f"{k}. {title}")
+        cases = [("in coda", None), ("errore del produttore", RuntimeError("guasto finto")), ("spento", "off"),
+                 ("fetta, madre nulla", (None, None, None)), ("fetta, madre nota", (5, 2, 3))]
+        hidden = (*titles, SPEC, "2026-10-20-prova.md", "primo", "secondo", "terzo")
+        for label, effect in cases:
+            with self.subTest(case=label):
+                self.ready(3, text=text, token=effect != "off")
+                if isinstance(effect, tuple):
+                    mother, k, n = effect
+                    slicing.record_slice_of(self.fl.conn, self.fl.work, mother=mother, k=k, n=n, deps=())
+                if isinstance(effect, Exception):
+                    with mock.patch.object(slicing, "plan_slices", side_effect=effect):
+                        msg = self.approve("spec 3")
+                elif effect == "off":           # il token dei casi di prima resta nell'ambiente fino alla fine
+                    with mock.patch.dict(os.environ):
+                        os.environ.pop(boardtoken.TOKEN_ENV, None)
+                        msg = self.approve("spec 3")
+                else:
+                    msg = self.approve("spec 3")
+                outside, inside = fenced(msg)
+                for value in hidden:
+                    self.assertNotIn(value, outside)
+                if effect != (5, 2, 3):
+                    self.assertIn(SPEC, inside)
+                # Minori 22 e 23 della revisione finale: ogni caso è passato dal ramo che nomina.
+                if effect == "off":
+                    self.assertEqual(self.issues(), [])
+                    self.assertIsNone(self.plan_meta())
+                    self.assertNotIn("sotto-issue", outside)
+                elif effect == (None, None, None):
+                    self.assertIn("questo lavoro è partito come fetta: tollgate non crea sotto-issue", outside)
+                elif effect == (5, 2, 3):
+                    self.assertIn("questo lavoro è la fetta 2 di #5: le fette nuove le pianifica la madre #5 con una "
+                                  "nuova approvazione", outside)
+                if effect is None:
+                    # Rilievo M1: la fetta col titolo rifiutato lo dice, senza n (il titolo su GitHub resta quello
+                    # della prima creazione).
+                    self.assertIn("fetta 1: titolo di ripiego, senza il titolo della spec", outside)
+        # Il rifiuto della forma: nessun titolo nel messaggio.
+        with self.subTest(case="forma rifiutata"):
+            self.ready(3, text=text.replace("2. $(rm -rf ~) secondo", "2. $(rm -rf ~) secondo (dopo 3)"))
+            msg = self.refused("spec 3")
+            self.assertIn("fetta 2: una dipendenza non è fra 1 e 1", msg)
+            for value in hidden:
+                self.assertNotIn(value, msg)
 
 
 class ApprovePlanTest(L2Case):

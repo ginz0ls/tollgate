@@ -1,3 +1,4 @@
+import sqlite3
 import types
 import unittest
 from unittest import mock
@@ -291,6 +292,47 @@ class PlanSizeTest(unittest.TestCase):
         self.lab.post_edit(self.plan)
         self.assertEqual(self.work()["size"], "medium")
         self.assertEqual(len(self.size_events()), 1)
+
+    def plan_record(self):
+        return record("plan", work=self.lab.work, plan_path="docs/superpowers/plans/p.md",
+                      plan_sha="a" * 40, scope=["src/app.py", "docs/uso.md"],
+                      tasks=[[1, []], [2, []]], advance=True, level="L1", areas=0, slices=1)
+
+    def ctx(self):
+        return types.SimpleNamespace(event=types.SimpleNamespace(session="s1"), now=self.lab.now)
+
+    def test_plan_registration_and_size_are_atomic(self):
+        """Decisione 20 di C5: il piano e la sua taglia si registrano insieme o per niente, come
+        in `l2acts.approve_plan`; la fase non cambia se la transazione salta."""
+        with mock.patch.object(apply.sizes, "decide",
+                               side_effect=sqlite3.OperationalError("database is locked")):
+            with self.assertRaises(sqlite3.OperationalError):
+                apply.apply(self.lab.conn, self.lab.ts.state, self.ctx(), self.plan_record())
+        w = self.work()
+        self.assertEqual((w["phase"], w["plan_sha"], w["plan_path"]), ("plan", None, None))
+        self.assertEqual(scope.paths(self.lab.conn, self.lab.work), set())
+        self.assertEqual(self.lab.conn.execute("SELECT count(*) FROM tasks WHERE work = ?",
+                                               (self.lab.work,)).fetchone()[0], 0)
+        self.assertEqual(self.lab.events("scope_registered"), [])
+        self.assertFalse(self.lab.conn.in_transaction)
+
+    def test_plan_sets_phase_after_commit(self):
+        """Con `advance` la fase passa dopo la transazione del piano e della taglia: quando
+        `set_phase` parte, la taglia è già confermata."""
+        seen = []
+        real = phases.set_phase
+
+        def spy(conn, *a, **kw):
+            seen.append((conn.in_transaction, len(self.lab.events("size_decided")),
+                         len(self.lab.events("scope_registered"))))
+            return real(conn, *a, **kw)
+        with mock.patch.object(phases, "set_phase", spy):
+            apply.apply(self.lab.conn, self.lab.ts.state, self.ctx(), self.plan_record())
+        self.assertEqual(seen, [(False, 1, 1)])
+        w = self.work()
+        self.assertEqual((w["phase"], w["plan_sha"]), ("execution", "a" * 40))
+        (ev,) = self.size_events()
+        self.assertEqual((ev["cause"], ev["signals"]["tasks"]), ("plan", 2))
 
 
 class LevelSizeTest(unittest.TestCase):

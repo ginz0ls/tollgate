@@ -39,10 +39,11 @@ def restore_hint() -> str:
 
 def load_json(raw: str | None, what: str, kind: type | None = None):
     """Un campo JSON del DB (`what` è `tabella.campo`). Un valore guasto, o di un'altra forma
-    di `kind`, è un `DbError` con un messaggio, mai un traceback in un sottocomando."""
+    di `kind`, è un `DbError` con un messaggio, mai un traceback in un sottocomando. Anche un
+    JSON annidato a fondo, che fa sollevare `RecursionError` a `json.loads`."""
     try:
         value = json.loads(raw if raw else ("{}" if kind is dict else "[]"))
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise DbError(f"il campo {what} del DB non è un JSON leggibile: {e}") from e
     if kind is not None and not isinstance(value, kind):
         raise DbError(f"il campo {what} del DB ha una forma inattesa "

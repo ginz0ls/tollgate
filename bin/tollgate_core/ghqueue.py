@@ -57,7 +57,9 @@ UPSERTS = ("keep", "replace")
 FOREIGN_PREFIX = "board_foreign:"
 PREP_PREFIX = "gh_prep:"
 # O2 (decisione 22): tipo -> tipi che, `pending` nel suo gruppo, lo trattengono. `align` aspetta le scritture della
-# scheda del lavoro (decisione 26: legge la scheda dopo averla scritta, nello stesso svuotamento); C5 aggiunge le sue.
+# scheda del lavoro (decisione 26: legge la scheda dopo averla scritta, nello stesso svuotamento). C5 non aggiunge
+# voci (decisione 9 del piano di C5): le sue scritture che dipendono da un numero partono solo quando il numero c'è.
+# Un tipo non si elenca da sé: due voci simili nel gruppo si aspetterebbero per sempre (test di guardia).
 HOLD_WHILE_PENDING: dict[str, tuple[str, ...]] = {"align": ("field_value",)}
 # Il risultato di una voce chiusa senza invio perché il repo è di un altro account (decisione 18).
 FOREIGN_RESULT = {"sent": False, "reason": "foreign"}

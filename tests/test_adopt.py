@@ -7,10 +7,10 @@ from pathlib import Path
 from unittest import mock
 
 from tests.flowkit import PLAN, SESSION, plan_text
-from tests.helpers import BIN
+from tests.helpers import BIN, board_token
 from tests.hookkit import DEFAULT_TOML
 from tests.test_openpr import BRANCH, SOMMA, pr
-from tests.test_start import StartCase, out
+from tests.test_start import BOARD_REPO, StartCase, issue, mother_row, out, slice_row
 from tollgate_analysis import prblock, waivers
 from tollgate_flow import adopt
 from tollgate_core import acts, clock, git as core_git, phases, scope, sessions
@@ -571,6 +571,209 @@ class AdoptSizeTest(AdoptCase):
         self.assertEqual(r.code, adopt.INCOMPLETE, text)
         self.assertIn("registrazione incompleta: taglia", text)
         self.assertTrue(r.lines[-1].startswith("prossimo passo: EnterWorktree "), text)
+
+
+class AdoptSliceTest(AdoptCase):
+    """C5, decisioni 11 e 18: `adopt` riconosce le fette da GitHub (più computer). Il lavoro
+    adottato è l'issue 7; la madre e le sotto-issue stanno in `open_issues` (anche la 7: un numero
+    in un solo deposito di `fakegh`). `adopt` gira nel processo del test con il `repo_key` di
+    github.com, il cui proprietario è il `viewer` del finto (`prova`)."""
+    OTHER_SPEC_FILE = "docs/superpowers/reviews/3/spec-approval.md"
+    SLICED_SPEC = "spec\n\n## Fette previste\n1. Uno\n2. Due\n3. Tre (dopo 1)\n"
+    BOARD_OFF = DEFAULT_TOML + "[board]\nenabled = false\n"
+
+    def lab(self, files, rows, *, toml=None, **gh_extra):
+        fl = self.branch_lab(files, toml=toml)
+        self.gh(fl, issues={"8": issue(8, "Altro lavoro")}, open_issues=rows, **gh_extra)
+        return fl
+
+    def adopt_here(self, fl, *, token=True):
+        if token:
+            board_token(self)
+        self.act(fl)
+        sessions.note_cli_call(fl.ts.state, SESSION, str(fl.main), ["adopt", "7"], now=clock.now())
+        with mock.patch.dict(os.environ, fl.env()), mock.patch.object(adopt, "repo_key", lambda url: BOARD_REPO):
+            return adopt.adopt(fl.ts.state, fl.main, 7, argv=["adopt", "7"])
+
+    def adopted_here(self, fl, **kw):
+        r = self.adopt_here(fl, **kw)
+        self.assertEqual(r.code, adopt.OK, r.lines)
+        (row,) = self.rows(fl)
+        return r, row
+
+    def meta(self, fl, row, prefix):
+        raw = fl.conn.execute("SELECT value FROM meta WHERE key = ?", (f"{prefix}{row['id']}",)).fetchone()
+        return None if raw is None else json.loads(raw[0])
+
+    def reads(self, fl):
+        """(letture dell'issue 7, letture di sotto-issue) nel registro di `fakegh`."""
+        calls = [c["argv"] for c in fl.gh_calls()]
+        return (len([a for a in calls if a == ["api", "repos/{owner}/{repo}/issues/7"]]),
+                len([a for a in calls if any("/sub_issues" in x for x in a)]))
+
+    def as_slice(self, k=2, n=3, **kw):
+        """La 7 fetta `k`/`n` della madre 3, con la fetta 1 chiusa."""
+        me = slice_row(7, k, n, **kw)
+        return [mother_row(3, [slice_row(21, 1, n, state="closed"), me]), slice_row(21, 1, n, state="closed"), me]
+
+    def plain_seven(self):
+        """La 7 scritta a mano, senza sotto-issue."""
+        return {"number": 7, "id": 8007, "title": "Aggiungi export CSV", "body": "Issue scritta a mano.",
+                "state": "open", "user": {"login": "prova"}, "assignees": []}
+
+    def foreign(self, spec=SPEC_TEXT):
+        """Fetta successiva (decisione 16): la spec approvata dall'issue 3 e il piano approvato su quella spec."""
+        return {**L2_DOCS, SPEC_DOC: spec, self.OTHER_SPEC_FILE: spec_approval(sha=blob(spec)),
+                PLAN_FILE: plan_approval(spec_sha=blob(spec))}
+
+    def test_adopt_records_slice_of(self):
+        fl = self.lab(self.foreign(self.SLICED_SPEC), self.as_slice(k=3))
+        r, row = self.adopted_here(fl)
+        self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": 3, "k": 3, "n": 3, "deps": [1],
+                                                           "close_sent": False})
+        self.assertIsNone(self.meta(fl, row, "slice_plan:"))
+        self.assertIn("fetta 3 di 3 di #3, riconosciuta da GitHub", r.lines)
+        self.assertEqual(self.reads(fl), (3, 1))     # una lettura dell'issue in più, una delle sotto-issue
+
+    def test_adopt_records_max_n_of_siblings(self):
+        """F2 della revisione finale: la 7 porta la riga `3/3`, una sorella `4/5` (riapprovazione a 5 fette): n = 5."""
+        me = slice_row(7, 3, 3)
+        kids = [slice_row(21, 1, 3, state="closed"), me, slice_row(24, 4, 5)]
+        fl = self.lab(self.foreign(self.SLICED_SPEC), [mother_row(3, kids), *kids])
+        r, row = self.adopted_here(fl)
+        self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": 3, "k": 3, "n": 5, "deps": [1],
+                                                           "close_sent": False})
+        self.assertIn("fetta 3 di 5 di #3, riconosciuta da GitHub", r.lines)
+
+    def test_adopt_rebuilds_plan_of_mother(self):
+        """La 7 è la madre: fette 1 e 3 di tollgate (la 3 dopo una nuova approvazione a 3 fette, la 1 ancora col
+        corpo «1/2»), una sotto-issue d'altri; la 2 non è mai stata creata. Il piano ricostruito, campo per campo."""
+        kids = [slice_row(21, 1, 2, mother=7, state="closed"), slice_row(23, 3, 3, mother=7),
+                slice_row(24, 2, 3, mother=7, login="altro")]
+        rows = [{**mother_row(7, kids), "title": "Aggiungi export CSV"}, *kids]
+        fl = self.lab({**L2_DOCS, SPEC_DOC: self.SLICED_SPEC, SPEC_FILE: spec_approval(
+            sha=blob(self.SLICED_SPEC), slices=3)}, rows)
+        r, row = self.adopted_here(fl)
+        self.assertEqual(self.meta(fl, row, "slice_plan:"), {
+            "v": 1, "repo_key": BOARD_REPO, "mother": 7, "spec": SPEC_DOC, "n": 3,
+            "deps": {"1": [], "2": [1], "3": [1]}, "fallback": [], "issues": {"1": 21, "3": 23}, "failed": [2],
+            "linked": [1, 3], "blocked": ["2:1", "3:1"], "cards": [1, 3], "close_sent": False, "complete": True})
+        self.assertIsNone(self.meta(fl, row, "slice_of:"))
+        self.assertIn("piano a fette ricostruito da GitHub: 2 sotto-issue su 3 fette", r.lines)
+
+    def test_adopt_rebuilds_plan_without_own_spec(self):
+        """Senza la spec del lavoro (L0 qui) le dipendenze del piano ricostruito restano vuote."""
+        kids = [slice_row(21, 1, 2, mother=7), slice_row(22, 2, 2, mother=7)]
+        fl = self.lab(L0_FILES, [{**mother_row(7, kids), "title": "Aggiungi export CSV"}, *kids])
+        _, row = self.adopted_here(fl)
+        plan = self.meta(fl, row, "slice_plan:")
+        self.assertEqual((plan["spec"], plan["n"], plan["deps"], plan["blocked"], plan["issues"]),
+                         (None, 2, {}, [], {"1": 21, "2": 22}))
+
+    def test_adopt_github_error_is_a_warning(self):
+        path = "repos/{owner}/{repo}/issues/7/sub_issues?per_page=100"
+        fl = self.lab(self.foreign(), [self.plain_seven()],
+                      api_status={path: {"status": 500, "message": "Server Error"}})
+        r, row = self.adopted_here(fl)
+        self.assertTrue([x for x in r.lines if x.startswith("avviso: fette non riconosciute da GitHub: ")], r.lines)
+        # I1: l'approvazione è di un'altra issue (decisioni 4 e 16): la chiave a madre nulla anche con l'errore
+        self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": None, "k": None, "n": None,
+                                                           "deps": [], "close_sent": False})
+        self.assertIsNone(self.meta(fl, row, "slice_plan:"))
+        for error in (adopt.sqlite3.OperationalError("disco pieno"), adopt.db.DbError("meta rotto"),
+                      ValueError("piano già scritto")):
+            with self.subTest(error=error):
+                fl = self.lab(L0_FILES, self.as_slice())
+                with mock.patch.object(adopt.slicing, "record_slice_of", side_effect=error):
+                    r, _ = self.adopted_here(fl)
+                self.assertIn(f"avviso: fette non riconosciute da GitHub: {error}", r.lines)
+
+    def test_adopt_github_error_without_foreign_approval_records_nothing(self):
+        """Un errore di GitHub (qui la lettura dell'issue o un timeout di `git show`) senza un'approvazione d'altri: un
+        avviso, nessuna chiave, adozione `OK` (D10, M1)."""
+        path = "repos/{owner}/{repo}/issues/7/sub_issues?per_page=100"
+        fl = self.lab(L0_FILES, [self.plain_seven()],
+                      api_status={path: {"status": 500, "message": "Server Error"}})
+        r, row = self.adopted_here(fl)
+        self.assertTrue([x for x in r.lines if x.startswith("avviso: fette non riconosciute da GitHub: ")], r.lines)
+        self.assertIsNone(self.meta(fl, row, "slice_of:"))
+        self.assertIsNone(self.meta(fl, row, "slice_plan:"))
+        real = adopt.git.text_at
+        for error in (adopt.git.GitError("git show: tempo scaduto"), OSError("disco")):
+            def text_at(repo, ref, path, error=error):     # solo la spec letta per le dipendenze
+                if path == SPEC_DOC:
+                    raise error
+                return real(repo, ref, path)
+
+            with self.subTest(error=error):
+                # Minore 36 della revisione finale: la spec che non si legge non toglie la madre a una fetta
+                # riconosciuta; le dipendenze sono la sola fetta 1, con l'avviso (come `start --spec`).
+                fl = self.lab(self.foreign(self.SLICED_SPEC), self.as_slice(k=3))
+                with mock.patch.object(adopt.git, "text_at", side_effect=text_at):
+                    r, row = self.adopted_here(fl)
+                self.assertFalse([x for x in r.lines if "fette non riconosciute" in x], r.lines)
+                self.assertIn("avviso: la spec non si legge per le dipendenze: per la fetta 3 vale la sola fetta 1",
+                              r.lines)
+                self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": 3, "k": 3, "n": 3,
+                                                                   "deps": [1], "close_sent": False})
+                self.assertIn("fetta 3 di 3 di #3, riconosciuta da GitHub", r.lines)
+
+    def test_adopt_warns_not_owner_and_not_listed(self):
+        """M7: la riga c'è ma non l'ha scritta il proprietario, o GitHub non elenca la 7 fra le sotto-issue della
+        madre: un avviso con soli numeri, e la fetta non è riconosciuta."""
+        not_listed = [mother_row(3, [slice_row(21, 1, 3, state="closed")]), slice_row(21, 1, 3, state="closed"),
+                      {**slice_row(7, 2, 3), "title": "CANARINO-TITOLO"}]
+        for name, rows, warning in (
+                ("not_owner", self.as_slice(login="altro"),
+                 "#7 porta la riga delle fette ma non l'ha scritta il proprietario del repo: fetta non "
+                 "riconosciuta"),
+                ("not_listed", not_listed,
+                 "#7 dice di essere la fetta 2 di #3, ma GitHub non la elenca fra le sue sotto-issue: fetta non "
+                 "riconosciuta (collegala sotto l'issue #3 con /tollgate:board retry e /tollgate:board sync, "
+                 "oppure a mano su GitHub)")):
+            with self.subTest(name):
+                fl = self.lab(self.foreign(), rows)
+                r, row = self.adopted_here(fl)
+                self.assertIn(f"avviso: {warning}", r.lines)
+                self.assertNotIn("CANARINO", "\n".join(r.lines))
+                self.assertEqual(self.meta(fl, row, "slice_of:")["mother"], None)
+
+    def test_adopt_off_reads_nothing(self):
+        """D10: con la coda spenta (`[board] enabled = false` con il token) le letture sono quelle di un'adozione
+        senza token: nessuna lista delle sotto-issue, nessuna seconda lettura dell'issue. Con la coda accesa una
+        lettura dell'issue in più e una delle sotto-issue."""
+        counts = {}
+        for name, toml, token in (("senza token", None, False), ("spenta", self.BOARD_OFF, True),
+                                  ("accesa", None, True)):
+            fl = self.lab(L0_FILES, self.as_slice(), toml=toml)
+            _, row = self.adopted_here(fl, token=token)
+            counts[name] = self.reads(fl)
+            self.assertEqual(self.meta(fl, row, "slice_of:") is not None, name == "accesa", name)
+        self.assertEqual(counts["senza token"], (2, 0))
+        self.assertEqual(counts["spenta"], counts["senza token"])
+        self.assertEqual(counts["accesa"], (3, 1))
+
+    def test_adopt_foreign_approval_records_null_slice_of(self):
+        """L'approvazione della spec è di un'altra issue (fetta successiva) e GitHub non riconosce la fetta (coda
+        spenta, o la 7 senza riga e senza sotto-issue): `slice_of:` a madre nulla."""
+        files = self.foreign()
+        for name, token in (("spenta", False), ("non riconosciuta", True)):
+            with self.subTest(name):
+                fl = self.lab(files, [self.plain_seven()])
+                _, row = self.adopted_here(fl, token=token)
+                self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": None, "k": None, "n": None,
+                                                                   "deps": [], "close_sent": False})
+
+    def test_adopt_without_spec_approval_records_no_slice_of(self):
+        """L1, L2 senza approvazione e L2 con l'approvazione propria (la madre senza fette): nessuna chiave."""
+        for name, files in (("L1", L1_FILES), ("L2 senza approvazione", L2_DOCS),
+                            ("L2 con la propria", {**L2_DOCS, SPEC_FILE: spec_approval()})):
+            for token in (False, True):
+                with self.subTest(name, token=token):
+                    fl = self.lab(files, [self.plain_seven()])
+                    _, row = self.adopted_here(fl, token=token)
+                    self.assertIsNone(self.meta(fl, row, "slice_of:"))
+                    self.assertIsNone(self.meta(fl, row, "slice_plan:"))
 
 
 class AdoptBoardTest(AdoptCase):

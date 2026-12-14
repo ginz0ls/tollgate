@@ -30,23 +30,24 @@ from unittest import mock
 from tests.helpers import BIN, ROOT, TempState
 from tests.test_ghops import _row
 from tollgate_analysis import outbound
+from tollgate_analysis.specdoc import SliceEntry
 from tollgate_core import (board_cli, boards, boardtoken, clock, config, db, events, ghcli, ghops, ghqueue, lookups,
-                           phases, reviews, sizes, tasks)
+                           phases, reviews, sizes, slicing, tasks)
 from tollgate_flow import ruling_cmd
 
 # I moduli di `bin/` (percorso relativo, come `tollgate_core/x.py`) che importano `ghqueue`, in qualunque forma: ognuno
 # sta in uno dei due elenchi. `COVERED_PRODUCERS` chiamano `submit`, ognuno con il suo caso dei canarini in questo
 # file; `QUEUE_READERS` non chiamano mai `submit` né `_enqueue` (lo verifica l'AST). In C4a nessun produttore; i
 # lettori sono lo svuotatore e i comandi `board` (Task 9), poi la fotografia e l'avvio di sessione (Task 10). In C4b il
-# produttore delle schede (`boards`).
-COVERED_PRODUCERS: tuple[str, ...] = ("tollgate_core/boards.py",)
+# produttore delle schede (`boards`), in C5 quello delle fette (`slicing`).
+COVERED_PRODUCERS: tuple[str, ...] = ("tollgate_core/boards.py", "tollgate_core/slicing.py")
 QUEUE_READERS: tuple[str, ...] = ("tollgate_checks/session.py", "tollgate_core/board_cli.py",
                                   "tollgate_core/ghdrain.py", "tollgate_core/snapshot.py")
 WRITERS = ("submit", "_enqueue")
 # Ciò che scrive su GitHub in `ghops`: le operazioni e le funzioni di scrittura. Le chiama solo `ghdrain`.
 GHOPS_WRITES = ("OPS", "find_or_create_project", "find_or_create_field", "add_item", "upsert_draft", "set_field",
                 "set_assignee", "create_issue", "link_sub_issue", "add_blocked_by", "comment", "ensure_columns",
-                "link_repo", "update_repo_card")
+                "link_repo", "update_repo_card", "close_parent")
 # Una scrittura SQL della tabella della coda: solo in `ghqueue.py`.
 QUEUE_SQL_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b[^;]*\bgh_queue\b")
 T0 = clock.parse("2026-11-29T10:00:00.000000Z")
@@ -70,6 +71,8 @@ CLEAN = {
     "notify": {"issue": 12, "reason": "decision", "episode": 1},
     # C4b, decisione 26: senza `status` né `machine` la scheda di `Bacheca` dell'issue 3 non ha differenze.
     "align": {"project": "Bacheca", "issue": 3, "tick": 9},
+    # C5, decisione 8: la madre 4 è già chiusa nei dati di `fakegh` (`test_canaries_never_reach_github`): `already`.
+    "parent_close": {"issue": 4, "child": 2, "n": 2},
 }
 # I tipi che manda lo svuotatore verso GitHub (canale `github`); `notify` la manda solo il notificatore.
 GITHUB_CLEAN = [k for k in CLEAN if outbound.KINDS[k].channel == "github"]
@@ -548,6 +551,55 @@ class CanaryTest(unittest.TestCase):
         self.assertIn("other_machine", shown)
         self.assertFalse([t for t in [*canaries, *github_texts] if t in shown], "testo di GitHub nello stato")
 
+    def test_slicing_canaries(self):
+        """Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+        (worktree, home, host, utente, forma di token) è rifiutato e la fetta prende il ripiego; il testo che passa il
+        filtro sta solo nel campo `title`, difeso. Il corpo è testo fisso con soli numeri; `slot`, `meta`, gli eventi
+        e i collegamenti non portano niente della spec."""
+        cs = self.cs
+        titles = ["CANARINO-1: la libreria @tutti <!-- nota -->", f"vedi {cs.worktree}", f"pronto su {cs.host}",
+                  f"da {cs.user}", TOKEN_SHAPE, cs.home + "/x", "CANARINO-3 il rilievo"]
+        entries = [SliceEntry(k, t, None) for k, t in enumerate(titles, start=1)]
+        n = len(entries)
+        result = slicing.plan_slices(cs.conn, cs.state, cs.cfg, phases.get_work(cs.conn, cs.work),
+                                     spec_path="docs/spec.md", entries=entries, now=cs.now, session="sessione-prova")
+        self.assertEqual(result, slicing.PlanResult("queued", n, (), (2, 3, 4, 5, 6)))
+        rows = self.rows("SELECT key, payload FROM gh_queue WHERE kind = 'issue' ORDER BY id")
+        payloads = [json.loads(r["payload"]) for r in rows]
+        self.assertEqual([set(p) for p in payloads], [{"title", "body", "slot"}] * n)
+        body = re.compile(r"Fetta (\d+) di (\d+) del lavoro #12\.\n\ntollgate: fetta \1/\2 di #12")
+        for k, p in enumerate(payloads, start=1):
+            with self.subTest(k=k):
+                self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+                self.assertEqual(p["slot"], f"fetta {k}")
+        self.assertEqual([p["title"] for p in payloads[1:6]], [f"Fetta {k} di {n}" for k in range(2, 7)])
+        # Il testo che passa il filtro esce solo nel `title`, spento (`defuse`: niente menzioni né commenti HTML).
+        self.assertEqual(payloads[0]["title"], outbound.normalize("issue", {"title": f"{titles[0]} (fetta 1/{n})"})
+                         ["title"])
+        self.assertNotIn("<!--", payloads[0]["title"])
+        self.assertEqual(payloads[6]["title"], f"CANARINO-3 il rilievo (fetta 7/{n})")
+        # Le sotto-issue create (numeri finti) e i collegamenti: solo numeri.
+        for k, row in enumerate(rows, start=1):
+            ident = self.rows("SELECT id, rev FROM gh_queue WHERE key = ?", row["key"])[0]
+            ghqueue.mark_done(cs.conn, ident["id"], ident["rev"], {"number": 100 + k, "id": k, "node_id": "I_x"},
+                              now=cs.now)
+        self.assertGreater(slicing.advance(cs.conn, cs.state, cs.cfg, cs.repo_key, now=cs.now), n)
+        for row in self.rows("SELECT kind, payload FROM gh_queue WHERE kind IN ('sub_issue', 'blocked_by')"):
+            self.assertTrue(all(isinstance(v, int) for v in json.loads(row["payload"]).values()), row["kind"])
+        canaries = [*cs.canaries.values(), "CANARINO-1", "CANARINO-3", TOKEN, TOKEN_SHAPE]
+        outside = "\n".join([*(json.dumps({k: v for k, v in p.items() if k != "title"}) for p in payloads),
+                              *(r["key"] for r in rows),
+                              *(r["payload"] for r in self.rows("SELECT payload FROM gh_queue WHERE kind <> 'issue'")),
+                              *(r["value"] for r in self.rows("SELECT value FROM meta WHERE key LIKE 'slice_%'")),
+                              *(r["data"] for r in self.rows("SELECT data FROM events WHERE type = 'sync'"))])
+        self.assertFalse([c for c in canaries if c in outside], "un titolo della spec è uscito dal campo title")
+        inside = "\n".join(p["title"] for p in payloads)
+        structural = [cs.worktree, cs.home, cs.host, cs.user, TOKEN_SHAPE]
+        self.assertFalse([c for c in structural if c in inside], "un canarino strutturale è nel titolo")
+        # Controllo positivo: il testo non strutturale c'è, ma solo nel titolo; i rifiuti sono eventi `sync`.
+        self.assertIn("CANARINO-1", inside)
+        self.assertEqual(len(self.rows("SELECT seq FROM events WHERE type = 'sync'")), 5)
+
     def test_submit_forbidden_without_work(self):
         # F6 (decisione 10): un payload rifiutato con un `work` che non c'è più registra lo `skipped` senza lavoro;
         # il produttore non cade.
@@ -576,7 +628,8 @@ class CanaryTest(unittest.TestCase):
         data, log = tmp / "data.json", tmp / "log.jsonl"
         data.write_text(json.dumps({
             "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
-            "agent_scopes": "repo, read:org, gist", "open_issues": [_row(1), _row(2), _row(3)], "projects": []}))
+            "agent_scopes": "repo, read:org, gist", "open_issues": [_row(1), _row(2), _row(3), _row(4, state="closed")],
+            "projects": []}))
         env = mock.patch.dict(os.environ, {"TOLLGATE_GH": str(ROOT / "tests" / "fakegh.py"),
                                            "TOLLGATE_FAKEGH_DATA": str(data), "TOLLGATE_FAKEGH_LOG": str(log)})
         env.start()
@@ -612,7 +665,11 @@ class CanaryTest(unittest.TestCase):
         clean_rows = self.rows("SELECT kind, state FROM gh_queue WHERE issue = 12 ORDER BY id")
         self.assertEqual([(r["kind"], r["state"]) for r in clean_rows],
                          [(k, "done" if k in GITHUB_CLEAN else "pending") for k in CLEAN])
-        sent = [json.loads(line) for line in log.read_text().splitlines()]
+        # la madre era già chiusa: la voce è chiusa senza scrivere (decisione 8)
+        closing = ghqueue.item_key("parent_close", REPO, 12, CLEAN["parent_close"])
+        self.assertEqual(ghqueue.result(cs.conn, closing),
+                         {"closed": False, "reason": "already", "found": 0, "open": 0})
+        sent =[json.loads(line) for line in log.read_text().splitlines()]
         self.assertGreaterEqual(len(sent), len(GITHUB_CLEAN))
         shown = json.dumps([[e["argv"], e.get("inputs", [])] for e in sent], ensure_ascii=False)
         self.assertIn("Bacheca", shown)

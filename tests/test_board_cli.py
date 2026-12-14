@@ -17,9 +17,10 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import BIN, ROOT, TempState, no_network
+from tollgate_analysis.specdoc import SliceEntry
 from tests.test_boards import BoardsCase
 from tollgate_core import (board_cli, boards, boardtoken, cli, clock, config, db, ghcli, ghdrain, ghops, ghqueue,
-                           paths)
+                           paths, phases, slicing)
 from tollgate_core.paths import State
 
 TOKEN = "PROVA-123"
@@ -251,8 +252,8 @@ class RemoveTest(BoardCase):
         self.assertIn("serve un terminale", self.err.getvalue())
         self.assertEqual(self.out.getvalue(), "")
         self.assertTrue(self.path.exists())
-        # Decisione 4: la conferma è solo `sì`.
-        for answer in ("no", "", EOFError(), "si", "SI"):
+        # Decisione 20 di C5: la conferma è `sì` o `si` (`test_confirm_accepts_si_without_accent`).
+        for answer in ("no", "", "s", "sii", "yes", EOFError()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -323,6 +324,7 @@ class CliWiringTest(BoardCase):
 
 REPO_KEY = "github.com/prova/flow"
 CFG = config.load_config_text('schema_version = 1\n[gate]\nmode = "detect"\n')
+OUTSIDE = "bacheche: la cartella corrente non è in un repo con il remote origin\n"
 
 
 def _issue(number):
@@ -343,6 +345,12 @@ class QueueCommandsTest(BoardCase):
         sleep = mock.patch.object(ghops, "_sleep", lambda s: None)
         sleep.start()
         self.addCleanup(sleep.stop)
+        # D6 di C5: `board sync` dal comando guarda il repo della cartella corrente; la cartella della suite ha
+        # `origin` nella CI e non sulla macchina, quindi la si fissa (una temporanea fuori da un repo), mai con
+        # `os.chdir`.
+        cwd = mock.patch.object(Path, "cwd", lambda: self.tmp)
+        cwd.start()
+        self.addCleanup(cwd.stop)
         self.data.write_text(json.dumps({
             "viewer": {"id": "U_prova", "login": "prova"}, "board_token": TOKEN, "board_scopes": "project",
             "agent_scopes": "repo, read:org, gist", "open_issues": [_issue(7), _issue(8), _issue(99)],
@@ -366,13 +374,13 @@ class QueueCommandsTest(BoardCase):
         self.queue(conn, 7, group=12)
         self.queue(conn, 99, group=13)
         self.assertEqual(self.run_main("board", "sync"),
-                         (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n", ""))
+                         (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n", OUTSIDE))
         # Con il lucchetto preso da un altro svuotatore: niente, uscita 0.
         fd = os.open(self.state.root / ghdrain.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
         self.addCleanup(os.close, fd)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         self.log.unlink()
-        self.assertEqual(self.run_main("board", "sync"), (0, "bacheche: svuotamento già in corso\n", ""))
+        self.assertEqual(self.run_main("board", "sync"), (0, "bacheche: svuotamento già in corso\n", OUTSIDE))
         self.assertFalse(self.log.exists())
         fcntl.flock(fd, fcntl.LOCK_UN)
         # Un blocco che resta (`force` riprova la voce rifiutata, niente riesce): la riga in più dice il rimedio,
@@ -380,12 +388,38 @@ class QueueCommandsTest(BoardCase):
         ghqueue.set_block(conn, "auth_agent", until=None, strikes=1)
         code, out, err = self.run_main("board", "sync")
         self.assertEqual((code, out), (1, "bacheche: 0 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n"))
-        self.assertEqual(err, "bacheche: coda ferma: gh non autenticato: gh auth login\n")
+        self.assertEqual(err, OUTSIDE + "bacheche: coda ferma: gh non autenticato: gh auth login\n")
         # Senza token: la riga del token, uscita 1, nessuna chiamata.
         self.path.unlink()
         self.log.unlink()
         self.assertEqual(self.run_main("board", "sync"), (1, "", "token delle bacheche: assente\n"))
         self.assertFalse(self.log.exists())
+
+    def test_sync_dispatch_passes_cwd(self):
+        """D6 di C5: `cli.py` passa a `board sync` la cartella corrente."""
+        calls = []
+        with mock.patch.object(board_cli, "sync", lambda state, cwd, *, out, err: calls.append(cwd) or 0):
+            self.assertEqual(self.run_main("board", "sync"), (0, "", ""))
+        self.assertEqual(calls, [self.tmp])
+
+    def test_board_sync_outside_repo(self):
+        # Fuori da un repo: solo lo svuotamento, come prima di C5, con la sola riga del perché su `err`; le fette non
+        # si toccano.
+        self.set_token()
+        conn = self.open()
+        self.queue(conn, 7, group=12)
+        self.reset()
+        with mock.patch.object(slicing, "advance", side_effect=AssertionError("advance chiamata")) as advance:
+            code = board_cli.sync(self.state, self.tmp, out=self.out, err=self.err)
+        self.assertEqual((code, self.out.getvalue(), self.err.getvalue()),
+                         (0, "bacheche: 1 scritte, 0 da riprovare, 0 abbandonate, 0 in attesa\n", OUTSIDE))
+        self.assertEqual(advance.call_count, 0)
+        # Senza cartella (le chiamate di prima di C5): nemmeno la riga.
+        self.queue(conn, 8, group=13)
+        self.reset()
+        self.assertEqual(board_cli.sync(self.state, out=self.out, err=self.err), 0)
+        self.assertEqual((self.out.getvalue(), self.err.getvalue()),
+                         ("bacheche: 1 scritte, 0 da riprovare, 0 abbandonate, 0 in attesa\n", ""))
 
     def test_retry_and_status_json(self):
         self.set_token()
@@ -710,7 +744,7 @@ class TelegramTest(TelegramCase):
         self.assertIn("serve un terminale", self.err.getvalue())
         self.assertIn("board telegram remove", self.err.getvalue())
         self.assertEqual(self.out.getvalue(), "")
-        for answer in ("no", "", EOFError(), KeyboardInterrupt(), "si", "SI"):
+        for answer in ("no", "", "s", "sii", "yes", EOFError(), KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -795,6 +829,31 @@ class TelegramChatTest(TelegramCase):
         return board_cli.telegram_chat(self.state, stdin=Tty(tty), ask=asker(*answers),
                                        out=self.out, err=self.err)
 
+    def test_confirm_accepts_si_without_accent(self):
+        """Decisione 20 di C5: `token remove`, `telegram chat` e `telegram remove` accettano anche
+        `si` senza accento, in maiuscolo o minuscolo; nient'altro (vedi i rifiuti qui sopra)."""
+        for answer in ("si", "SI", "Sì"):
+            with self.subTest(command="token remove", answer=answer):
+                self.reset()
+                self.assertEqual(self.set_token(), 0, self.text())
+                self.reset()
+                self.assertEqual(board_cli.token_remove(self.state, stdin=Tty(True),
+                                                        ask=asker(answer), out=self.out,
+                                                        err=self.err), 0, self.text())
+                self.assertFalse(self.path.exists())
+            with self.subTest(command="telegram chat", answer=answer):
+                self.reset()
+                self.assertEqual(self.set_key(), 0, self.text())
+                self.use_fake([_update(1, first_name="Ada")])
+                self.reset()
+                self.assertEqual(self.chat(answer), 0, self.text())
+                self.assertTrue(self.chat_path.read_text() == CHAT, "chat salvata diversa")
+            with self.subTest(command="telegram remove", answer=answer):
+                self.reset()
+                self.assertEqual(self.remove(answer), 0, self.text())
+                self.assertFalse(self.key_path.exists())
+                self.assertFalse(self.chat_path.exists())
+
     def test_chat_saves_and_sends_test(self):
         self.assertEqual(self.set_key(), 0)
         name = "\x1b[2J\x1b]0;titolo\x07Ada"
@@ -804,7 +863,7 @@ class TelegramChatTest(TelegramCase):
         self.use_fake([_update(1, text="vecchio", first_name="Ada"),
                        _update(2, text=text, first_name=name, last_name=last, username=username)])
         # un'altra risposta: non salva e non manda niente
-        for answer in ("no", "", "si", EOFError(), KeyboardInterrupt()):
+        for answer in ("no", "", "s", "sii", "yes", EOFError(), KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.chat(answer), 1)
@@ -1078,6 +1137,79 @@ class AlignCommandTest(BoardsCase):
         out = io.StringIO()
         board_cli.status(lab.ts.state, as_json=True, out=out)
         self.assertEqual(json.loads(out.getvalue()), ghqueue.summary(lab.conn, now=clock.now(), token="present"))
+
+    def plan_three(self, lab):
+        row = phases.get_work(lab.conn, lab.work)
+        result = slicing.plan_slices(lab.conn, lab.ts.state, CFG, row, spec_path="docs/spec.md",
+                                     entries=[SliceEntry(k, f"Fetta {k}", None) for k in range(1, 4)], now=lab.now)
+        self.assertEqual(result.outcome, "queued")
+
+    def sync(self, lab):
+        self.out, self.err = io.StringIO(), io.StringIO()
+        return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+
+    def test_board_sync_creates_and_links_in_one_run(self):
+        # Decisione 6 e D5: un solo `board sync` dal repo crea S1..S3 (primo svuotamento, `force`), poi `advance`
+        # mette in coda collegamenti e dipendenze e il secondo svuotamento (senza `force`) li manda; il terzo
+        # `advance` non ha più niente e il ciclo finisce. Una sola riga di riepilogo, con i conti sommati.
+        lab = self.case.lab()
+        data, log = self.case.fake_github()
+        self.plan_three(lab)
+        forces, real = [], ghdrain.drain
+
+        def drain(state, **kw):
+            forces.append(kw["force"])
+            return real(state, **kw)
+        with mock.patch.object(ghdrain, "drain", drain):
+            self.assertEqual(self.sync(lab), 0, self.out.getvalue() + self.err.getvalue())
+        self.assertEqual(forces, [True, False])
+        self.assertEqual((self.out.getvalue(), self.err.getvalue()),
+                         ("bacheche: 7 scritte, 0 da riprovare, 0 abbandonate, 0 in attesa\n", ""))
+        github = json.loads(data.read_text())["open_issues"]
+        mother = next(r for r in github if r["number"] == 7)
+        slices = sorted((r for r in github if r["number"] != 7), key=lambda r: r["number"])
+        self.assertEqual([r["title"] for r in slices], [f"Fetta {k} (fetta {k}/3)" for k in range(1, 4)])
+        self.assertEqual(mother["sub_issues"], [r["id"] for r in slices])
+        # La catena senza annotazioni: 3 dopo 2 (la fetta 1 implicita non si scrive).
+        self.assertEqual([r["blocked_by"] for r in slices], [[], [], [slices[1]["id"]]])
+        plan = json.loads(lab.conn.execute("SELECT value FROM meta WHERE key = ?",
+                                           (f"{slicing.PLAN_PREFIX}{lab.work}",)).fetchone()[0])
+        self.assertTrue(plan["complete"])
+        self.assertEqual(plan["issues"], {str(k): r["number"] for k, r in enumerate(slices, start=1)})
+
+    def test_board_sync_loop_stops(self):
+        # D5: al più tre svuotamenti; il ciclo si ferma quando `advance` non mette più niente in coda, al primo
+        # `locked` (uscita 0) o al primo blocco (uscita 1 con la riga del blocco); un errore di `advance` è una riga
+        # d'avviso.
+        lab = self.case.lab()
+        self.case.fake_github()
+        done = ghdrain.DrainResult(1, 0, 0, 0, None, None)
+        cases = [
+            ("tre al più", [done] * 4, [1, 1, 1, 1], 0, [True, False, False], 3, ""),
+            ("niente di nuovo", [done] * 4, [0, 0], 0, [True], 1, ""),
+            ("locked dopo", [done, ghdrain.DrainResult(0, 0, 0, 0, None, None, locked=True)], [0, 1], 0,
+             [True, False], 1, ""),
+            ("bloccato", [ghdrain.DrainResult(0, 1, 0, 0, "auth_agent", None)], [0, 1], 1, [True], 0,
+             "bacheche: coda ferma: gh non autenticato: gh auth login\n"),
+        ]
+        for label, results, queued, code, forces, written, err in cases:
+            with self.subTest(case=label):
+                seen, left, counts = [], list(results), list(queued)
+
+                def drain(state, **kw):
+                    seen.append(kw["force"])
+                    return left.pop(0)
+                with mock.patch.object(ghdrain, "drain", drain), \
+                        mock.patch.object(slicing, "advance", lambda *a, **kw: counts.pop(0)):
+                    self.assertEqual(self.sync(lab), code)
+                self.assertEqual(seen, forces)
+                self.assertIn(f"bacheche: {written} scritte", self.out.getvalue())
+                self.assertEqual(self.out.getvalue().count("bacheche: "), 2 if label == "locked dopo" else 1)
+                self.assertEqual(self.err.getvalue(), err)
+        with mock.patch.object(ghdrain, "drain", lambda state, **kw: done), \
+                mock.patch.object(slicing, "advance", side_effect=db.DbError("il campo meta.slice_plan:1 guasto")):
+            self.assertEqual(self.sync(lab), 0)
+        self.assertEqual(self.err.getvalue(), "bacheche: fette non avanzate: il campo meta.slice_plan:1 guasto\n" * 2)
 
     def test_align_dispatch(self):
         """D12: `board align` nel ramo di `cli._board`, con la cartella corrente."""

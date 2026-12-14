@@ -224,6 +224,8 @@ REST: dict[str, tuple[str, str]] = {
     "assignees_remove": ("DELETE", _REPO + "/issues/{number}/assignees"),
     "comments_list": ("GET", _REPO + "/issues/{number}/comments?" + _PAGE),
     "comment_create": ("POST", _REPO + "/issues/{number}/comments"),
+    # C5: la chiusura della madre (`state`, `state_reason`); lo stesso nome e percorso della sonda di C4
+    "issue_close": ("PATCH", _REPO + "/issues/{number}"),
     "rate_limit": ("GET", "rate_limit"),
 }
 

@@ -28,8 +28,9 @@ from tests.test_ghops import _row as gh_issue
 from tests.test_openpr import pr
 from tests.test_sync import SyncCase
 from tollgate_analysis import boardview, outbound
+from tollgate_analysis.specdoc import SliceEntry
 from tollgate_core import (acts, board_cli, boards, clock, config, db, events, ghcli, ghdrain, ghops, ghqueue,
-                           paths, phases, reviews, sizes, tasks)
+                           paths, phases, reviews, sizes, slicing, tasks)
 from tollgate_hooks import runner
 
 ORIGIN = "https://github.com/prova/flow.git"
@@ -1884,6 +1885,133 @@ class HookOutcomeTest(BoardsCase):
         self.assertEqual([g[0] for g in got], [2, 0])
         self.assertEqual(got[1][1:], ("", ""))
         self.assertIn("OperationalError: database is locked", (lab.ts.dir / ghdrain.ERRORS_LOG).read_text())
+
+
+def slice_cards(conn, target: int) -> dict:
+    """I valori in coda della scheda sull'issue `target` (il bersaglio del payload, non il gruppo): campo -> valore."""
+    out = {}
+    for row in rows(conn):
+        payload = json.loads(row["payload"])
+        if payload["issue"] == target:
+            out[payload["field"]] = payload["value"]
+    return out
+
+
+class SliceCardsTest(BoardsCase):
+    """C5, Task 6 (decisioni 6 e 19): `refresh` fa avanzare il piano a fette anche senza eventi nuovi e mette le
+    schede delle fette sulla bacheca di progetto; la scheda di S1 segue lo `Status` della madre."""
+
+    TODO = {"option": "Da fare"}
+
+    def plan(self, lab, n=3):
+        row = phases.get_work(lab.conn, lab.work)
+        result = slicing.plan_slices(lab.conn, lab.ts.state, CFG, row, spec_path="docs/spec.md",
+                                     entries=[SliceEntry(k, f"Fetta {k}", None) for k in range(1, n + 1)],
+                                     now=lab.now)
+        self.assertEqual(result.outcome, "queued")
+
+    def created(self, lab, k, number):
+        key = ghqueue.item_key("issue", REPO, 7, outbound.normalize("issue", {"slot": f"fetta {k}"}))
+        row = lab.conn.execute("SELECT id, rev FROM gh_queue WHERE key = ?", (key,)).fetchone()
+        self.assertTrue(ghqueue.mark_done(lab.conn, row["id"], row["rev"], {"number": number, "id": 1000 + number,
+                                                                            "node_id": f"I_{number}"}, now=lab.now))
+
+    def links(self, lab):
+        return sorted(json.loads(r["payload"])["child"] for r in rows(lab.conn, "sub_issue"))
+
+    def test_refresh_advances_without_new_events(self):
+        lab = self.lab()
+        self.refresh(lab)
+        self.plan(lab)
+        self.created(lab, 1, 21)
+        # Nessun evento nuovo dall'ultimo giro: l'uscita rapida resta, ma prima il piano va avanti.
+        self.assertEqual(self.refresh(lab).works, 0)
+        self.assertEqual(self.links(lab), [21])
+        self.created(lab, 2, 22)
+        self.refresh(lab)
+        self.assertEqual(self.links(lab), [21, 22])
+
+    def test_refresh_advance_error_is_logged(self):
+        lab = self.lab()
+        self.refresh(lab)
+        log = lab.ts.dir / ghdrain.ERRORS_LOG
+        with mock.patch.object(slicing, "advance", side_effect=db.DbError("il campo meta.slice_plan:1 guasto")):
+            self.assertEqual(self.refresh(lab), boards.RefreshResult(0, 0, False, 0))
+        self.assertIn("DbError: il campo meta.slice_plan:1 guasto", log.read_text())
+        # Anche `pending_cards`: una riga d'avviso, il giro va avanti (la scheda del lavoro arriva lo stesso).
+        self.event(lab)
+        with mock.patch.object(slicing, "pending_cards", side_effect=db.DbError("piano illeggibile")):
+            self.assertEqual(self.refresh(lab).works, 1)
+        self.assertIn("DbError: piano illeggibile", log.read_text())
+        # Un `BaseException` (lo scadere dell'hook) non si prende: lo gestisce `run_hook`.
+        with mock.patch.object(slicing, "advance", side_effect=runner._Timeout()):
+            with self.assertRaises(runner._Timeout):
+                self.refresh(lab)
+
+    def test_refresh_queues_slice_cards(self):
+        for project_board in (True, False):
+            with self.subTest(project_board=project_board):
+                lab = self.lab()
+                cfg = CFG if project_board else config.load_config_text(TOML + "[board]\nproject_board = false\n")
+                self.plan(lab)
+                for k, number in ((1, 21), (2, 22), (3, 23)):
+                    self.created(lab, k, number)
+                self.refresh(lab, cfg=cfg)
+                self.assertEqual(self.links(lab), [21, 22, 23])
+                if project_board:
+                    self.assertEqual(slice_cards(lab.conn, 22), {"Status": self.TODO})
+                    self.assertEqual(slice_cards(lab.conn, 23), {"Status": self.TODO})
+                    # Le schede delle fette stanno nel gruppo del lavoro madre.
+                    self.assertTrue(all(r["issue"] == 7 and r["work"] == lab.work for r in rows(lab.conn)))
+                    plan = meta(lab.conn, f"{slicing.PLAN_PREFIX}{lab.work}")
+                    self.assertEqual(plan["cards"], [2, 3])
+                    # Il giro dopo non le rimette.
+                    self.event(lab)
+                    self.refresh(lab, cfg=cfg)
+                    self.assertEqual(len([r for r in rows(lab.conn)
+                                          if json.loads(r["payload"])["issue"] in (22, 23)]), 2)
+                else:
+                    self.assertEqual(rows(lab.conn), [])
+
+    def test_adopted_mother_does_not_queue_slice_cards(self):
+        lab = self.lab()
+        slicing.record_plan_from_github(lab.conn, phases.get_work(lab.conn, lab.work), n=3,
+                                        issues={1: 21, 2: 22, 3: 23}, deps=None, spec=None)
+        self.refresh(lab)
+        self.assertEqual(slice_cards(lab.conn, 22), {})
+        self.assertEqual(slice_cards(lab.conn, 23), {})
+        # S1 segue la madre.
+        self.assertEqual(slice_cards(lab.conn, 21), {"Status": slice_cards(lab.conn, 7)["Status"]})
+
+    def test_slice_one_card_follows_mother_status(self):
+        lab = self.lab()
+        self.plan(lab)
+        for k, number in ((1, 21), (2, 22), (3, 23)):
+            self.created(lab, k, number)
+        self.refresh(lab)
+        mother = slice_cards(lab.conn, 7)["Status"]
+        self.assertEqual(mother, {"option": "In corso"})
+        self.assertEqual(slice_cards(lab.conn, 21), {"Status": mother})
+        self.assertNotEqual(slice_cards(lab.conn, 21)["Status"], self.TODO)
+        phases.set_phase(lab.conn, lab.ts.state, lab.work, "closed", "abandoned", now=lab.now)
+        self.refresh(lab)
+        self.assertEqual(slice_cards(lab.conn, 7)["Status"], {"option": "Fatto"})
+        self.assertEqual(slice_cards(lab.conn, 21), {"Status": {"option": "Fatto"}})
+
+    def test_slice_one_card_follows_mother_from_board_align(self):
+        lab = self.lab()
+        self.plan(lab)
+        self.created(lab, 1, 21)
+        slicing.advance(lab.conn, lab.ts.state, CFG, REPO, now=lab.now)       # S1 nota nel piano, nessuna scheda
+        self.assertEqual(rows(lab.conn), [])
+        out, err = io.StringIO(), io.StringIO()
+        idle = ghdrain.DrainResult(0, 0, 0, 0, None, None)
+        # Lo svuotamento finto non manda niente: l'allineamento resta trattenuto e il comando esce con 1.
+        with mock.patch.object(ghdrain, "drain", return_value=idle):
+            self.assertEqual(board_cli.align(lab.ts.state, lab.main, out=out, err=err), 1, err.getvalue())
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(slice_cards(lab.conn, 21), {"Status": slice_cards(lab.conn, 7)["Status"]})
+        self.assertEqual(slice_cards(lab.conn, 21), {"Status": {"option": "In corso"}})
 
 
 if __name__ == "__main__":

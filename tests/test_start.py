@@ -32,6 +32,20 @@ def issue(n=7, title="Aggiungi export CSV", **kw):
     return data
 
 
+def slice_row(number, k, n, *, mother=3, state="open", login="prova", body=None):
+    """Una sotto-issue di tollgate in `open_issues` (C5): il corpo con la riga `tollgate: fetta k/n di #N`."""
+    text = body if body is not None else (f"Fetta {k} di {n} del lavoro #{mother}.\n\n"
+                                          f"tollgate: fetta {k}/{n} di #{mother}\n\n<!-- tollgate:issue:ab -->")
+    return {"number": number, "id": 8000 + number, "title": f"Fetta {k}", "body": text, "state": state,
+            "user": {"login": login}, "assignees": [], "parent": mother}
+
+
+def mother_row(number, kids):
+    """La madre in `open_issues`, con le sotto-issue `kids` (le righe di `slice_row`)."""
+    return {"number": number, "id": 8000 + number, "title": "Madre", "body": "", "state": "open",
+            "user": {"login": "prova"}, "assignees": [], "sub_issues": [kid["id"] for kid in kids]}
+
+
 def blob(text):
     """Lo sha git del contenuto, come lo calcola `git hash-object`."""
     return subprocess.run(["git", "hash-object", "--stdin"], input=text, capture_output=True,
@@ -723,6 +737,224 @@ class StartSpecTest(StartCase):
             self.assertEqual(cli.main(["start", "9"]), 0)
             self.assertIsNone(seen["spec"])
 
+    # --- C5, decisione 11: la fetta riconosciuta da GitHub e le sue dipendenze -----------------------------------
+    # La madre è l'issue 3 (l'approvazione della spec è in `reviews/3/`); l'issue 9 è la fetta che
+    # parte. La madre e le sotto-issue stanno in `open_issues` (un numero in un solo deposito di
+    # `fakegh`); `start` gira nel processo del test con il `repo_key` di github.com, il cui
+    # proprietario è il `viewer` del finto (`prova`).
+
+    def slice_lab(self, kids, *, k=3, n=3, spec=None, files=None, body=None, login="prova", toml=None,
+                  **gh_extra):
+        """Il banco con la spec (`spec`, o `spec_text(n)`) approvata in `reviews/3/` (o con `files` al posto della
+        spec e dell'approvazione), la madre 3 con le sotto-issue `kids` e l'issue 9, fetta `k`/`n` di #3."""
+        text = spec if spec is not None else spec_text(n)
+        files = files or {self.SPEC_PATH: text, self.APPROVAL: approvals.render_approval(
+            {"kind": "spec-approval", "path": self.SPEC_PATH, "sha": blob(text), "slices": n,
+             "adversarial": "closed", "lens": "closed"})}
+        fl = self.make(files=files, **({"toml": toml} if toml else {}))
+        me = slice_row(9, k, n, body=body, login=login)
+        listed = [me if kid == "me" else kid for kid in kids]
+        rows = [mother_row(3, [kid for kid in listed]), *listed]
+        if me not in listed:
+            rows.append(me)
+        self.gh(fl, issues={"7": issue(7), "8": issue(8, "Altro lavoro")}, open_issues=rows, **gh_extra)
+        return fl
+
+    def start_here(self, fl, *, token=True, confirm=False, github=True):
+        """`github` falso: il `repo_key` vero dell'`origin` del banco, che non è di github.com."""
+        if token:
+            board_token(self)
+        argv = ["start", "9", "--spec", self.SPEC_PATH]
+        sessions.note_cli_call(fl.ts.state, SESSION, str(fl.main), argv, now=clock.now())
+        key = (lambda url: BOARD_REPO) if github else flow_start.repo_key
+        with mock.patch.dict(os.environ, fl.env()), mock.patch.object(flow_start, "repo_key", key):
+            return flow_start.start(fl.ts.state, fl.main, 9, level=None, confirm=confirm,
+                                    reopen_execution=False, claude_dir=fl.home / ".claude",
+                                    argv=argv, spec=self.SPEC_PATH)
+
+    def started(self, fl, **kw):
+        r = self.start_here(fl, **kw)
+        self.assertEqual(r.code, flow_start.OK, r.lines)
+        (row,) = self.rows(fl)
+        self.assertEqual((row["issue"], row["spec_path"]), (9, self.SPEC_PATH))
+        return r, row
+
+    def refused_here(self, fl, *texts):
+        r = self.start_here(fl)
+        self.assertEqual(r.code, flow_start.REFUSED, r.lines)
+        for text in texts:
+            self.assertIn(f"rifiuto: {text}", r.lines)
+        self.assertEqual(self.rows(fl), [])
+        self.assertEqual(fl.git("branch", "--list", "tg/9-*"), "")
+        return r
+
+    def slice_of(self, fl, row):
+        raw = fl.conn.execute("SELECT value FROM meta WHERE key = ?", (f"slice_of:{row['id']}",)).fetchone()
+        return None if raw is None else json.loads(raw[0])
+
+    def assert_null_slice_of(self, fl, row):
+        self.assertEqual(self.slice_of(fl, row), {"v": 1, "mother": None, "k": None, "n": None, "deps": [],
+                                                  "close_sent": False})
+
+    def sub_issue_reads(self, fl):
+        return [c for c in fl.gh_calls() if any("/sub_issues" in a for a in c["argv"])]
+
+    def test_start_spec_refuses_open_dependency(self):
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"])
+        self.refused_here(fl, "la fetta 3 dipende dalla fetta 2 (#22), non ancora unita: avviala dopo il merge "
+                              "della fetta 2")
+
+    def test_start_spec_refuses_every_open_dependency(self):
+        spec = spec_text(4).replace("4. Fetta 4", "4. Fetta 4 (dopo 2, 3)")
+        fl = self.slice_lab([slice_row(21, 1, 4, state="closed"), slice_row(22, 2, 4), slice_row(23, 3, 4), "me"],
+                            k=4, n=4, spec=spec)
+        self.refused_here(fl, *[f"la fetta 4 dipende dalla fetta {j} (#{20 + j}), non ancora unita: avviala dopo "
+                                f"il merge della fetta {j}" for j in (2, 3)])
+
+    def test_start_spec_accepts_closed_dependencies(self):
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed"), "me"])
+        r, row = self.started(fl)
+        self.assertEqual((row["level"], row["phase"]), ("L2", "plan"))
+        self.assertFalse([line for line in r.lines if "dipendenz" in line], r.lines)
+        self.assertEqual(len(self.sub_issue_reads(fl)), 1)
+
+    def test_start_spec_works_without_local_plan(self):
+        """Su un computer nuovo: nessun lavoro madre né piano nello stato, le dipendenze le dice la spec del ramo
+        predefinito (la fetta 3 dopo la 1: la 2 aperta non conta) e le sotto-issue le dice GitHub."""
+        spec = spec_text(3).replace("3. Fetta 3", "3. Fetta 3 (dopo 1)")
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"], spec=spec)
+        self.assertEqual(fl.conn.execute("SELECT count(*) FROM meta WHERE key LIKE 'slice_%'").fetchone()[0], 0)
+        _, row = self.started(fl)
+        self.assertEqual(self.slice_of(fl, row)["deps"], [1])
+
+    def test_start_spec_finds_mother_after_reapproval_by_later_slice(self):
+        """L'approvazione corrente è in `reviews/22/` (la fetta 2 ha riapprovato la spec): la madre resta 3, letta
+        dalla riga della sotto-issue, non dalla cartella dell'approvazione."""
+        text = spec_text(3)
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed"), "me"],
+                            files={self.SPEC_PATH: text, approvals.approval_paths(22)[0]: approvals.render_approval(
+                                {"kind": "spec-approval", "path": self.SPEC_PATH, "sha": blob(text), "slices": 3,
+                                 "adversarial": "closed", "lens": "closed"})})
+        r, row = self.started(fl)
+        self.assertIn(f"spec approvata: {self.SPEC_PATH} (approvazione in docs/superpowers/reviews/22/)", r.lines)
+        self.assertEqual(self.slice_of(fl, row)["mother"], 3)
+
+    def test_start_spec_refuses_slice_one(self):
+        fl = self.slice_lab(["me", slice_row(22, 2, 3)], k=1)
+        self.refused_here(fl, "la fetta 1 è il lavoro #3: riprendilo con /tollgate:start #3")
+
+    def test_start_spec_no_line_warns(self):
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3)], body="Issue scritta a mano.")
+        r, row = self.started(fl)
+        self.assertIn("avviso: #9 non porta la riga delle fette di tollgate (issue creata a mano o spec approvata "
+                      "prima delle fette): dipendenze non controllate", r.lines)
+        self.assertEqual(self.sub_issue_reads(fl), [])
+        self.assert_null_slice_of(fl, row)
+
+    def test_start_spec_warns_without_sub_issues(self):
+        fl = self.slice_lab([])
+        r, row = self.started(fl)
+        self.assertIn("avviso: #3 non ha sotto-issue di tollgate: dipendenze non controllate", r.lines)
+        self.assert_null_slice_of(fl, row)
+
+    def test_start_spec_missing_dependency_issue(self):
+        """La sotto-issue della fetta 2 non è mai stata creata: la fetta 3 (dopo la 2) avvisa e parte."""
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), "me"])
+        r, row = self.started(fl)
+        self.assertIn("avviso: la sotto-issue della fetta 2 non c'è su GitHub: la dipendenza della fetta 3 non è "
+                      "controllata", r.lines)
+        self.assertEqual(self.slice_of(fl, row), {"v": 1, "mother": 3, "k": 3, "n": 3, "deps": [1, 2],
+                                                  "close_sent": False})
+
+    def test_start_spec_warns_on_unreadable_spec(self):
+        """La spec del ramo predefinito non si legge per le dipendenze (qui la numerazione pigra, decisione 2, o la
+        fetta che la spec non elenca più): avviso e avanti, con la sola fetta 1 per dipendenza (decisione 2)."""
+        lazy = spec_text(3).replace("2. Fetta 2", "1. Fetta 2").replace("3. Fetta 3", "1. Fetta 3")
+        for name, spec, warning in (
+                ("numerazione", lazy, "la spec non si legge per le dipendenze (numerazione delle fette: la voce 2 "
+                                      "non ha il numero 2 (le voci vanno numerate da 1 a n, in ordine))"),
+                ("senza la fetta", spec_text(2), "la spec non elenca la fetta 3")):
+            with self.subTest(name):
+                fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"], spec=spec)
+                r, row = self.started(fl)
+                self.assertIn(f"avviso: {warning}: dipendenze della fetta 3 non controllate", r.lines)
+                self.assertEqual(self.slice_of(fl, row)["deps"], [1])
+
+    def test_start_spec_refuses_when_github_fails(self):
+        """La lista delle sotto-issue della madre non risponde (un 500, la rete caduta dopo la lettura dell'issue):
+        rifiuto, nessun lavoro."""
+        path = "repos/{owner}/{repo}/issues/3/sub_issues?per_page=100"
+        kids = [slice_row(21, 1, 3, state="closed"), "me"]
+        fl = self.slice_lab(kids, api_status={path: {"status": 500, "message": "Server Error"}})
+        r = self.refused_here(fl)
+        self.assertTrue([line for line in r.lines if line.startswith("rifiuto: lettura da GitHub non riuscita: ")],
+                        r.lines)
+        fl = self.slice_lab(kids)
+        with mock.patch.object(flow_start.gh, "sub_issues", side_effect=flow_start.gh.GhError("rete assente")):
+            self.refused_here(fl, "lettura da GitHub non riuscita: rete assente")
+
+    def test_start_spec_slice_with_abandoned_link(self):
+        """`not_listed`: la voce `sub_issue` è stata abbandonata, GitHub non elenca #9 fra le sotto-issue di #3."""
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed")])
+        self.refused_here(fl, "#9 dice di essere la fetta 3 di #3, ma GitHub non la elenca fra le sue "
+                              "sotto-issue: lancia /tollgate:board retry e poi /tollgate:board sync dalla "
+                              "cartella del repo, oppure collegala a mano su GitHub sotto l'issue #3; se è "
+                              "un doppione di una fetta già collegata, chiudila; poi riprova")
+
+    def test_start_spec_not_owner_warns(self):
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"], login="altro")
+        r, row = self.started(fl)
+        self.assertIn("avviso: #9 porta la riga delle fette ma non l'ha scritta il proprietario del repo: "
+                      "dipendenze non controllate", r.lines)
+        self.assertEqual(self.sub_issue_reads(fl), [])
+        self.assert_null_slice_of(fl, row)
+
+    def test_start_spec_off_skips_dependency_check(self):
+        """D7: con la coda spenta (senza token, `[board] enabled = false` con il token, repo non di github.com)
+        nessuna lettura delle sotto-issue né una seconda dell'issue, la nota e `slice_of:` a madre nulla, anche con
+        una dipendenza aperta."""
+        for name, toml, kw in (("senza token", None, {"token": False}),
+                               ("spenta", DEFAULT_TOML + "[board]\nenabled = false\n", {}),
+                               ("non github.com", None, {"github": False})):
+            with self.subTest(name):
+                fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"], toml=toml)
+                r, row = self.started(fl, **kw)
+                self.assertIn("avviso: bacheche spente: dipendenze non controllate", r.lines)
+                self.assertEqual(self.sub_issue_reads(fl), [])
+                issue_reads = [c for c in fl.gh_calls() if c["argv"] == ["api", "repos/{owner}/{repo}/issues/9"]]
+                self.assertEqual(len(issue_reads), 1)
+                self.assert_null_slice_of(fl, row)
+
+    def test_start_spec_records_slice_of(self):
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed"), "me"])
+        _, row = self.started(fl)
+        self.assertEqual(self.slice_of(fl, row), {"v": 1, "mother": 3, "k": 3, "n": 3, "deps": [1, 2],
+                                                  "close_sent": False})
+        from tollgate_core import slicing
+        self.assertEqual(slicing.slice_info(fl.conn, row),
+                         {"slice_of": {"mother": 3, "k": 3, "n": 3}, "depends_on": [1, 2]})
+
+    def test_start_spec_records_max_n_of_siblings(self):
+        """F2 della revisione finale: dopo una riapprovazione da 3 a 5 fette le sotto-issue vecchie tengono la riga
+        `k/3`; la fetta 3 vecchia scrive n = 5, il massimo fra la sua riga e quelle delle sorelle (decisione 18)."""
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed"), "me",
+                             slice_row(24, 4, 5)])
+        _, row = self.started(fl)
+        self.assertEqual(self.slice_of(fl, row), {"v": 1, "mother": 3, "k": 3, "n": 5, "deps": [1, 2],
+                                                  "close_sent": False})
+
+    def test_start_without_spec_records_no_slice_of(self):
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"])
+        board_token(self)
+        sessions.note_cli_call(fl.ts.state, SESSION, str(fl.main), ["start", "9"], now=clock.now())
+        with mock.patch.dict(os.environ, fl.env()), \
+                mock.patch.object(flow_start, "repo_key", lambda url: BOARD_REPO):
+            r = flow_start.start(fl.ts.state, fl.main, 9, level=None, confirm=False, reopen_execution=False,
+                                 claude_dir=fl.home / ".claude", argv=["start", "9"])
+        self.assertEqual(r.code, flow_start.OK, r.lines)
+        self.assertIsNone(self.slice_of(fl, self.rows(fl)[0]))
+        self.assertEqual(self.sub_issue_reads(fl), [])
+
 
 class ProtectionTest(StartCase):
     """Protezione del ramo e Actions letti da `start` (9.3, 9.6, decisione 19)."""
@@ -1403,6 +1635,18 @@ class StartBoardTest(StartCase):
         self.assertEqual(payload["machine"], json.loads(machine))
         self.assertEqual([c for c in fl.gh_calls() if c["argv"][-1] == "graphql"], [])
         self.assertFalse([line for line in r.lines if "bacheca" in line], r.lines)
+
+    def test_claim_board_unexpected_error_is_a_note(self):
+        """Decisione 20 di C5: un errore qualunque della bacheca (qui un `KeyError`) è una nota,
+        mai un'interruzione di `start`: il lavoro è creato e `start` finisce `OK`."""
+        fl = self.make()
+        with mock.patch.object(flow_start.boards, "claim", side_effect=KeyError("scheda")):
+            r = self.start_here(fl)
+        self.assertEqual(r.code, flow_start.OK, r.lines)
+        self.assertEqual([w["issue"] for w in self.rows(fl)], [7])
+        # Minore 2 della revisione finale: il tipo dell'eccezione davanti (un `KeyError` da solo dice «'scheda'»).
+        self.assertTrue([line for line in r.lines if "bacheca non aggiornata: KeyError: 'scheda'" in line],
+                        r.lines)
 
     def test_start_new_work_no_fake_difference(self):
         """Un lavoro nuovo con la scheda: nello stesso svuotamento prima le scritture della scheda (che creano la

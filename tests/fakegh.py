@@ -109,6 +109,20 @@ quello dell'agente (`viewer`): senza, i due client sono lo stesso account.
 `graphql_errors` (`{operazione: [errori]}`) risponde a quel documento con HTTP 200 e quegli errori,
 senza eseguirlo; `assign_ignored` (`[login]`) fa ignorare in silenzio quei login a `POST assignees`.
 
+Le forme delle fette di C5 (mai viste da una sonda: dalle pagine ufficiali, il resto supposto). La madre di
+un'issue è il dato `parent` (il numero), scritto dal `POST` della sotto-issue in `open_issues` o messo dal test
+anche su un'issue di `issues`. Un numero sta in un solo deposito (in tutti e due le letture prendono `issues` e le
+`PATCH` cambiano `open_issues`); la madre di un test delle fette, con le sue sotto-issue, sta in `open_issues`.
+`GET …/issues/<n>` dà `parent_issue_url` (l'URL API della madre o `null`) e, per le righe di `open_issues`,
+`author_association` (`OWNER` se l'autore è `repository.owner`, o il `viewer` se manca, senza maiuscole; `NONE`
+altrimenti; le issue di `issues` lo dichiarano nei dati) e `state_reason`. `GET …/issues/<n>/parent` (forma
+`--include`, Task 9) dà 200 con l'issue madre, da `issues` o da `open_issues`, e 404 senza madre (supposto). La
+lettura del flusso `api repos/{owner}/{repo}/issues/<n>` legge `issues` e poi `open_issues`. `PATCH
+…/issues/<n>` conserva `state_reason` (uno sconosciuto dà 422). La lista del flusso `api --paginate
+repos/{owner}/{repo}/issues/<n>/sub_issues?per_page=100 --jq SUB_ISSUES_JQ` (Task 10) dà una riga JSON per
+sotto-issue di `open_issues`; i suoi guasti sono `api_status` e `network_down`. Il merge di una PR con la chiusura
+dell'issue di «Closes» è `tests.helpers.merge_pr_closing`, che riscrive il file dei dati.
+
 Ogni chiamata si registra in $TOLLGATE_FAKEGH_LOG (una riga JSON con `argv`, `cwd`, `auth`:
 `board` se `GH_TOKEN` è il dato `board_token`, `agent` altrimenti, mai il valore; e `inputs`, il
 contenuto dei file `--input`). Una risposta che manca dai dati esce con 1: un test che chiede
@@ -126,6 +140,7 @@ import time  # noqa: E402
 
 _COMMITS_STATUS = re.compile(r"^repos/[^/]+/[^/]+/commits/([^/]+)/status$")
 _ISSUE_REST = re.compile(r"^repos/[^/]+/[^/]+/issues/(\d+)$")
+_SUB_ISSUES_FLOW = re.compile(r"^repos/[^/]+/[^/]+/issues/(\d+)/sub_issues\?per_page=100$")
 _PR_COMMENTS = re.compile(r"^repos/[^/]+/[^/]+/issues/(\d+)/comments(\?.*)?$")
 _STATUS_POST = re.compile(r"^repos/[^/]+/[^/]+/statuses/([0-9a-f]{40})$")
 _STATUS_LIST = re.compile(r"^repos/[^/]+/[^/]+/commits/([0-9a-f]{40})/statuses(\?.*)?$")
@@ -434,6 +449,11 @@ SUB_ISSUE_REPEATED = ("An error occurred while adding the sub-issue to the paren
                       "duplicate sub-issues and Sub issue may only have one parent")
 BLOCKED_BY_REPEATED = ("An error occurred while adding the blocking issue to the issue. Validation failed: Target "
                        "issue has already been taken")
+# C5: il filtro della lista delle sotto-issue del flusso (Task 10, `gh.sub_issues`); un altro filtro esce con 1
+SUB_ISSUES_JQ = ".[] | {number, state, body, author: .user.login}"
+# `state_reason`: `completed` e `not_planned` dalla pagina ufficiale delle issue (fatti verificati), `duplicate` e
+# `reopened` supposti; un altro valore dà 422 (forma supposta)
+STATE_REASONS = ("completed", "not_planned", "duplicate", "reopened")
 
 
 def _ghqueries():
@@ -1116,13 +1136,55 @@ def _row_by_id(data, rid):
     return next((r for r in _rows(data) if r.get("id") == rid and rid is not None), None)
 
 
+def _owner(data):
+    """Il proprietario del repo: `repository.owner` se c'è, altrimenti il `viewer` dell'agente."""
+    return (data.get("repository") or {}).get("owner") or _viewer(data)["login"]
+
+
+def _issue_url(data, number):
+    """L'URL API di un'issue, come `parent_issue_url` (il nome del repo è quello degli `url` dei dati, `flow`)."""
+    return f"https://api.github.com/repos/{_owner(data)}/flow/issues/{number}"
+
+
 def _rest_issue(data, r):
+    """Una riga di `open_issues` come la REST: `parent_issue_url` dalla madre (il dato `parent`, scritto dal POST
+    della sotto-issue) o `null`; `author_association` `OWNER` se l'autore è il proprietario del repo (i login senza
+    maiuscole), `NONE` altrimenti (C5, decisione 11)."""
+    login = (r.get("user") or {}).get("login", _viewer(data)["login"])
     out = {"id": r.get("id"), "node_id": r.get("node_id"), "number": r["number"], "title": r.get("title", ""),
            "body": r.get("body", ""), "state": (r.get("state") or "open").lower(),
-           "user": {"login": (r.get("user") or {}).get("login", _viewer(data)["login"])},
+           "state_reason": r.get("state_reason"), "user": {"login": login},
+           "author_association": "OWNER" if login.lower() == str(_owner(data)).lower() else "NONE",
+           "parent_issue_url": _issue_url(data, r["parent"]) if r.get("parent") else None,
            "assignees": [{"login": x} for x in r.get("assignees") or []]}
     if r.get("pull_request"):
         out["pull_request"] = r["pull_request"]
+    return out
+
+
+def _stores(data, number):
+    """`(issue di issues, riga di open_issues)` del numero. Un numero dovrebbe stare in un solo deposito: in tutti e
+    due le letture prendono `issues` e le `PATCH` cambiano `open_issues`, e le due divergono. Non si rifiuta perché
+    test esistenti di `adopt` e `start` mettono la stessa issue nei due depositi."""
+    return (data.get("issues") or {}).get(str(number)), _row(data, number)
+
+
+def _raw_issue(data, number):
+    """L'issue `number` dei dati: prima `issues` (le issue del gate e del flusso, come prima), poi `open_issues`
+    (quelle create dalle operazioni). `None` se manca."""
+    gate, row = _stores(data, number)
+    return gate if gate is not None else row
+
+
+def _issue_any(data, number):
+    """L'issue `number` come la dà `GET …/issues/{n}`, prima da `issues`, poi da `open_issues`; `None` se manca.
+    Un'issue di `issues` esce com'è nei dati (`author_association` lo dichiara lei), con `parent_issue_url` dal
+    dato `parent`."""
+    gate, row = _stores(data, number)
+    if gate is None:
+        return None if row is None else _rest_issue(data, row)
+    out = {k: v for k, v in gate.items() if k != "parent"}
+    out.setdefault("parent_issue_url", _issue_url(data, gate["parent"]) if gate.get("parent") else None)
     return out
 
 
@@ -1148,12 +1210,22 @@ def _page(values, argv):
 
 
 def _r_issue_get(data, path, argv, v, body):
-    if v["number"] in (data.get("issues") or {}):        # le issue del gate, come prima
-        return _ok(argv, data["issues"][v["number"]])
-    row = _row(data, v["number"])
-    if row is None:
+    issue = _issue_any(data, v["number"])         # le issue del gate prima, come prima
+    if issue is None:
         _fail(f"issue {v['number']} assente dai dati")
-    return _reply(argv, 200, _rest_issue(data, row))
+    return _reply(argv, 200, issue)
+
+
+def _r_parent(data, path, argv, v, body):
+    """`GET …/issues/{n}/parent` (C5): 200 con l'issue madre, da `issues` o da `open_issues`; 404 se `n` non ha madre
+    o non c'è (supposto: la pagina ufficiale dà solo un 404 generico)."""
+    child = _raw_issue(data, v["number"])
+    if child is None or not child.get("parent"):
+        return _rest_error(argv, 404, "Not Found")
+    mother = _issue_any(data, child["parent"])
+    if mother is None:
+        _fail(f"issue madre {child['parent']} assente dai dati")
+    return _reply(argv, 200, mother)
 
 
 def _r_issue_create(data, path, argv, v, body):
@@ -1296,11 +1368,15 @@ def _r_comment_create(data, path, argv, v, body):
 
 
 def _r_set_state(data, path, argv, v, body, pull):
-    """`PATCH issues/<n>` e `PATCH pulls/<n>`: titolo, corpo e stato, quelli che il corpo dà."""
+    """`PATCH issues/<n>` e `PATCH pulls/<n>`: titolo, corpo e stato, quelli che il corpo dà; per un'issue anche
+    `state_reason` (C5, `issue_close`), che si conserva; uno sconosciuto dà 422, niente scritto."""
     row = _row(data, v["number"])
     if row is None or bool(row.get("pull_request")) != pull:
         return _rest_error(argv, 404, "Not Found")
-    for key in ("title", "body", "state"):
+    if not pull and "state_reason" in body and body["state_reason"] not in (*STATE_REASONS, None):
+        return _rest_error(argv, 422, "Validation Failed",
+                           [{"resource": "Issue", "code": "invalid", "field": "state_reason"}])
+    for key in ("title", "body", "state", *(() if pull else ("state_reason",))):
         if key in body:
             row[key] = body[key]
     _save(path, data)
@@ -1367,6 +1443,10 @@ _C4_PROBE_ROUTES = (
     ("POST", re.compile(r"pulls"), _r_pull_create),
     ("PATCH", re.compile(r"pulls/(?P<number>\d+)"), lambda *a: _r_set_state(*a, pull=True)),
 )
+# le forme di C5 che `ghqueries.REST` non ha: la madre di una sotto-issue, letta dal gate (Task 9)
+_C5_ROUTES = (
+    ("GET", re.compile(r"issues/(?P<number>\d+)/parent"), _r_parent),
+)
 
 
 def _template_re(template):
@@ -1388,7 +1468,7 @@ def _c4_rest(data, path_data, argv):
     method = _method(argv) or "GET"
     routes = [(meth, _template_re(t[len("repos/{owner}/{name}/"):]), _C4_REST_HANDLERS[name])
               for name, (meth, t) in _ghqueries().REST.items() if name in _C4_REST_HANDLERS]
-    for meth, rx, handler in (*routes, *_C4_PROBE_ROUTES):
+    for meth, rx, handler in (*routes, *_C4_PROBE_ROUTES, *_C5_ROUTES):
         hit = rx.fullmatch(m.group(1))
         if meth == method and hit:
             private = (data.get("repository") or {}).get("private", True)
@@ -1403,6 +1483,31 @@ def _c4_rest(data, path_data, argv):
                     body = json.load(f)
             return handler(data, path_data, argv, hit.groupdict(), body)
     return None
+
+
+def _flow_sub_issues(data, argv):
+    """La lista delle sotto-issue del flusso (Task 10): `api --paginate repos/{owner}/{repo}/issues/<n>/sub_issues?
+    per_page=100 --jq SUB_ISSUES_JQ`, una riga JSON per sotto-issue con la forma che il filtro produce (il filtro
+    non si valuta, come per le PR); senza `--paginate` solo la prima pagina, come GitHub. Le madri e le figlie
+    stanno in `open_issues`; una madre che non c'è dà 404. `None` per un'altra forma. I guasti per questa forma sono
+    `api_status` (chiave: il percorso) e `network_down`: le chiavi di `api_flaky`, `api_rate_limit` e `api_500_after`
+    si fanno con `argv[-1]`, che qui è il filtro, e con il percorso sono ignorate."""
+    m = next((m for a in argv[1:] if (m := _SUB_ISSUES_FLOW.match(a))), None)     # il percorso sta prima di --jq
+    if m is None:
+        return None
+    if _flag(argv, "--jq") != SUB_ISSUES_JQ:
+        _fail(f"api --paginate sub_issues vuole --jq '{SUB_ISSUES_JQ}'")
+    row = _row(data, m.group(1))
+    if row is None:
+        if m.group(1) in (data.get("issues") or {}):
+            _fail(f"le sotto-issue di {m.group(1)} si leggono solo da open_issues")
+        return _rest_error(argv, 404, "Not Found")
+    children = [c for c in (_row_by_id(data, i) for i in row.get("sub_issues") or []) if c]
+    for child in children if "--paginate" in argv else children[:MAX_PER_PAGE]:     # senza: la prima pagina
+        issue = _rest_issue(data, child)
+        print(json.dumps({"number": issue["number"], "state": issue["state"], "body": issue["body"],
+                          "author": issue["user"]["login"]}, separators=(",", ":")))
+    return 0
 
 
 def _fail(msg):
@@ -1473,6 +1578,8 @@ def _answer(data, path, argv):
     if argv[-1] == "graphql":
         return _graphql(data, path, argv)
     done = _c4_rest(data, path, argv)
+    if done is None:
+        done = _flow_sub_issues(data, argv)
     if done is not None:
         return done
     if _method(argv) in ("POST", "PATCH", "PUT"):
@@ -1510,7 +1617,7 @@ def _answer(data, path, argv):
         return _ok(argv, pull)
     m = _ISSUE_REST.match(argv[-1])
     if m:
-        issue = (data.get("issues") or {}).get(m.group(1))
+        issue = _issue_any(data, m.group(1))     # anche le issue create dalle operazioni (C5, Task 10)
         if issue is None:
             _fail(f"issue {m.group(1)} assente dai dati")
         return _ok(argv, issue)

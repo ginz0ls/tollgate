@@ -13,7 +13,7 @@ from pathlib import Path
 
 from tollgate_analysis import (approvals, auditrules, brief as briefs, profiles as prof,
                                specdoc, worksize)
-from tollgate_core import audits, clock, config, db, git, phases, scope, sizes, subagents
+from tollgate_core import audits, clock, config, db, git, phases, scope, sizes, slicing, subagents
 from tollgate_core.paths import program_command
 
 from . import audit, l2tree
@@ -149,6 +149,61 @@ def _issue_proposal(spec_path: str, text: str, slices: int) -> list[str]:
             "questa fetta, avvia ciascuna con il comando dell'ultima riga del recinto."]
 
 
+def _start_fence(spec_path: str) -> list[str]:
+    """Il comando che avvia le altre fette, nel recinto marcato come dato: il percorso della spec
+    viene dal ramo e non esce dal recinto (Review Focus 3)."""
+    body = f'/tollgate:start #<numero> --spec "{spec_path}"'
+    fence = briefs.fence(body)
+    return [briefs.DATA_NOTE, fence, body, fence]
+
+
+def _removed_lines(issue: int, removed) -> list[str]:
+    """Le fette oltre il nuovo n (decisione 14): restano su GitHub, le chiude l'utente."""
+    out = []
+    for k, number in removed:
+        if number is not None:
+            out.append(f"fetta {k} tolta: la sotto-issue #{number} resta aperta, chiudila tu se non "
+                       "serve")
+        else:
+            out.append(f"fetta {k} tolta: la sua sotto-issue non è ancora su GitHub; tollgate la "
+                       f"creerà lo stesso, non collegata a #{issue}: la trovi fra le issue aperte "
+                       "del repo e la chiudi tu se non serve")
+    return out
+
+
+def _slice_lines(conn, state, cfg, work, spec_path: str, text: str, slices: int,
+                 entries, now, session) -> list[str]:
+    """Le sotto-issue delle fette (decisioni 14, 16, 21): il produttore gira sempre, fuori da ogni
+    transazione; un suo errore è una riga d'avviso con la proposta a testo del nucleo, e
+    l'approvazione resta valida. Titoli e percorso della spec solo dentro i recinti."""
+    proposal = _issue_proposal(spec_path, text, slices) if slices > 1 else []
+    try:
+        result = slicing.plan_slices(conn, state, cfg, work, spec_path=spec_path, entries=entries,
+                                     now=now, session=session)
+    except Exception as e:
+        return [f"sotto-issue non messe in coda: {str(e) or type(e).__name__}", *proposal]
+    if result.outcome == "off":
+        return proposal
+    if result.outcome == "not_mother":
+        info = slicing.slice_info(conn, work)
+        mother = info["slice_of"] if info is not None else None
+        if mother is not None and mother["mother"] is not None:
+            return [f"questo lavoro è la fetta {mother['k']} di #{mother['mother']}: le fette nuove "
+                    f"le pianifica la madre #{mother['mother']} con una nuova approvazione"]
+        return ["questo lavoro è partito come fetta: tollgate non crea sotto-issue", *proposal]
+    out = []
+    if slices > 1:
+        head = (f"sotto-issue delle fette in coda: {result.queued}" if result.queued
+                else "nessuna sotto-issue nuova da creare")
+        out += ["", f"{head} (le crea tollgate su GitHub; "
+                    "`/tollgate:board status` per vederle). Dopo il merge di questa fetta avvia ogni "
+                    "altra fetta con il comando qui sotto, al posto di #<numero> la sua sotto-issue "
+                    f"(i numeri li trovi sotto l'issue #{work['issue']})", *_start_fence(spec_path)]
+    # Senza n: la voce `issue` è `keep`, il titolo su GitHub resta quello della prima creazione.
+    out += [f"fetta {k}: titolo di ripiego, senza il titolo della spec" for k in result.fallback]
+    return out + _removed_lines(work["issue"], result.removed)
+
+
 def approve_spec(conn, state, work, act, args, now, session) -> str:
     wt = _check_ready(conn, work, "spec_audit", "approve spec")
     spec_path = work["spec_path"]
@@ -156,6 +211,11 @@ def approve_spec(conn, state, work, act, args, now, session) -> str:
         raise Refused(f"nessuna spec registrata: lancia {_program()} audit prepare")
     cfg = _cfg(state, work)
     blob, text = _committed(wt, spec_path, "la spec")
+    try:        # decisione 3 di C5: la forma delle fette, prima di scrivere l'approvazione
+        entries = specdoc.slice_entries(text)
+    except specdoc.SliceFormatError as e:
+        raise Refused(f"{e}: correggi `## Fette previste` e rilancia {_program()} audit "
+                      "prepare") from e
     slices = specdoc.slices(text)
     got = _target_slices(act)
     if got != slices:
@@ -183,8 +243,7 @@ def approve_spec(conn, state, work, act, args, now, session) -> str:
     phases.set_phase(conn, state, work["id"], "plan", "approve_spec", now=now, session=session)
     out = [f"spec approvata ({slices} fette): {rel} scritto, fase plan "
            f"(avversariale: {adversarial}, lenti: {lens})"]
-    if slices > 1:
-        out += _issue_proposal(spec_path, text, slices)
+    out += _slice_lines(conn, state, cfg, work, spec_path, text, slices, entries, now, session)
     out.append(size_line)
     out.append(f"Committa {rel} con i report, poi scrivi il piano.")
     return "\n".join(out)
