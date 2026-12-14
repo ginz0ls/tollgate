@@ -196,3 +196,7 @@ Nota: stato dopo il merge nel piano principale, commit 545d8ef su main (senza pu
 Nota: il rapporto del merge dice «Senza parentesi una fetta aspetta solo la fetta 1»: vale solo quando almeno una riga ha una parentesi (regola mista, decisione 2); senza nessuna parentesi ogni fetta aspetta la precedente. Corretto nel rapporto di chiusura.
 Chiusura di C5: consegnata
 Fermata aperta: worktree
+CI di main: verde su 6e1b86c24cf9cbbce1441167ac615a36ccb9d816
+Nota: fermati rev-finale-4, fix-finale, rerev-finale
+Subagenti: nessuno in corso
+Fermata chiusa: worktree — rimuovi worktree e ramo
