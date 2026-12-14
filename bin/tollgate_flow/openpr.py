@@ -268,7 +268,8 @@ def _slice_target(conn, state, work, cfg, main, warnings: list[str], *, now,
                   session) -> slicing.SliceTarget | None:
     """Il bersaglio della PR (C5, decisione 7), ricalcolato a ogni `open-pr`: prima `advance` per il
     repo del lavoro (un suo errore è un avviso), poi `slicing.pr_target`. Con `fallback` la PR
-    chiude l'issue del lavoro e lo dice tra gli avvisi; con la fetta 1 `ready` avvisa se il gate
+    chiude l'issue del lavoro e lo dice tra gli avvisi (con il piano o `slice_of:` illeggibile un
+    avviso a parte, che non nomina la fetta 1); con la fetta 1 `ready` avvisa se il gate
     del ramo predefinito non è alla versione del plugin (decisione 13). `pending` lo rifiuta il
     chiamante. `None` fuori dalle fette."""
     try:
@@ -278,7 +279,10 @@ def _slice_target(conn, state, work, cfg, main, warnings: list[str], *, now,
     target = slicing.pr_target(conn, state, cfg, work)
     if target is None:
         return None
-    if target.state == "fallback":
+    if target.state == "fallback" and target.k is None:      # piano o `slice_of:` illeggibile
+        warnings.append("avviso: dati delle fette illeggibili nello stato locale: la PR chiude "
+                        f"l'issue #{work['issue']}")
+    elif target.state == "fallback":
         warnings.append("avviso: sotto-issue della fetta 1 non disponibile: la PR chiude l'issue "
                         f"#{work['issue']}")
     elif target.state == "ready" and target.k == 1:

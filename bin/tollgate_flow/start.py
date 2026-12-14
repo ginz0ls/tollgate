@@ -81,7 +81,7 @@ def claim_board(conn, state, cfg, work: int, *, now, session, notes: list[str]) 
     try:
         boards.claim(conn, state, cfg, phases.get_work(conn, work), now=now, session=session)
     except Exception as e:      # la bacheca non ferma mai `start` né `adopt`
-        notes.append(f"bacheca non aggiornata: {e}")
+        notes.append(f"bacheca non aggiornata: {type(e).__name__}: {e}")
 
 
 def _refuse(*reasons: str) -> StartResult:

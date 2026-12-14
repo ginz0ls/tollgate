@@ -936,6 +936,10 @@ class SliceTest(VerdictBase):
             "PR normale": self.pr_body(),
             "PR normale con slice": f"Closes #{ISSUE}\n" + prblock.render(self.lab.block(
                 slice={"issue": ISSUE, "parent": ISSUE, "k": 1, "n": 2})),
+            # minore 32 della revisione finale (M4 del Task 9): la forma vera di una fetta k > 1, ramo e «Closes»
+            # della sua issue e la madre diversa: la regola del nucleo, nessuna lettura della madre
+            "fetta k > 1, madre diversa": f"Closes #{ISSUE}\n" + prblock.render(self.lab.block(
+                slice={"issue": ISSUE, "parent": 3, "k": 2, "n": 3})),
             "senza blocco": f"Closes #{self.CHILD}\n",
             "blocco che mente sull'issue": self.slice_body({"issue": 13, "parent": ISSUE}),
             "blocco che mente sulla madre": self.slice_body({"issue": self.CHILD, "parent": 3}),
@@ -950,6 +954,7 @@ class SliceTest(VerdictBase):
                 self.assertEqual(self.parent_calls(), [])
                 reads = [a for a in self.calls() if f"repos/{SLUG}/issues/{self.CHILD}" in a]
                 self.assertEqual(reads, [])
+                self.assertEqual([a for a in self.calls() if f"repos/{SLUG}/issues/3" in a], [])
                 self.assertNotEqual(self.statuses()["tollgate/verdict"]["state"], "error")
 
 

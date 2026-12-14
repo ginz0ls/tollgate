@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -8,7 +9,7 @@ from tests.helpers import board_token
 from tests.test_finishcheck import TOML as FINISH_TOML
 from tests.test_actapply import ApplyCase
 from tollgate_analysis import approvals, brief as briefs
-from tollgate_core import audits, config, ghqueue, phases, scope, slicing, subagents, tasks, violations
+from tollgate_core import audits, boardtoken, config, ghqueue, phases, scope, slicing, subagents, tasks, violations
 from tollgate_flow import actapply, audit, l2acts
 
 ADV, LENS, PLAN_ADV = "spec-adversarial", "spec-lens", "plan-adversarial"
@@ -587,6 +588,10 @@ class ApproveSpecSlicesTest(L2Case):
                 if isinstance(effect, Exception):
                     with mock.patch.object(slicing, "plan_slices", side_effect=effect):
                         msg = self.approve("spec 3")
+                elif effect == "off":           # il token dei casi di prima resta nell'ambiente fino alla fine
+                    with mock.patch.dict(os.environ):
+                        os.environ.pop(boardtoken.TOKEN_ENV, None)
+                        msg = self.approve("spec 3")
                 else:
                     msg = self.approve("spec 3")
                 outside, inside = fenced(msg)
@@ -594,6 +599,16 @@ class ApproveSpecSlicesTest(L2Case):
                     self.assertNotIn(value, outside)
                 if effect != (5, 2, 3):
                     self.assertIn(SPEC, inside)
+                # Minori 22 e 23 della revisione finale: ogni caso è passato dal ramo che nomina.
+                if effect == "off":
+                    self.assertEqual(self.issues(), [])
+                    self.assertIsNone(self.plan_meta())
+                    self.assertNotIn("sotto-issue", outside)
+                elif effect == (None, None, None):
+                    self.assertIn("questo lavoro è partito come fetta: tollgate non crea sotto-issue", outside)
+                elif effect == (5, 2, 3):
+                    self.assertIn("questo lavoro è la fetta 2 di #5: le fette nuove le pianifica la madre #5 con una "
+                                  "nuova approvazione", outside)
                 if effect is None:
                     # Rilievo M1: la fetta col titolo rifiutato lo dice, senza n (il titolo su GitHub resta quello
                     # della prima creazione).

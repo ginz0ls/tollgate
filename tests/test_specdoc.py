@@ -132,6 +132,14 @@ class SliceEntriesTest(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 1.0)
         self.assertEqual(titles[1], spaced[3:])
         self.assertEqual(entries[1].title, spaced[3:])
+        # Minore 6 della revisione finale: un titolo `##` con molti spazi in mezzo resta lineare, e uno con spazi
+        # in fondo vale ancora come la sua sezione.
+        heading = "## a" + " " * 30000 + "b\n"
+        start = time.monotonic()
+        self.assertEqual(specdoc.slices(heading * 3 + _fette("1. A", "2. B")), 2)
+        trailing = _fette("1. A", "2. B").replace("previste\n", "previste" + " " * 30000 + "\n", 1)
+        self.assertEqual(specdoc.slices(trailing), 2)
+        self.assertLess(time.monotonic() - start, 1.0)
 
     def test_slice_deps_chain_without_annotations(self):
         entries = specdoc.slice_entries(_fette("1. A", "2. B", "3. C", "4. D"))

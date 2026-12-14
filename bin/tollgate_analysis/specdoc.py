@@ -9,9 +9,9 @@ from .plan import _Fences
 SLICES_SECTION = "Fette previste"
 PITCH_SECTIONS = ("Tane di coniglio", "Cosa non fare")
 MAX_SLICES = 100  # sotto-issue per issue: limite di GitHub
-_H2 = re.compile(r"^## (.+?)\s*$")
-# Il titolo si ripulisce con `rstrip` e non con un `\s*$` dopo un `.*?`, che su una lunga
-# serie di spazi nel titolo sarebbe quadratico.
+_H2 = re.compile(r"^## (.+)$")
+# Il titolo (della sezione come della fetta) si ripulisce con `rstrip` e non con un `\s*$`
+# dopo un `.*?`, che su una lunga serie di spazi nel titolo sarebbe quadratico.
 _ITEM = re.compile(r"^(\d+)\.\s+(\S.*)$")
 # L'annotazione «(dopo a, b)» in fondo al titolo: «dopo», spazi liberi e una cifra; il
 # contenuto si convalida dopo. Nessuna ripetizione annidata: `[^()]*` si ferma alla
@@ -30,7 +30,7 @@ def _sections(text: str) -> list[tuple[str, list[str]]]:
             continue
         m = _H2.match(line)
         if m:
-            out.append((m.group(1), []))
+            out.append((m.group(1).rstrip(), []))
         elif out:
             out[-1][1].append(line)
     return out

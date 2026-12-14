@@ -934,6 +934,15 @@ class StartSpecTest(StartCase):
         self.assertEqual(slicing.slice_info(fl.conn, row),
                          {"slice_of": {"mother": 3, "k": 3, "n": 3}, "depends_on": [1, 2]})
 
+    def test_start_spec_records_max_n_of_siblings(self):
+        """F2 della revisione finale: dopo una riapprovazione da 3 a 5 fette le sotto-issue vecchie tengono la riga
+        `k/3`; la fetta 3 vecchia scrive n = 5, il massimo fra la sua riga e quelle delle sorelle (decisione 18)."""
+        fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3, state="closed"), "me",
+                             slice_row(24, 4, 5)])
+        _, row = self.started(fl)
+        self.assertEqual(self.slice_of(fl, row), {"v": 1, "mother": 3, "k": 3, "n": 5, "deps": [1, 2],
+                                                  "close_sent": False})
+
     def test_start_without_spec_records_no_slice_of(self):
         fl = self.slice_lab([slice_row(21, 1, 3, state="closed"), slice_row(22, 2, 3), "me"])
         board_token(self)
@@ -1635,7 +1644,8 @@ class StartBoardTest(StartCase):
             r = self.start_here(fl)
         self.assertEqual(r.code, flow_start.OK, r.lines)
         self.assertEqual([w["issue"] for w in self.rows(fl)], [7])
-        self.assertTrue([line for line in r.lines if "bacheca non aggiornata: " in line],
+        # Minore 2 della revisione finale: il tipo dell'eccezione davanti (un `KeyError` da solo dice «'scheda'»).
+        self.assertTrue([line for line in r.lines if "bacheca non aggiornata: KeyError: 'scheda'" in line],
                         r.lines)
 
     def test_start_new_work_no_fake_difference(self):

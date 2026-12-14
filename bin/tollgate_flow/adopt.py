@@ -421,8 +421,10 @@ def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: 
     piano ricostruito (`record_plan_from_github` rifiuta da sé un piano locale già scritto).
     Un'approvazione della spec di un'altra issue senza fetta riconosciuta dà `slice_of:` a madre
     nulla, anche dopo un errore (decisioni 4 e 16: la chiave impedisce che il lavoro pianifichi
-    fette). Un errore è un avviso: il lavoro c'è già e l'adozione non cambia esito (D10). Negli
-    avvisi solo numeri."""
+    fette). Un errore è un avviso: il lavoro c'è già e l'adozione non cambia esito (D10). Gli
+    avvisi del riconoscimento hanno solo numeri; quello di un errore porta il testo
+    dell'eccezione. Una spec che non si legge (`GitError`, `OSError`) non toglie la madre a una
+    fetta riconosciuta: le dipendenze sono la sola fetta 1, con un avviso."""
     foreign = ev.spec_header is not None and not ev.spec_own
     spec_path = _safe_rel(ev.spec_header.get("path")) if ev.spec_header else None
     try:
@@ -441,7 +443,12 @@ def _slices(state, conn, main: Path, cfg, key: str, work: int, issue: int, sha: 
                             f"(collegala sotto l'issue #{rec.mother} con /tollgate:board retry e "
                             "/tollgate:board sync, oppure a mano su GitHub)")
         if rec.status == "slice":
-            text = git.text_at(main, sha, spec_path) if spec_path else None
+            try:
+                text = git.text_at(main, sha, spec_path) if spec_path else None
+            except (git.GitError, OSError):
+                text = None
+                warnings.append(f"la spec non si legge per le dipendenze: per la fetta {rec.k} vale "
+                                "la sola fetta 1")
             deps, _ = slicegh.spec_deps(text, rec.k)
             slicing.record_slice_of(conn, work, mother=rec.mother, k=rec.k, n=rec.n, deps=deps)
             lines.append(f"fetta {rec.k} di {rec.n} di #{rec.mother}, riconosciuta da GitHub")

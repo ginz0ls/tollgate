@@ -972,6 +972,7 @@ PENDING_S1 = ("rifiuto: la sotto-issue della fetta 1 non è ancora su GitHub: la
               "sync e riprova; se GitHub non risponde, `board token remove` spegne la coda e la PR "
               "chiuderà l'issue #7")
 FALLBACK = "avviso: sotto-issue della fetta 1 non disponibile: la PR chiude l'issue #7"
+UNREADABLE = "avviso: dati delle fette illeggibili nello stato locale: la PR chiude l'issue #7"
 
 
 def github_row(number):
@@ -1038,14 +1039,22 @@ class SliceCase(OpenCase):
         return [r[0] for r in fl.conn.execute("SELECT state FROM gh_queue WHERE kind = ? "
                                               "ORDER BY id", (kind,))]
 
-    def assert_fallback(self, fl):
+    def assert_fallback(self, fl, warning=FALLBACK):
         r, body, block = self.opened(fl)
         self.assertEqual(body.splitlines()[0], "Closes #7")
         self.assertIsNone(block["slice"])
-        self.assertIn(FALLBACK, r.lines)
-        self.assertIn(FALLBACK.removeprefix("avviso: "), body)
+        self.assertIn(warning, r.lines)
+        self.assertIn(warning.removeprefix("avviso: "), body)
         self.assertNotIn("init --update", " ".join(r.lines))
         return r
+
+    def old_gate(self, fl):
+        """Il gate del ramo predefinito a una versione vecchia (`origin/main`)."""
+        fl.git("config", "user.name", "t")
+        fl.git("config", "user.email", "t@example.com")
+        (fl.main / ".github" / "tollgate" / "VERSION").write_text("0.0.1\n")
+        fl.git("commit", "-qam", "gate vecchio")
+        fl.git("push", "-q", "origin", "main")
 
 
 class SlicePrTest(SliceCase):
@@ -1069,9 +1078,20 @@ class SlicePrTest(SliceCase):
         blocco dice la madre; nessun avviso sul gate (solo la fetta 1)."""
         fl = self.slice_lab()
         slicing.record_slice_of(fl.conn, fl.work, mother=5, k=2, n=3, deps=(1,))
+        self.old_gate(fl)       # minore 27 della revisione finale: il gate vecchio non conta per k > 1
         r, body, block = self.opened(fl)
         self.assertEqual(body.splitlines()[0], "Closes #7")
         self.assertEqual(block["slice"], {"issue": 7, "parent": 5, "k": 2, "n": 3})
+        self.assertNotIn(FALLBACK, r.lines)
+        self.assertNotIn("init --update", " ".join(r.lines))
+
+    def test_open_pr_unreadable_slice_of_does_not_name_slice_one(self):
+        """Minore 26 della revisione finale: una fetta k > 1 con `slice_of:` illeggibile chiude la sua issue, e
+        l'avviso non parla della fetta 1."""
+        fl = self.slice_lab()
+        fl.conn.execute("INSERT INTO meta (key, value) VALUES (?, ?)", (f"{slicing.OF_PREFIX}{fl.work}", "{"))
+        fl.conn.commit()
+        r = self.assert_fallback(fl, UNREADABLE)
         self.assertNotIn(FALLBACK, r.lines)
 
     def test_open_pr_refuses_while_s1_pending(self):
@@ -1096,6 +1116,7 @@ class SlicePrTest(SliceCase):
         fl = self.slice_lab()
         self.ready(fl)
         os.environ.pop(boardtoken.TOKEN_ENV)        # il token tolto dopo l'approvazione
+        self.old_gate(fl)       # minore 27: niente avviso del gate fuori dalla fetta 1 pronta
         self.assert_fallback(fl)
 
     def test_open_pr_falls_back_when_queue_off_while_pending(self):
@@ -1143,11 +1164,7 @@ class SlicePrTest(SliceCase):
     def test_open_pr_warns_old_gate_for_slice_pr(self):
         fl = self.slice_lab()
         issues = self.ready(fl)
-        fl.git("config", "user.name", "t")
-        fl.git("config", "user.email", "t@example.com")
-        (fl.main / ".github" / "tollgate" / "VERSION").write_text("0.0.1\n")
-        fl.git("commit", "-qam", "gate vecchio")
-        fl.git("push", "-q", "origin", "main")
+        self.old_gate(fl)
         r, body, block = self.opened(fl)
         warning = (f"avviso: il gate su origin/main è alla versione 0.0.1, il plugin alla "
                    f"{VERSION}: lancia /tollgate:init --update")
@@ -1160,7 +1177,7 @@ class SlicePrTest(SliceCase):
         fl.conn.execute("INSERT INTO meta (key, value) VALUES (?, ?)",
                         (f"{slicing.PLAN_PREFIX}{fl.work}", "{"))
         fl.conn.commit()
-        r = self.assert_fallback(fl)        # piano locale illeggibile: la madre
+        r = self.assert_fallback(fl, UNREADABLE)        # piano locale illeggibile: la madre
         self.assertTrue(any(x.startswith("avviso: fette non aggiornate: ")
                             and f"meta.{slicing.PLAN_PREFIX}{fl.work}" in x for x in r.lines),
                         r.lines)

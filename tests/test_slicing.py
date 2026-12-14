@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from tests.helpers import BIN, TempState, board_token
-from tollgate_analysis import outbound
+from tollgate_analysis import outbound, specdoc
 from tollgate_analysis.specdoc import SliceEntry
 from tollgate_core import boards, boardtoken, clock, config, db, events, ghqueue, phases, slicing
 
@@ -441,6 +441,24 @@ class AdvanceTest(SliceCase):
         self.assertEqual((after["linked"], after["blocked"], after["issues"]), ([], [], {}))
         self.assertEqual(self.rows("sub_issue") + self.rows("blocked_by"), [])
 
+    def test_advance_does_not_overwrite_concurrent_reapproval(self):
+        # F1 della revisione finale: l'`advance` di un altro hook ha letto il piano a 2 fette prima che una
+        # riapprovazione a 4 fette prendesse il lucchetto; dentro la transazione rilegge e calcola su ciò che trova.
+        self.plan(entries("A", "B"))
+        self.created(1, 11)
+        self.created(2, 12)
+        stale = slicing._plans(self.conn, REPO)
+        self.assertEqual(self.plan(entries("A", "B", "C", "D")), slicing.PlanResult("queued", 2, (), ()))
+        with mock.patch.object(slicing, "_plans", return_value=stale):
+            self.advance()
+        plan = self.plan_meta()
+        self.assertEqual((plan["n"], plan["complete"]), (4, False))
+        self.created(3, 13)
+        self.created(4, 14)
+        self.advance()
+        self.assertEqual(self.payloads("sub_issue"), [{"parent": N, "child": 10 + k} for k in range(1, 5)])
+        self.assertEqual((self.plan_meta()["n"], self.plan_meta()["complete"]), (4, True))
+
     def test_advance_only_plans_of_the_repo(self):
         other = phases.create_work(self.conn, repo_key="github.com/prova/altro", issue=9, level="L2", now=T0)
         self.plan(entries("A", "B"))
@@ -521,6 +539,21 @@ class ParentCloseTest(SliceCase):
         self.assertEqual((plan["close_sent"], plan["complete"]), (True, True))
         self.assertEqual(self.advance(), 0)
         self.assertEqual(len(self.rows("parent_close")), 1)
+
+    def test_parent_close_rereads_the_key_under_the_lock(self):
+        # F1: la riga del lavoro chiuso letta prima di una riapprovazione a 4 fette non riscrive il piano a 2.
+        self.plan(entries("A", "B"))
+        self.created(1, 11)
+        self.created(2, 12)
+        self.advance()
+        self.merged()
+        stale = slicing._closed_slices(self.conn, REPO)
+        self.plan(entries("A", "B", "C", "D"))
+        with mock.patch.object(slicing, "_closed_slices", return_value=stale):
+            self.assertEqual(self.advance(), 1)
+        self.assertEqual(self.closes(), [(N, self.work, {"issue": N, "child": 11, "n": 4})])
+        plan = self.plan_meta()
+        self.assertEqual((plan["n"], plan["close_sent"], plan["complete"]), (4, True, False))
 
     def test_merge_of_slice_without_s1_queues_nothing(self):
         # S1 non ancora nota (voce in coda), poi finita senza numero: nessuna voce, `close_sent` resta falso.
@@ -664,6 +697,28 @@ class PrTargetTest(SliceCase):
         self.set_meta(f"{slicing.PLAN_PREFIX}{self.work}", {"v": 1, "n": "tre"})
         self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
 
+    def test_deeply_nested_meta_is_unreadable(self):
+        # Minore 41: un JSON annidato a fondo fa sollevare `RecursionError` a `json.loads`; chi legge soltanto non
+        # solleva (decisione 4), chi scrive dà `DbError` con il nome della chiave.
+        deep = "[" * 200000
+        plan_key, of_key = f"{slicing.PLAN_PREFIX}{self.work}", f"{slicing.OF_PREFIX}{self.work}"
+        self.set_meta(plan_key, deep)
+        self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+        self.assertIsNone(slicing.slice_info(self.conn, self.row()))
+        self.assertIsNone(slicing.first_issue(self.conn, self.row()))
+        for call in (self.advance, lambda: slicing.pending_cards(self.conn, REPO),
+                     lambda: slicing.mark_cards(self.conn, self.work, [2])):
+            with self.assertRaises(db.DbError) as caught:
+                call()
+            self.assertIn(plan_key, str(caught.exception))
+        self.conn.execute("DELETE FROM meta WHERE key = ?", (plan_key,))
+        self.set_meta(of_key, deep)
+        self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+        self.assertIsNone(slicing.slice_info(self.conn, self.row()))
+        with self.assertRaises(db.DbError) as caught:
+            slicing.record_slice_of(self.conn, self.work, mother=3, k=2, n=4, deps=(1,))
+        self.assertIn(of_key, str(caught.exception))
+
     def test_odd_keys_are_unreadable(self):
         # Rilievo 1: cifre che `int()` rifiuta (`²`) o troppe cifre: chi legge non solleva, chi scrive dà `DbError`.
         key = f"{slicing.PLAN_PREFIX}{self.work}"
@@ -721,6 +776,19 @@ class CardsAndInfoTest(SliceCase):
         self.assertEqual(slicing.pending_cards(self.conn, REPO), [])
         self.assertEqual(self.plan_meta()["cards"], [2, 3, 4])
         self.assertEqual(slicing.pending_cards(self.conn, "github.com/prova/altro"), [])
+
+    def test_pending_cards_keeps_concurrent_marks(self):
+        # F1: le schede segnate da un altro giro tra la lettura e la scrittura restano in `cards`.
+        self.plan(entries("A", "B", "C", "D"))
+        for k in (1, 2, 3, 4):
+            self.created(k, 10 + k)
+        self.advance()
+        phases.create_work(self.conn, repo_key=REPO, issue=13, level="L1", now=T0)
+        stale = slicing._plans(self.conn, REPO)
+        slicing.mark_cards(self.conn, self.work, [2])
+        with mock.patch.object(slicing, "_plans", return_value=stale):
+            slicing.pending_cards(self.conn, REPO)
+        self.assertEqual(self.plan_meta()["cards"], [2, 3])
 
     def test_first_issue(self):
         self.assertIsNone(slicing.first_issue(self.conn, self.row()))
@@ -793,6 +861,14 @@ class CardsAndInfoTest(SliceCase):
         fresh = phases.create_work(self.conn, repo_key=REPO, issue=10, level="L2", now=T0)
         with self.assertRaises(ValueError):
             slicing.record_plan_from_github(self.conn, self.row(fresh), n=2, issues={3: 13}, deps=None, spec=None)
+        # Minore 16: n oltre `MAX_SLICES` farebbe un piano che la lettura rifiuta per sempre: si rifiuta subito.
+        with self.assertRaises(ValueError):
+            slicing.record_plan_from_github(self.conn, self.row(fresh), n=specdoc.MAX_SLICES + 1, issues={1: 11},
+                                            deps=None, spec=None)
+        self.assertIsNone(self.plan_meta(fresh))
+        slicing.record_plan_from_github(self.conn, self.row(fresh), n=specdoc.MAX_SLICES, issues={1: 11},
+                                        deps=None, spec=None)
+        self.assertEqual(self.plan_meta(fresh)["n"], specdoc.MAX_SLICES)
 
     def test_bad_meta_is_db_error_for_writers(self):
         key = f"{slicing.PLAN_PREFIX}{self.work}"

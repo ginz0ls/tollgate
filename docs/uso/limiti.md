@@ -131,9 +131,10 @@ tollgate chiude la madre quando vede il merge di una fetta e trova tutte le sott
 - nessun comando vede il merge dell'ultima fetta: il merge lo nota solo `/tollgate:start` in ripresa, `finish check`, `finish open-pr` o `/tollgate:sync` di quel lavoro;
 - una sotto-issue si chiude dopo l'ultimo merge, per esempio una fetta tolta che chiudi a mano più tardi: la chiusura la controlla il merge di una fetta, e non ne arrivano altri;
 - una fetta dalla 2 in poi non è mai stata creata su GitHub (la sua creazione è fallita e l'hai abbandonata): le sotto-issue di tollgate sono meno di n;
-- una fetta avviata senza `--spec`: `start` non la registra come fetta, e al suo merge nessuno controlla la madre;
+- una fetta avviata senza `--spec`: `start` non la registra come fetta, e se è l'ultima a essere unita nessuno controlla la madre;
 - una fetta partita senza token, o con GitHub che non l'ha riconosciuta: il lavoro non sa di quale madre è fetta, e se è l'ultima a essere unita nessuno controlla la madre;
-- la PR della fetta 1 è caduta sul ripiego `Closes #N`: chiude la madre subito, ma la sotto-issue della fetta 1 resta aperta e va chiusa a mano.
+- la PR della fetta 1 è caduta sul ripiego `Closes #N`: chiude la madre subito, ma la sotto-issue della fetta 1 resta aperta e va chiusa a mano;
+- il lavoro madre adottato con `/tollgate:adopt` prima che le sue sotto-issue esistano su GitHub (per esempio su un altro computer, mentre la loro creazione è ancora in coda o ferma): il lavoro non sa di avere fette e nessun comando glielo dice più tardi, così la sua PR scrive `Closes #N` senza l'avviso del ripiego; al merge chiude la madre, e le sotto-issue restano aperte da chiudere a mano.
 
 Una sotto-issue chiusa a mano, senza merge, conta come unita: per le dipendenze e per la chiusura della madre. Se chiudi la madre a mano prima del merge della fetta 1, la PR della fetta 1 è rossa per `issue_invalid`: riaprila.
 

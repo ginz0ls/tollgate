@@ -253,7 +253,7 @@ class RemoveTest(BoardCase):
         self.assertEqual(self.out.getvalue(), "")
         self.assertTrue(self.path.exists())
         # Decisione 20 di C5: la conferma è `sì` o `si` (`test_confirm_accepts_si_without_accent`).
-        for answer in ("no", "", EOFError()):
+        for answer in ("no", "", "s", "sii", "yes", EOFError()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -744,7 +744,7 @@ class TelegramTest(TelegramCase):
         self.assertIn("serve un terminale", self.err.getvalue())
         self.assertIn("board telegram remove", self.err.getvalue())
         self.assertEqual(self.out.getvalue(), "")
-        for answer in ("no", "", EOFError(), KeyboardInterrupt()):
+        for answer in ("no", "", "s", "sii", "yes", EOFError(), KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.remove(answer), 1)
@@ -863,7 +863,7 @@ class TelegramChatTest(TelegramCase):
         self.use_fake([_update(1, text="vecchio", first_name="Ada"),
                        _update(2, text=text, first_name=name, last_name=last, username=username)])
         # un'altra risposta: non salva e non manda niente
-        for answer in ("no", "", EOFError(), KeyboardInterrupt()):
+        for answer in ("no", "", "s", "sii", "yes", EOFError(), KeyboardInterrupt()):
             with self.subTest(answer=answer):
                 self.reset()
                 self.assertEqual(self.chat(answer), 1)

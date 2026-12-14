@@ -18,7 +18,7 @@ import json
 from dataclasses import dataclass
 
 from tollgate_analysis import outbound
-from tollgate_analysis.specdoc import SliceEntry, slice_deps
+from tollgate_analysis.specdoc import MAX_SLICES, SliceEntry, slice_deps
 
 from . import boardtoken, ghqueue
 from .db import DbError, load_json, tx
@@ -354,21 +354,37 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
     collegamento `sub_issue` (N, Sk) appena Sk è noto (`linked`), la dipendenza `blocked_by` (Sk, Sj) appena Sk e Sj
     sono noti, con j > 1 (`blocked`). Poi, per ogni lavoro del repo chiuso con un merge, anche con il piano
     `complete`, la chiusura della madre (`parent_close`, decisione 8, `_close_parent`). Con la coda spenta esce con 0 e
-    non segna niente (né `close_sent`). `meta` si scrive solo quando qualcosa cambia. Un piano o una chiave di fetta
-    illeggibile non ferma gli altri: alla fine è un `DbError` (il primo)."""
+    non segna niente (né `close_sent`). `meta` si scrive solo quando qualcosa cambia, e ogni piano si rilegge dentro
+    la sua transazione: una riapprovazione arrivata dopo la prima lettura non si cancella (F1 della revisione
+    finale). Un piano o una chiave di fetta illeggibile non ferma gli altri: alla fine è un `DbError` (il primo)."""
     if not queue_on(conn, state, cfg, repo_key):
         return 0
     queued, broken = 0, None
     for row in _plans(conn, repo_key):
         try:
-            plan = _decode_plan(row["value"], row["key"])
+            if not _decode_plan(row["value"], row["key"])["complete"]:
+                queued += _advance_plan(conn, state, cfg, repo_key, row["work"], now=now, session=session)
         except DbError as e:            # gli altri piani vanno avanti; l'errore sale alla fine
             broken = broken or e
-            continue
-        if plan["complete"]:
-            continue
+    for row in _closed_slices(conn, repo_key):
+        try:
+            queued += _close_parent(conn, state, cfg, repo_key, row, now=now, session=session)
+        except DbError as e:
+            broken = broken or e
+    if broken is not None:
+        raise broken
+    return queued
+
+
+def _advance_plan(conn, state, cfg, repo_key: str, work: int, *, now, session) -> int:
+    """Il passo di `advance` per il piano del lavoro `work`, riletto dentro la transazione. Dà le voci nuove."""
+    queued = 0
+    with tx(conn):
+        plan = _load_plan(conn, work)
+        if plan is None or plan["complete"]:
+            return 0
         before = _encode_plan(plan)
-        mother, work, n = plan["mother"], row["work"], plan["n"]
+        mother, n = plan["mother"], plan["n"]
 
         def put(kind: str, payload: dict) -> bool:
             nonlocal queued
@@ -377,38 +393,30 @@ def advance(conn, state, cfg, repo_key: str, *, now, session=None) -> int:
             queued += result.outcome == "queued"
             return _accepted(result)
 
-        with tx(conn):
-            for k in range(1, n + 1):
-                if k in plan["issues"]:
-                    continue
-                item = ghqueue.peek(conn, _issue_key(repo_key, mother, k))
-                number = _number(item.result) if item is not None and item.state == "done" else None
-                if number is not None:
-                    plan["issues"][k] = number
-                    plan["failed"].discard(k)
-                elif item is not None and item.state == "pending":
-                    plan["failed"].discard(k)
-                else:                   # `done` senza numero (`FOREIGN_RESULT`), abbandonata, o nessuna voce
-                    plan["failed"].add(k)
-            for k in range(1, n + 1):
-                if k in plan["issues"] and k not in plan["linked"] \
-                        and put("sub_issue", {"parent": mother, "child": plan["issues"][k]}):
-                    plan["linked"].add(k)
-            for k, j in sorted(_pairs(plan) - plan["blocked"]):
-                if k in plan["issues"] and j in plan["issues"] \
-                        and put("blocked_by", {"issue": plan["issues"][k], "blocking": plan["issues"][j]}):
-                    plan["blocked"].add((k, j))
-            plan["complete"] = _complete(plan)
-            after = _encode_plan(plan)
-            if after != before:
-                _put(conn, row["key"], after)
-    for row in _closed_slices(conn, repo_key):
-        try:
-            queued += _close_parent(conn, state, cfg, repo_key, row, now=now, session=session)
-        except DbError as e:
-            broken = broken or e
-    if broken is not None:
-        raise broken
+        for k in range(1, n + 1):
+            if k in plan["issues"]:
+                continue
+            item = ghqueue.peek(conn, _issue_key(repo_key, mother, k))
+            number = _number(item.result) if item is not None and item.state == "done" else None
+            if number is not None:
+                plan["issues"][k] = number
+                plan["failed"].discard(k)
+            elif item is not None and item.state == "pending":
+                plan["failed"].discard(k)
+            else:                   # `done` senza numero (`FOREIGN_RESULT`), abbandonata, o nessuna voce
+                plan["failed"].add(k)
+        for k in range(1, n + 1):
+            if k in plan["issues"] and k not in plan["linked"] \
+                    and put("sub_issue", {"parent": mother, "child": plan["issues"][k]}):
+                plan["linked"].add(k)
+        for k, j in sorted(_pairs(plan) - plan["blocked"]):
+            if k in plan["issues"] and j in plan["issues"] \
+                    and put("blocked_by", {"issue": plan["issues"][k], "blocking": plan["issues"][j]}):
+                plan["blocked"].add((k, j))
+        plan["complete"] = _complete(plan)
+        after = _encode_plan(plan)
+        if after != before:
+            _put(conn, f"{PLAN_PREFIX}{work}", after)
     return queued
 
 
@@ -435,15 +443,24 @@ def _close_parent(conn, state, cfg, repo_key: str, row, *, now, session) -> int:
     `close_sent` vero nella sua chiave. Anche con il piano `complete` o senza il piano della madre su questa macchina.
     Dà 1 se la voce è nuova in coda; una chiave illeggibile è un `DbError`."""
     mother_work = row["key"].startswith(PLAN_PREFIX)
-    if mother_work:
-        value = _decode_plan(row["value"], row["key"])
-        child = value["issues"].get(1)
-    else:
-        value = _decode_of(row["value"], row["key"])
-        child = row["issue"] if value["mother"] is not None else None
+
+    def decoded(raw: str) -> tuple[dict, int | None]:
+        if mother_work:
+            value = _decode_plan(raw, row["key"])
+            return value, value["issues"].get(1)
+        value = _decode_of(raw, row["key"])
+        return value, (row["issue"] if value["mother"] is not None else None)
+
+    value, child = decoded(row["value"])
     if value["close_sent"] or child is None or not _merge_detected(conn, row["work"]):
         return 0
-    with tx(conn):
+    with tx(conn):                      # si rilegge sotto il lucchetto e si calcola su quella (F1)
+        raw = _raw(conn, row["key"])
+        if raw is None:
+            return 0
+        value, child = decoded(raw)
+        if value["close_sent"] or child is None:
+            return 0
         result = ghqueue.submit(conn, state, cfg, "parent_close", repo_key, row["issue"],
                                 {"issue": value["mother"], "child": child, "n": value["n"]}, work=row["work"],
                                 now=now, session=session)
@@ -498,8 +515,9 @@ def pr_target(conn, state, cfg, work_row) -> SliceTarget | None:
 def pending_cards(conn, repo_key: str) -> list[tuple[int, int, int, int]]:
     """(lavoro madre, N, k, Sk) per le fette k ≥ 2 collegate (`linked`) senza scheda (`cards`), da mettere sulla
     bacheca di progetto (decisione 19). Una Sk che ha già un lavoro locale nello stesso repo si salta e si segna in
-    `cards`: la sua scheda la scrive quel lavoro (D11). Un piano illeggibile non ferma gli altri: alla fine è un
-    `DbError` (il primo), e le schede trovate si danno al giro dopo."""
+    `cards`: la sua scheda la scrive quel lavoro (D11). Un piano illeggibile non ferma gli altri (le loro fette con
+    un lavoro locale si segnano lo stesso), ma alla fine è un `DbError` (il primo) e le schede trovate non si danno:
+    restano ferme finché il piano guasto resta."""
     out, broken = [], None
     for row in _plans(conn, repo_key):
         try:
@@ -517,9 +535,11 @@ def pending_cards(conn, repo_key: str) -> list[tuple[int, int, int, int]]:
                 owned.append(k)
             else:
                 out.append((row["work"], plan["mother"], k, number))
-        if owned:
-            plan["cards"] |= set(owned)
-            _put(conn, row["key"], _encode_plan(plan))
+        if owned:                       # `mark_cards` rilegge il piano sotto il lucchetto (F1)
+            try:
+                mark_cards(conn, row["work"], owned)
+            except DbError as e:
+                broken = broken or e
     if broken is not None:
         raise broken
     return out
@@ -555,9 +575,10 @@ def record_plan_from_github(conn, work_row, *, n: int, issues: dict[int, int],
     """Il piano ricostruito da GitHub per il lavoro madre adottato (decisione 18): `n` è il massimo delle righe
     `tollgate: fetta k/n di #N`, `issues` le fette riconosciute, collegate e con la scheda; le altre da 1 a n in
     `failed`; `deps` dalla spec, se c'è, con tutte le coppie in `blocked` (non si riscrivono); `complete` vero. Un
-    piano locale già scritto non si sovrascrive (perderebbe `fallback`, `cards` e `close_sent`): `ValueError`."""
-    if not _whole(n):
-        raise ValueError("n è un intero positivo")
+    piano locale già scritto non si sovrascrive (perderebbe `fallback`, `cards` e `close_sent`): `ValueError`, come
+    per n oltre `MAX_SLICES` (le chiavi di fetta oltre tre cifre la lettura le rifiuta: il piano resterebbe guasto)."""
+    if not _whole(n) or n > MAX_SLICES:
+        raise ValueError(f"n è un intero da 1 a {MAX_SLICES}")
     if not all(_whole(k) and k <= n and _whole(s) for k, s in issues.items()):
         raise ValueError("le fette riconosciute vanno da 1 a n, con il numero della sotto-issue")
     deps = {k: tuple(v) for k, v in (deps or {}).items() if k <= n}

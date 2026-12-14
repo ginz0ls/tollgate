@@ -760,7 +760,9 @@ class FixRound1Test(GhOpsCase):
                               ("draft", {"project": BOARD, "title": "t"}), ("sub_issue", {"parent": 7}),
                               ("blocked_by", {"blocking": 8}), ("comment", {"issue": 7, "slot": "c"}),
                               ("field_value", {"project": BOARD, "target": "issue", "field": "Nota",
-                                               "value": {"text": "x"}})):
+                                               "value": {"text": "x"}}),
+                              # minore 12 della revisione finale: anche il tipo di C5, senza n o senza la madre
+                              ("parent_close", {"issue": 7, "child": 8}), ("parent_close", {"child": 8, "n": 2})):
             with self.subTest(kind=kind, payload=payload):
                 failed = self.failed(kind, payload)
                 self.assertEqual((failed.error_class, failed.status, failed.client),
@@ -1462,6 +1464,14 @@ class ParentCloseTest(BoardsCase):
         # e aperte non trattengono la madre: contano solo le fette di tollgate
         self.slices(["closed", "closed"], others=[{**unmarked, "state": "open"}, {**foreign, "state": "open"}])
         self.assertEqual(self.close(22, 2), {"closed": True, "reason": "closed", "found": 2, "open": 0})
+
+    def test_close_parent_zero_n_needs_one_slice(self):
+        # Minore 11 della revisione finale: con n = 0 (una voce guasta) la madre non si chiude senza nessuna fetta di
+        # tollgate, anche se la sotto-issue unita c'è ed è chiusa (`max(n, 1)`).
+        self.slices([], others=[_row(30, state="closed", body="Fetta fatta a mano.")])
+        self.assertEqual(self.close(30, 0), {"closed": False, "reason": "incomplete", "found": 0, "open": 0})
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.mother()["state"], "open")
 
     def test_close_parent_already_closed_noop(self):
         self.slices(["closed", "open"], mother="closed")

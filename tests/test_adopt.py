@@ -635,6 +635,16 @@ class AdoptSliceTest(AdoptCase):
         self.assertIn("fetta 3 di 3 di #3, riconosciuta da GitHub", r.lines)
         self.assertEqual(self.reads(fl), (3, 1))     # una lettura dell'issue in più, una delle sotto-issue
 
+    def test_adopt_records_max_n_of_siblings(self):
+        """F2 della revisione finale: la 7 porta la riga `3/3`, una sorella `4/5` (riapprovazione a 5 fette): n = 5."""
+        me = slice_row(7, 3, 3)
+        kids = [slice_row(21, 1, 3, state="closed"), me, slice_row(24, 4, 5)]
+        fl = self.lab(self.foreign(self.SLICED_SPEC), [mother_row(3, kids), *kids])
+        r, row = self.adopted_here(fl)
+        self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": 3, "k": 3, "n": 5, "deps": [1],
+                                                           "close_sent": False})
+        self.assertIn("fetta 3 di 5 di #3, riconosciuta da GitHub", r.lines)
+
     def test_adopt_rebuilds_plan_of_mother(self):
         """La 7 è la madre: fette 1 e 3 di tollgate (la 3 dopo una nuova approvazione a 3 fette, la 1 ancora col
         corpo «1/2»), una sotto-issue d'altri; la 2 non è mai stata creata. Il piano ricostruito, campo per campo."""
@@ -696,11 +706,17 @@ class AdoptSliceTest(AdoptCase):
                 return real(repo, ref, path)
 
             with self.subTest(error=error):
+                # Minore 36 della revisione finale: la spec che non si legge non toglie la madre a una fetta
+                # riconosciuta; le dipendenze sono la sola fetta 1, con l'avviso (come `start --spec`).
                 fl = self.lab(self.foreign(self.SLICED_SPEC), self.as_slice(k=3))
                 with mock.patch.object(adopt.git, "text_at", side_effect=text_at):
                     r, row = self.adopted_here(fl)
-                self.assertIn(f"avviso: fette non riconosciute da GitHub: {error}", r.lines)
-                self.assertEqual(self.meta(fl, row, "slice_of:")["mother"], None)
+                self.assertFalse([x for x in r.lines if "fette non riconosciute" in x], r.lines)
+                self.assertIn("avviso: la spec non si legge per le dipendenze: per la fetta 3 vale la sola fetta 1",
+                              r.lines)
+                self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": 3, "k": 3, "n": 3,
+                                                                   "deps": [1], "close_sent": False})
+                self.assertIn("fetta 3 di 3 di #3, riconosciuta da GitHub", r.lines)
 
     def test_adopt_warns_not_owner_and_not_listed(self):
         """M7: la riga c'è ma non l'ha scritta il proprietario, o GitHub non elenca la 7 fra le sotto-issue della

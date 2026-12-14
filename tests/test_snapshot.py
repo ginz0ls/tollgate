@@ -307,8 +307,9 @@ class SliceSnapshotTest(SnapshotBase):
 
     def test_snapshot_bad_slice_meta_does_not_break(self):
         later = self.work(13)
-        for bad in ("{rotto", "[]", json.dumps({"v": 1, "n": "tre"}), json.dumps({"v": 2})):
-            with self.subTest(bad=bad):
+        # L'ultimo è annidato a fondo (minore 41 della revisione finale): `RecursionError` in `json.loads`.
+        for bad in ("{rotto", "[]", json.dumps({"v": 1, "n": "tre"}), json.dumps({"v": 2}), "[" * 200000):
+            with self.subTest(bad=bad[:20]):
                 self.set_meta(f"{slicing.PLAN_PREFIX}{self.w}", bad)
                 self.set_meta(f"{slicing.OF_PREFIX}{later}", bad)
                 items = self.items()

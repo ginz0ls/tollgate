@@ -24,10 +24,12 @@ _LINE = re.compile(r"tollgate: fetta ([0-9]{1,3})/([0-9]{1,3}) di #([0-9]{1,10})
 class Recognition:
     """`status` fra `slice` (riconosciuta), `no_line` (il corpo non ha la riga), `not_owner` (la
     riga c'è ma `author_association` non è `OWNER`), `no_children` (N non ha sotto-issue di
-    tollgate) e `not_listed` (N ne ha, ma M non è fra loro). `mother`, `k` e `n` vengono dalla
-    riga di M (nulli con `no_line` e con `not_owner`, dove non sono fidati); `siblings` le
-    sotto-issue di tollgate di N per numero di fetta (vuoto senza lettura). Il corpo delle
-    sotto-issue non esce dal `repr` (`gh.SubIssue`)."""
+    tollgate) e `not_listed` (N ne ha, ma M non è fra loro). `mother` e `k` vengono dalla riga
+    di M, `n` è il massimo fra la riga di M e quelle delle sorelle (dopo una nuova approvazione
+    con più fette le sotto-issue vecchie tengono la riga con l'n vecchio: come il piano della
+    madre, decisione 18); tutti nulli con `no_line` e con `not_owner`, dove non sono fidati.
+    `siblings` le sotto-issue di tollgate di N per numero di fetta (vuoto senza lettura). Il
+    corpo delle sotto-issue non esce dal `repr` (`gh.SubIssue`)."""
     status: str
     mother: int | None
     k: int | None
@@ -82,6 +84,8 @@ def recognize(state, main, issue: gh.Issue, owner: str) -> Recognition:
     siblings = children(state, main, mother, owner)
     if not siblings:
         return Recognition("no_children", mother, k, n)
+    # `children` tiene solo le sotto-issue con una riga valida: `slice_line` non è mai `None`.
+    n = max(n, *(slice_line(sub.body)[1] for sub in siblings.values()))
     if not any(sub.number == issue.number for sub in siblings.values()):
         return Recognition("not_listed", mother, k, n, siblings)
     return Recognition("slice", mother, k, n, siblings)
