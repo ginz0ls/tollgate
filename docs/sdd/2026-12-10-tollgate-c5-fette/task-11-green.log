@@ -1,0 +1,34 @@
+test_cli_snapshot_with_db_reads_token_state (tests.test_snapshot.CliSnapshotTest.test_cli_snapshot_with_db_reads_token_state) ... ok
+test_cli_snapshot_without_db (tests.test_snapshot.CliSnapshotTest.test_cli_snapshot_without_db) ... ok
+test_snapshot_does_not_open_token (tests.test_snapshot.CliSnapshotTest.test_snapshot_does_not_open_token)
+La fotografia guarda il file del token solo con `boardtoken.status` (`lstat`): mai un `open` del suo ... ok
+test_snapshot_without_db_has_queue (tests.test_snapshot.CliSnapshotTest.test_snapshot_without_db_has_queue)
+Senza DB la coda viene dal solo token: contatori a 0, nessun DB creato (D10). ... ok
+test_queue_blocked_auth (tests.test_snapshot.QueueSnapshotTest.test_queue_blocked_auth) ... ok
+test_queue_off_no_token (tests.test_snapshot.QueueSnapshotTest.test_queue_off_no_token) ... ok
+test_snapshot_has_queue (tests.test_snapshot.QueueSnapshotTest.test_snapshot_has_queue) ... ok
+test_unreadable_block_keeps_snapshot (tests.test_snapshot.QueueSnapshotTest.test_unreadable_block_keeps_snapshot)
+m13: un blocco illeggibile in `meta` non fa cadere la fotografia dei lavori: `queue` ha lo stato ... ok
+test_snapshot_bad_slice_meta_does_not_break (tests.test_snapshot.SliceSnapshotTest.test_snapshot_bad_slice_meta_does_not_break) ... ok
+test_snapshot_slice_fields (tests.test_snapshot.SliceSnapshotTest.test_snapshot_slice_fields) ... ok
+test_snapshot_version_unchanged (tests.test_snapshot.SliceSnapshotTest.test_snapshot_version_unchanged) ... ok
+test_cost_last_per_agent (tests.test_snapshot.SnapshotShapeTest.test_cost_last_per_agent) ... ok
+test_cost_without_task_counts_only_in_total (tests.test_snapshot.SnapshotShapeTest.test_cost_without_task_counts_only_in_total) ... ok
+test_no_cost (tests.test_snapshot.SnapshotShapeTest.test_no_cost) ... ok
+test_snapshot_has_no_free_text (tests.test_snapshot.SnapshotShapeTest.test_snapshot_has_no_free_text) ... ok
+test_snapshot_pre_c1_work (tests.test_snapshot.SnapshotShapeTest.test_snapshot_pre_c1_work) ... ok
+test_snapshot_shape (tests.test_snapshot.SnapshotShapeTest.test_snapshot_shape) ... ok
+test_snapshot_skips_closed (tests.test_snapshot.SnapshotShapeTest.test_snapshot_skips_closed) ... ok
+test_act_of_another_work_does_not_close (tests.test_snapshot.WaitingItemsTest.test_act_of_another_work_does_not_close) ... ok
+test_answers_are_scanned_once_per_snapshot (tests.test_snapshot.WaitingItemsTest.test_answers_are_scanned_once_per_snapshot)
+Riga 27: le `stop_answered` si rileggono una volta sola, non una per lavoro. ... ok
+test_closed_block_and_executed_effect_do_not_wait (tests.test_snapshot.WaitingItemsTest.test_closed_block_and_executed_effect_do_not_wait) ... ok
+test_pr_open_counts_user (tests.test_snapshot.WaitingItemsTest.test_pr_open_counts_user) ... ok
+test_question_without_tool_use_id_never_waits (tests.test_snapshot.WaitingItemsTest.test_question_without_tool_use_id_never_waits) ... ok
+test_unanswered_question_expires (tests.test_snapshot.WaitingItemsTest.test_unanswered_question_expires) ... ok
+test_waiting_items (tests.test_snapshot.WaitingItemsTest.test_waiting_items) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.297s
+
+OK

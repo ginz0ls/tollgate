@@ -1,0 +1,17 @@
+E
+======================================================================
+ERROR: test_slicing (unittest.loader._FailedTest.test_slicing)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_slicing
+Traceback (most recent call last):
+  File "/usr/lib/python3.13/unittest/loader.py", line 137, in loadTestsFromName
+    module = __import__(module_name)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 16, in <module>
+    from tollgate_core import boardtoken, clock, config, db, ghqueue, phases, slicing
+ImportError: cannot import name 'slicing' from 'tollgate_core' (/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/__init__.py)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

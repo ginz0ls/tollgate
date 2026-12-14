@@ -1,0 +1,124 @@
+E.....EF.......EEEEEE.
+======================================================================
+ERROR: test_board_sync_outside_repo (tests.test_board_cli.QueueCommandsTest.test_board_sync_outside_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 413, in test_board_sync_outside_repo
+    code = board_cli.sync(self.state, self.tmp, out=self.out, err=self.err)
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+ERROR: test_sync_dispatch_passes_cwd (tests.test_board_cli.QueueCommandsTest.test_sync_dispatch_passes_cwd)
+D6 di C5: `cli.py` passa a `board sync` la cartella corrente.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 402, in test_sync_dispatch_passes_cwd
+    self.assertEqual(self.run_main("board", "sync"), (0, "", ""))
+                     ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 294, in run_main
+    code = cli.main(list(argv))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/cli.py", line 428, in main
+    return _board(state, args)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/cli.py", line 324, in _board
+    return board_cli.sync(state, out=sys.stdout, err=sys.stderr)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: QueueCommandsTest.test_sync_dispatch_passes_cwd.<locals>.<lambda>() missing 1 required positional argument: 'cwd'
+
+======================================================================
+ERROR: test_board_sync_creates_and_links_in_one_run (tests.test_board_cli.AlignCommandTest.test_board_sync_creates_and_links_in_one_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1164, in test_board_sync_creates_and_links_in_one_run
+    self.assertEqual(self.sync(lab), 0, self.out.getvalue() + self.err.getvalue())
+                     ~~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1149, in sync
+    return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+ERROR: test_board_sync_loop_stops (tests.test_board_cli.AlignCommandTest.test_board_sync_loop_stops) (case='tre al più')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1204, in test_board_sync_loop_stops
+    self.assertEqual(self.sync(lab), code)
+                     ~~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1149, in sync
+    return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+ERROR: test_board_sync_loop_stops (tests.test_board_cli.AlignCommandTest.test_board_sync_loop_stops) (case='niente di nuovo')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1204, in test_board_sync_loop_stops
+    self.assertEqual(self.sync(lab), code)
+                     ~~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1149, in sync
+    return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+ERROR: test_board_sync_loop_stops (tests.test_board_cli.AlignCommandTest.test_board_sync_loop_stops) (case='locked dopo')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1204, in test_board_sync_loop_stops
+    self.assertEqual(self.sync(lab), code)
+                     ~~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1149, in sync
+    return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+ERROR: test_board_sync_loop_stops (tests.test_board_cli.AlignCommandTest.test_board_sync_loop_stops) (case='bloccato')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1204, in test_board_sync_loop_stops
+    self.assertEqual(self.sync(lab), code)
+                     ~~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1149, in sync
+    return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+ERROR: test_board_sync_loop_stops (tests.test_board_cli.AlignCommandTest.test_board_sync_loop_stops)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1211, in test_board_sync_loop_stops
+    self.assertEqual(self.sync(lab), 0)
+                     ~~~~~~~~~^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 1149, in sync
+    return board_cli.sync(lab.ts.state, lab.main, out=self.out, err=self.err)
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: sync() takes 1 positional argument but 2 positional arguments (and 2 keyword-only arguments) were given
+
+======================================================================
+FAIL: test_sync_prints_summary (tests.test_board_cli.QueueCommandsTest.test_sync_prints_summary)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_board_cli.py", line 376, in test_sync_prints_summary
+    self.assertEqual(self.run_main("board", "sync"),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     (0, "bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n", OUTSIDE))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, '[64 chars]n', '') != (0, '[64 chars]n', 'bacheche: la cartella corrente non è in u[26 chars]n\n')
+
+First differing element 2:
+''
+'bacheche: la cartella corrente non è in un repo con il remote origin\n'
+
++ (0,
+- (0, 'bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n', '')
+? ---                                                                     ----
+
++  'bacheche: 1 scritte, 1 da riprovare, 0 abbandonate, 1 in attesa\n',
++  'bacheche: la cartella corrente non è in un repo con il remote origin\n')
+
+----------------------------------------------------------------------
+Ran 18 tests in 19.293s
+
+FAILED (failures=1, errors=8)

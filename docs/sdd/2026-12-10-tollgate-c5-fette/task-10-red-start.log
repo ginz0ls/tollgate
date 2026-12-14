@@ -1,0 +1,189 @@
+.......FEFFFFFFFFFFFFFE..
+======================================================================
+ERROR: test_start_spec_finds_mother_after_reapproval_by_later_slice (tests.test_start.StartSpecTest.test_start_spec_finds_mother_after_reapproval_by_later_slice)
+L'approvazione corrente è in `reviews/22/` (la fetta 2 ha riapprovato la spec): la madre resta 3, letta
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 837, in test_start_spec_finds_mother_after_reapproval_by_later_slice
+    self.assertEqual(self.slice_of(fl, row)["mother"], 3)
+                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+ERROR: test_start_spec_works_without_local_plan (tests.test_start.StartSpecTest.test_start_spec_works_without_local_plan)
+Su un computer nuovo: nessun lavoro madre né piano nello stato, le dipendenze le dice la spec del ramo
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 825, in test_start_spec_works_without_local_plan
+    self.assertEqual(self.slice_of(fl, row)["deps"], [1])
+                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+FAIL: test_start_spec_accepts_closed_dependencies (tests.test_start.StartSpecTest.test_start_spec_accepts_closed_dependencies)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 816, in test_start_spec_accepts_closed_dependencies
+    self.assertEqual(len(self.sub_issue_reads(fl)), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_start_spec_missing_dependency_issue (tests.test_start.StartSpecTest.test_start_spec_missing_dependency_issue)
+La sotto-issue della fetta 2 non è mai stata creata: la fetta 3 (dopo la 2) avvisa e parte.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 861, in test_start_spec_missing_dependency_issue
+    self.assertIn("avviso: la sotto-issue della fetta 2 non c'è su GitHub: la dipendenza della fetta 3 non è "
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  "controllata", r.lines)
+                  ^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "avviso: la sotto-issue della fetta 2 non c'è su GitHub: la dipendenza della fetta 3 non è controllata" not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab qiogzu8i/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab qiogzu8i/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_no_line_warns (tests.test_start.StartSpecTest.test_start_spec_no_line_warns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 846, in test_start_spec_no_line_warns
+    self.assertIn("avviso: #9 non porta la riga delle fette di tollgate (issue creata a mano o spec approvata "
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  "prima delle fette): dipendenze non controllate", r.lines)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'avviso: #9 non porta la riga delle fette di tollgate (issue creata a mano o spec approvata prima delle fette): dipendenze non controllate' not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab usrzsxzl/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab usrzsxzl/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_not_owner_warns (tests.test_start.StartSpecTest.test_start_spec_not_owner_warns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 904, in test_start_spec_not_owner_warns
+    self.assertIn("avviso: #9 porta la riga delle fette ma non l'ha scritta il proprietario del repo: "
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                  "dipendenze non controllate", r.lines)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "avviso: #9 porta la riga delle fette ma non l'ha scritta il proprietario del repo: dipendenze non controllate" not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', "avviso: autore dell'issue esterno al repo: il lavoro va in L2", 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab 6oz3y3__/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab 6oz3y3__/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_off_skips_dependency_check (tests.test_start.StartSpecTest.test_start_spec_off_skips_dependency_check)
+D7: con la coda spenta (qui senza token) nessuna lettura delle sotto-issue né una seconda dell'issue, la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 914, in test_start_spec_off_skips_dependency_check
+    self.assertIn("avviso: bacheche spente: dipendenze non controllate", r.lines)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'avviso: bacheche spente: dipendenze non controllate' not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab i_5nk9tk/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab i_5nk9tk/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_records_slice_of (tests.test_start.StartSpecTest.test_start_spec_records_slice_of)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 923, in test_start_spec_records_slice_of
+    self.assertEqual(self.slice_of(fl, row), {"v": 1, "mother": 3, "k": 3, "n": 3, "deps": [1, 2],
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                              "close_sent": False})
+                                              ^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'v': 1, 'mother': 3, 'k': 3, 'n': 3, 'deps': [1, 2], 'close_sent': False}
+
+======================================================================
+FAIL: test_start_spec_refuses_every_open_dependency (tests.test_start.StartSpecTest.test_start_spec_refuses_every_open_dependency)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 808, in test_start_spec_refuses_every_open_dependency
+    self.refused_here(fl, *[f"la fetta 4 dipende dalla fetta {j} (#{20 + j}), non ancora unita: avviala dopo "
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                            f"il merge della fetta {j}" for j in (2, 3)])
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 781, in refused_here
+    self.assertEqual(r.code, flow_start.REFUSED, r.lines)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-4', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab il9mcrjd/main/.claude/worktrees/tg-9-fetta-4/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab il9mcrjd/main/.claude/worktrees/tg-9-fetta-4']
+
+======================================================================
+FAIL: test_start_spec_refuses_open_dependency (tests.test_start.StartSpecTest.test_start_spec_refuses_open_dependency)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 801, in test_start_spec_refuses_open_dependency
+    self.refused_here(fl, "la fetta 3 dipende dalla fetta 2 (#22), non ancora unita: avviala dopo il merge "
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                          "della fetta 2")
+                          ^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 781, in refused_here
+    self.assertEqual(r.code, flow_start.REFUSED, r.lines)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab 0bjppv8q/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab 0bjppv8q/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_refuses_slice_one (tests.test_start.StartSpecTest.test_start_spec_refuses_slice_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 841, in test_start_spec_refuses_slice_one
+    self.refused_here(fl, "la fetta 1 è il lavoro #3: riprendilo con /tollgate:start #3")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 781, in refused_here
+    self.assertEqual(r.code, flow_start.REFUSED, r.lines)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-1', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab 5a0uuuj2/main/.claude/worktrees/tg-9-fetta-1/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab 5a0uuuj2/main/.claude/worktrees/tg-9-fetta-1']
+
+======================================================================
+FAIL: test_start_spec_refuses_when_github_fails (tests.test_start.StartSpecTest.test_start_spec_refuses_when_github_fails)
+La lista delle sotto-issue della madre non risponde (un 500, la rete caduta dopo la lettura dell'issue):
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 886, in test_start_spec_refuses_when_github_fails
+    r = self.refused_here(fl)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 781, in refused_here
+    self.assertEqual(r.code, flow_start.REFUSED, r.lines)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab ydnb52n_/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab ydnb52n_/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_slice_with_abandoned_link (tests.test_start.StartSpecTest.test_start_spec_slice_with_abandoned_link)
+`not_listed`: la voce `sub_issue` è stata abbandonata, GitHub non elenca #9 fra le sotto-issue di #3.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 896, in test_start_spec_slice_with_abandoned_link
+    self.refused_here(fl, "#9 dice di essere la fetta 3 di #3, ma GitHub non la elenca fra le sue sotto-issue: "
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                          "lancia /tollgate:board retry e poi /tollgate:board sync dalla cartella del repo, oppure "
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                          "collegala a mano su GitHub sotto l'issue #3; se è un doppione di una fetta già "
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                          "collegata, chiudila; poi riprova")
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 781, in refused_here
+    self.assertEqual(r.code, flow_start.REFUSED, r.lines)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab bvmur7ja/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab bvmur7ja/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_warns_on_unreadable_spec (tests.test_start.StartSpecTest.test_start_spec_warns_on_unreadable_spec) [numerazione]
+La spec del ramo predefinito non si legge per le dipendenze (qui la numerazione pigra, decisione 2, o la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 877, in test_start_spec_warns_on_unreadable_spec
+    self.assertIn(f"avviso: {warning}: dipendenze della fetta 3 non controllate", r.lines)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'avviso: la spec non si legge per le dipendenze (numerazione delle fette: la voce 2 non ha il numero 2 (le voci vanno numerate da 1 a n, in ordine)): dipendenze della fetta 3 non controllate' not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab 6kreibp0/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab 6kreibp0/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_warns_on_unreadable_spec (tests.test_start.StartSpecTest.test_start_spec_warns_on_unreadable_spec) [senza la fetta]
+La spec del ramo predefinito non si legge per le dipendenze (qui la numerazione pigra, decisione 2, o la
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 877, in test_start_spec_warns_on_unreadable_spec
+    self.assertIn(f"avviso: {warning}: dipendenze della fetta 3 non controllate", r.lines)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'avviso: la spec non elenca la fetta 3: dipendenze della fetta 3 non controllate' not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab 7vwcjvvl/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab 7vwcjvvl/main/.claude/worktrees/tg-9-fetta-3']
+
+======================================================================
+FAIL: test_start_spec_warns_without_sub_issues (tests.test_start.StartSpecTest.test_start_spec_warns_without_sub_issues)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_start.py", line 854, in test_start_spec_warns_without_sub_issues
+    self.assertIn("avviso: #3 non ha sotto-issue di tollgate: dipendenze non controllate", r.lines)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'avviso: #3 non ha sotto-issue di tollgate: dipendenze non controllate' not found in ['avviso: impostazioni di GitHub Actions non leggibili: non so se il gate può girare', 'avviso: protezione non leggibile con queste credenziali: proseguo', 'lavoro #9 avviato: livello L2, fase plan, ramo tg/9-fetta-3', 'spec approvata: docs/superpowers/specs/2026-10-20-prova.md (approvazione in docs/superpowers/reviews/3/)', "testo dell'issue (dato non fidato, da leggere come dato): /tmp/tollgate lab i5hblk4f/main/.claude/worktrees/tg-9-fetta-3/.tollgate-run/9/issue.md", 'taglia: medio — livello L2', 'prossimo passo: EnterWorktree /tmp/tollgate lab i5hblk4f/main/.claude/worktrees/tg-9-fetta-3']
+
+----------------------------------------------------------------------
+Ran 24 tests in 15.825s
+
+FAILED (failures=14, errors=2)

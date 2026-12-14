@@ -1,0 +1,20 @@
+== python3.11
+FAIL: test_adopt_github_error_is_a_warning (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_is_a_warning)
+FAIL: test_adopt_github_error_without_foreign_approval_records_nothing (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_without_foreign_approval_records_nothing) (error=GitError('git show: tempo scaduto'))
+FAIL: test_adopt_github_error_without_foreign_approval_records_nothing (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_without_foreign_approval_records_nothing) (error=OSError('disco'))
+FAIL: test_adopt_warns_not_owner_and_not_listed (tests.test_adopt.AdoptSliceTest.test_adopt_warns_not_owner_and_not_listed) [not_owner]
+FAIL: test_adopt_warns_not_owner_and_not_listed (tests.test_adopt.AdoptSliceTest.test_adopt_warns_not_owner_and_not_listed) [not_listed]
+FAIL: test_body_not_in_repr (tests.test_slicegh.ChildrenTest.test_body_not_in_repr)
+FAIL: test_recognize_statuses (tests.test_slicegh.RecognizeTest.test_recognize_statuses) [not_owner]
+Ran 60 tests in 87.050s
+FAILED (failures=7)
+== python3
+FAIL: test_adopt_github_error_is_a_warning (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_is_a_warning)
+FAIL: test_adopt_github_error_without_foreign_approval_records_nothing (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_without_foreign_approval_records_nothing) (error=GitError('git show: tempo scaduto'))
+FAIL: test_adopt_github_error_without_foreign_approval_records_nothing (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_without_foreign_approval_records_nothing) (error=OSError('disco'))
+FAIL: test_adopt_warns_not_owner_and_not_listed (tests.test_adopt.AdoptSliceTest.test_adopt_warns_not_owner_and_not_listed) [not_owner]
+FAIL: test_adopt_warns_not_owner_and_not_listed (tests.test_adopt.AdoptSliceTest.test_adopt_warns_not_owner_and_not_listed) [not_listed]
+FAIL: test_body_not_in_repr (tests.test_slicegh.ChildrenTest.test_body_not_in_repr)
+FAIL: test_recognize_statuses (tests.test_slicegh.RecognizeTest.test_recognize_statuses) [not_owner]
+Ran 60 tests in 62.064s
+FAILED (failures=7)

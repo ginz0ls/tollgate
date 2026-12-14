@@ -1,0 +1,24 @@
+== Corsa 1 (commit ad90149)
+== Python 3.11.16
+Ran 5333 tests in 2478.508s
+OK (skipped=16)
+== Python 3.13.5
+Ran 5333 tests in 2459.562s
+OK (skipped=14)
+exit 0
+== Corsa 2 (commit ad90149)
+== Python 3.11.16
+Ran 5333 tests in 4545.436s
+OK (skipped=16)
+== Python 3.13.5
+Ran 5333 tests in 3498.242s
+OK (skipped=14)
+exit 0
+== Corsa 3 (commit ad90149)
+== Python 3.11.16
+Ran 5333 tests in 3488.961s
+OK (skipped=16)
+== Python 3.13.5
+Ran 5333 tests in 3595.992s
+OK (skipped=14)
+exit 0

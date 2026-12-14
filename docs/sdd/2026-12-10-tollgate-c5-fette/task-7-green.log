@@ -1,0 +1,56 @@
+test_advance_blocks_written_dependencies (tests.test_slicing.AdvanceTest.test_advance_blocks_written_dependencies) ... ok
+test_advance_is_quiet_when_nothing_changes (tests.test_slicing.AdvanceTest.test_advance_is_quiet_when_nothing_changes) ... ok
+test_advance_links_and_blocks (tests.test_slicing.AdvanceTest.test_advance_links_and_blocks) ... ok
+test_advance_marks_failed_without_number (tests.test_slicing.AdvanceTest.test_advance_marks_failed_without_number) ... ok
+test_advance_off_marks_nothing (tests.test_slicing.AdvanceTest.test_advance_off_marks_nothing) ... ok
+test_advance_only_plans_of_the_repo (tests.test_slicing.AdvanceTest.test_advance_only_plans_of_the_repo) ... ok
+test_advance_waits_for_numbers (tests.test_slicing.AdvanceTest.test_advance_waits_for_numbers) ... ok
+test_complete_plan_not_reread (tests.test_slicing.AdvanceTest.test_complete_plan_not_reread) ... ok
+test_failed_slice_recovers_after_retry (tests.test_slicing.AdvanceTest.test_failed_slice_recovers_after_retry) ... ok
+test_bad_meta_is_db_error_for_writers (tests.test_slicing.CardsAndInfoTest.test_bad_meta_is_db_error_for_writers) ... ok
+test_first_issue (tests.test_slicing.CardsAndInfoTest.test_first_issue) ... ok
+test_pending_cards (tests.test_slicing.CardsAndInfoTest.test_pending_cards) ... ok
+test_record_plan_from_github (tests.test_slicing.CardsAndInfoTest.test_record_plan_from_github) ... ok
+test_record_slice_of (tests.test_slicing.CardsAndInfoTest.test_record_slice_of) ... ok
+test_slice_info (tests.test_slicing.CardsAndInfoTest.test_slice_info) ... ok
+test_bad_plan_does_not_stop_the_others (tests.test_slicing.OtherPlansTest.test_bad_plan_does_not_stop_the_others) ... ok
+test_abandoned_slice_queues_nothing (tests.test_slicing.ParentCloseTest.test_abandoned_slice_queues_nothing) ... ok
+test_bad_slice_key_does_not_stop_parent_close (tests.test_slicing.ParentCloseTest.test_bad_slice_key_does_not_stop_parent_close) ... ok
+test_merge_of_last_slice_queues_parent_close (tests.test_slicing.ParentCloseTest.test_merge_of_last_slice_queues_parent_close) ... ok
+test_merge_of_mother_queues_parent_close (tests.test_slicing.ParentCloseTest.test_merge_of_mother_queues_parent_close) ... ok
+test_merge_of_slice_without_s1_queues_nothing (tests.test_slicing.ParentCloseTest.test_merge_of_slice_without_s1_queues_nothing) ... ok
+test_parent_close_for_slice_without_local_plan_queued_once (tests.test_slicing.ParentCloseTest.test_parent_close_for_slice_without_local_plan_queued_once) ... ok
+test_parent_close_queued_after_queue_was_off (tests.test_slicing.ParentCloseTest.test_parent_close_queued_after_queue_was_off) ... ok
+test_fallback_title_also_rejected (tests.test_slicing.PlanTest.test_fallback_title_also_rejected) ... ok
+test_first_submit_off_writes_nothing (tests.test_slicing.PlanTest.test_first_submit_off_writes_nothing) ... ok
+test_off_wins_over_not_mother (tests.test_slicing.PlanTest.test_off_wins_over_not_mother) ... ok
+test_plan_keeps_written_dependencies (tests.test_slicing.PlanTest.test_plan_keeps_written_dependencies) ... ok
+test_plan_off_without_token (tests.test_slicing.PlanTest.test_plan_off_without_token) ... ok
+test_plan_queues_one_issue_per_slice (tests.test_slicing.PlanTest.test_plan_queues_one_issue_per_slice) ... ok
+test_plan_refuses_open_transaction (tests.test_slicing.PlanTest.test_plan_refuses_open_transaction) ... ok
+test_plan_single_slice_without_plan_is_off (tests.test_slicing.PlanTest.test_plan_single_slice_without_plan_is_off) ... ok
+test_plan_slices_is_atomic (tests.test_slicing.PlanTest.test_plan_slices_is_atomic) ... ok
+test_reapprove_adds_only_new_slice (tests.test_slicing.PlanTest.test_reapprove_adds_only_new_slice) ... ok
+test_reapprove_down_to_zero_or_one_entry (tests.test_slicing.PlanTest.test_reapprove_down_to_zero_or_one_entry) ... ok
+test_reapprove_merge (tests.test_slicing.PlanTest.test_reapprove_merge) ... ok
+test_reapprove_unions_dependencies (tests.test_slicing.PlanTest.test_reapprove_unions_dependencies) ... ok
+test_title_fallback_when_rejected (tests.test_slicing.PlanTest.test_title_fallback_when_rejected) ... ok
+test_title_truncated_to_256 (tests.test_slicing.PlanTest.test_title_truncated_to_256) ... ok
+test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) ... ok
+test_pr_target_fallback_on_abandoned_link (tests.test_slicing.PrTargetTest.test_pr_target_fallback_on_abandoned_link) ... ok
+test_pr_target_fallback_on_failed_issue (tests.test_slicing.PrTargetTest.test_pr_target_fallback_on_failed_issue) ... ok
+test_pr_target_fallback_on_unreadable_meta (tests.test_slicing.PrTargetTest.test_pr_target_fallback_on_unreadable_meta) ... ok
+test_pr_target_later_slice (tests.test_slicing.PrTargetTest.test_pr_target_later_slice) ... ok
+test_pr_target_rebuilt_plan (tests.test_slicing.PrTargetTest.test_pr_target_rebuilt_plan) ... ok
+test_pr_target_states (tests.test_slicing.PrTargetTest.test_pr_target_states) ... ok
+test_queue_on_false_for_foreign_repo (tests.test_slicing.QueueOnTest.test_queue_on_false_for_foreign_repo) ... ok
+test_queue_on_matches_board_on (tests.test_slicing.QueueOnTest.test_queue_on_matches_board_on) ... ok
+test_queue_on_matches_submit (tests.test_slicing.QueueOnTest.test_queue_on_matches_submit) ... ok
+test_slicing_does_not_reach_the_network (tests.test_slicing.QueueOnTest.test_slicing_does_not_reach_the_network) ... ok
+test_parallel_slices_merged_out_of_order_close_mother (tests.test_sync.SliceMergeTest.test_parallel_slices_merged_out_of_order_close_mother) ... ok
+test_parent_close_after_second_merge_closes (tests.test_sync.SliceMergeTest.test_parent_close_after_second_merge_closes) ... ok
+
+----------------------------------------------------------------------
+Ran 51 tests in 5.651s
+
+OK

@@ -1,0 +1,19 @@
+== Python 3.11.16
+----------------------------------------------------------------------
+Ran 16 tests in 1.332s
+
+OK
+== Python 3.13.5
+----------------------------------------------------------------------
+Ran 16 tests in 0.606s
+
+OK
+== dopo la suite (gestionale.md ritoccato)
+== Python 3.11.16
+Ran 16 tests in 0.164s
+
+OK
+== Python 3.13.5
+Ran 16 tests in 0.155s
+
+OK

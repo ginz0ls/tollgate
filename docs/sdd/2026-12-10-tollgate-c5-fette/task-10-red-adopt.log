@@ -1,0 +1,85 @@
+FFFFFEF.
+======================================================================
+ERROR: test_adopt_rebuilds_plan_without_own_spec (tests.test_adopt.AdoptSliceTest.test_adopt_rebuilds_plan_without_own_spec)
+Senza la spec del lavoro (L0 qui) le dipendenze del piano ricostruito restano vuote.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 659, in test_adopt_rebuilds_plan_without_own_spec
+    self.assertEqual((plan["spec"], plan["n"], plan["deps"], plan["blocked"], plan["issues"]),
+                      ~~~~^^^^^^^^
+TypeError: 'NoneType' object is not subscriptable
+
+======================================================================
+FAIL: test_adopt_foreign_approval_records_null_slice_of (tests.test_adopt.AdoptSliceTest.test_adopt_foreign_approval_records_null_slice_of) [spenta]
+L'approvazione della spec è di un'altra issue (fetta successiva) e GitHub non riconosce la fetta (coda
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 701, in test_adopt_foreign_approval_records_null_slice_of
+    self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": None, "k": None, "n": None,
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                       "deps": [], "close_sent": False})
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'v': 1, 'mother': None, 'k': None, 'n': None, 'deps': [], 'close_sent': False}
+
+======================================================================
+FAIL: test_adopt_foreign_approval_records_null_slice_of (tests.test_adopt.AdoptSliceTest.test_adopt_foreign_approval_records_null_slice_of) [non riconosciuta]
+L'approvazione della spec è di un'altra issue (fetta successiva) e GitHub non riconosce la fetta (coda
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 701, in test_adopt_foreign_approval_records_null_slice_of
+    self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": None, "k": None, "n": None,
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                       "deps": [], "close_sent": False})
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'v': 1, 'mother': None, 'k': None, 'n': None, 'deps': [], 'close_sent': False}
+
+======================================================================
+FAIL: test_adopt_github_error_is_a_warning (tests.test_adopt.AdoptSliceTest.test_adopt_github_error_is_a_warning)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 667, in test_adopt_github_error_is_a_warning
+    self.assertTrue([x for x in r.lines if x.startswith("avviso: fette non riconosciute da GitHub: ")], r.lines)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [] is not true : ['lavoro #7 adottato: livello L2, fase execution, ramo tg/7-demo', 'worktree esistente riusato: /tmp/tollgate lab ln18qvou/wt 7', 'piano docs/superpowers/plans/2026-10-16-somma.md: scope di 3 file, 2 task pending', 'taglia: medio — livello L2, piano con 2 task', 'gli intenti e i cicli di revisione non si ricostruiscono; i task del piano risultano pending e si rivedono una volta', 'prossimo passo: EnterWorktree /tmp/tollgate lab ln18qvou/wt 7']
+
+======================================================================
+FAIL: test_adopt_off_reads_nothing (tests.test_adopt.AdoptSliceTest.test_adopt_off_reads_nothing)
+D10: con la coda spenta (`[board] enabled = false` con il token) le letture sono quelle di un'adozione
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 688, in test_adopt_off_reads_nothing
+    self.assertEqual(self.meta(fl, row, "slice_of:") is not None, name == "accesa", name)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False != True : accesa
+
+======================================================================
+FAIL: test_adopt_rebuilds_plan_of_mother (tests.test_adopt.AdoptSliceTest.test_adopt_rebuilds_plan_of_mother)
+La 7 è la madre: fette 1 e 3 di tollgate (la 3 dopo una nuova approvazione a 3 fette, la 1 ancora col
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 646, in test_adopt_rebuilds_plan_of_mother
+    self.assertEqual(self.meta(fl, row, "slice_plan:"), {
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "v": 1, "repo_key": BOARD_REPO, "mother": 7, "spec": SPEC_DOC, "n": 3,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "deps": {"1": [], "2": [1], "3": [1]}, "fallback": [], "issues": {"1": 21, "3": 23}, "failed": [2],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "linked": [1, 3], "blocked": ["2:1", "3:1"], "cards": [1, 3], "close_sent": False, "complete": True})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'v': 1, 'repo_key': 'github.com/prova/fl[260 chars]True}
+
+======================================================================
+FAIL: test_adopt_records_slice_of (tests.test_adopt.AdoptSliceTest.test_adopt_records_slice_of)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_adopt.py", line 631, in test_adopt_records_slice_of
+    self.assertEqual(self.meta(fl, row, "slice_of:"), {"v": 1, "mother": 3, "k": 3, "n": 3, "deps": [1],
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                       "close_sent": False})
+                                                       ^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'v': 1, 'mother': 3, 'k': 3, 'n': 3, 'deps': [1], 'close_sent': False}
+
+----------------------------------------------------------------------
+Ran 7 tests in 4.425s
+
+FAILED (failures=6, errors=1)

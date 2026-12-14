@@ -1,0 +1,9 @@
+$ python3.11 -B -m unittest tests.test_docs tests.test_manifest ; python3 -B -m unittest tests.test_docs tests.test_manifest
+== Python 3.11.16
+Ran 87 tests in 1.865s
+
+OK
+== Python 3.13.5
+Ran 87 tests in 1.542s
+
+OK

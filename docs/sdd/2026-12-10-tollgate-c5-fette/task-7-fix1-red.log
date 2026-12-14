@@ -1,0 +1,33 @@
+test_abandoned_slice_queues_nothing (tests.test_slicing.ParentCloseTest.test_abandoned_slice_queues_nothing) ... ok
+test_bad_slice_key_does_not_stop_parent_close (tests.test_slicing.ParentCloseTest.test_bad_slice_key_does_not_stop_parent_close) ... ok
+test_merge_of_last_slice_queues_parent_close (tests.test_slicing.ParentCloseTest.test_merge_of_last_slice_queues_parent_close) ... ok
+test_merge_of_mother_queues_parent_close (tests.test_slicing.ParentCloseTest.test_merge_of_mother_queues_parent_close) ... ok
+test_merge_of_slice_without_s1_queues_nothing (tests.test_slicing.ParentCloseTest.test_merge_of_slice_without_s1_queues_nothing) ... ok
+test_parent_close_for_slice_without_local_plan_queued_once (tests.test_slicing.ParentCloseTest.test_parent_close_for_slice_without_local_plan_queued_once) ... ok
+test_parent_close_queued_after_queue_was_off (tests.test_slicing.ParentCloseTest.test_parent_close_queued_after_queue_was_off) ... ok
+test_parent_close_reads_events_only_for_candidates (tests.test_slicing.ParentCloseTest.test_parent_close_reads_events_only_for_candidates) ... FAIL
+
+======================================================================
+FAIL: test_parent_close_reads_events_only_for_candidates (tests.test_slicing.ParentCloseTest.test_parent_close_reads_events_only_for_candidates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 604, in test_parent_close_reads_events_only_for_candidates
+    self.assertEqual([s for s in statements if "events" in s], [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ["SELECT w.id AS work, w.issue AS issue, m[295 chars]key"] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+"SELECT w.id AS work, w.issue AS issue, m.key AS key, m.value AS value FROM work_items AS w JOIN meta AS m ON m.key IN ('slice_plan:' || w.id, 'slice_of:' || w.id) WHERE w.repo_key = 'github.com/prova/flow' AND w.phase = 'closed' AND EXISTS (SELECT 1 FROM events AS e WHERE e.work = w.id AND e.type = 'merge_detected') ORDER BY w.id, m.key"
+
++ []
+- ['SELECT w.id AS work, w.issue AS issue, m.key AS key, m.value AS value FROM '
+-  "work_items AS w JOIN meta AS m ON m.key IN ('slice_plan:' || w.id, "
+-  "'slice_of:' || w.id) WHERE w.repo_key = 'github.com/prova/flow' AND w.phase "
+-  "= 'closed' AND EXISTS (SELECT 1 FROM events AS e WHERE e.work = w.id AND "
+-  "e.type = 'merge_detected') ORDER BY w.id, m.key"]
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.141s
+
+FAILED (failures=1)

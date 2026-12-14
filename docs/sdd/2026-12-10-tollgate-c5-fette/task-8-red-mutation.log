@@ -1,0 +1,43 @@
+FFF
+======================================================================
+FAIL: test_finish_check_block_has_slice (tests.test_finishcheck.SliceBlockTest.test_finish_check_block_has_slice)
+Il blocco che `finish check` passa al calcolo del gate è quello di `open-pr`, con il
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_finishcheck.py", line 542, in test_finish_check_block_has_slice
+    self.assertEqual(built[0]["slice"], {"issue": 20, "parent": 7, "k": 1, "n": 3})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != {'issue': 20, 'parent': 7, 'k': 1, 'n': 3}
+
+======================================================================
+FAIL: test_open_pr_of_slice_one_merged_closes_mother (tests.test_sync.SliceOpenPrMergeTest.test_open_pr_of_slice_one_merged_closes_mother)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_sync.py", line 727, in test_open_pr_of_slice_one_merged_closes_mother
+    self.assertEqual(made["body"].splitlines()[0], f"Closes #{issues[1]}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Closes #7' != 'Closes #101'
+- Closes #7
+?         ^
++ Closes #101
+?         ^^^
+
+
+======================================================================
+FAIL: test_open_pr_slice_one_closes_sub_issue (tests.test_openpr.SlicePrTest.test_open_pr_slice_one_closes_sub_issue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1056, in test_open_pr_slice_one_closes_sub_issue
+    self.assertEqual(body.splitlines()[0], f"Closes #{issues[1]}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Closes #7' != 'Closes #101'
+- Closes #7
+?         ^
++ Closes #101
+?         ^^^
+
+
+----------------------------------------------------------------------
+Ran 3 tests in 4.234s
+
+FAILED (failures=3)

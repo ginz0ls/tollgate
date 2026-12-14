@@ -1,0 +1,13 @@
+## Global Constraints
+
+- Solo libreria standard in `bin/` e nei test; Python ≥ 3.11. Ogni task chiude con `tests/run` verde (`python3.11` e `python3`); verifica finale: `PYTHONWARNINGS=error::ResourceWarning tests/run`, nessun «unclosed database». I file nuovi si aggiungono a git prima della suite. Nessun `__pycache__` (`-B`).
+- **Strati** (`tests/test_layers.py`): `specdoc` e `prblock`, `prbody`, `outbound` non importano niente fuori da `tollgate_analysis`; `slicing` sta in `tollgate_core` e non importa gli strati sopra né `boards` (è `boards` che chiama `slicing`); `ghops` resta senza DB, `ghqueries` senza import, `ghcli` senza stato; il gate importa del nucleo solo i moduli di `GATE_CORE_ALLOWED`.
+- **Solo il codice di tollgate scrive su GitHub, tutto attraverso `ghqueue.submit`** (scelta dell'utente). `slicing` va in `COVERED_PRODUCERS` con il suo caso dei canarini; i tipi nuovi vanno in `outbound.KINDS` direttamente, senza copiarlo (un `Kind` non si copia con `deepcopy`).
+- **Titoli non fidati** (progetto 5): il titolo di una fetta è dato del payload, passa da `outbound.normalize` e `check`, va nel file `--input`, mai in un argomento, mai in un comando proposto, mai interpolato in un testo che il modello esegue.
+- **Niente GitHub vero** nei test, nei subagenti, negli script e nella sessione d'esecuzione (salvo il push di `main` dalla guardia `p5`). La sessione non svuota mai la coda dello stato vero.
+- **Il valore di un token non si legge, non si stampa e non si scrive mai.** Nei test il token vale `PROVA-123`. Nessun test legge `~/.config/tollgate/`.
+- **Senza token o con `[board] enabled = false`** C5 resta al nucleo: `approve spec` propone le issue come testo, `prbody` scrive `Closes #<issue>`, `start --spec` non legge GitHub per le fette e non controlla le dipendenze (lo dice con la nota «bacheche spente: dipendenze non controllate»), ma scrive lo stesso `slice_of:` a madre nulla (decisione 16). Un repo che non è di github.com: lo stesso.
+- **Cosa non cambia:** i profili e le regole approvati; `templates/tollgate.toml`; la busta degli eventi (`v` 1) e la fotografia (`v` 1, due campi nuovi per lavoro); lo schema del DB (migrazione 8); i permessi del workflow del gate; `prblock.SCHEMA_VERSION` (1).
+- Il repo è pubblico: niente nome utente della macchina, host, login, id, nome del repo di prova, token. Identificatori in inglese, testi in italiano.
+- **Merge e commit.** Un merge, `git merge --no-ff`, con l'oggetto della tabella in testa; i commit dei task stanno sul ramo `c5-fette` e cominciano con `tollgate C5:`.
+- Modelli (utente, 22/11/2026): revisori, ri-revisioni, scan pre-flight e revisione finale su Fable (`claude-fable-5-2`); implementatori e correzioni su opus; mai sonnet né haiku.

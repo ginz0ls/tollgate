@@ -1,0 +1,469 @@
+........EEEEEEEEEEEEEEEEE..EEEEEFFF.FF....................................................................F...................................................................................
+======================================================================
+ERROR: test_slice_pr_green_when_child_of_branch_issue (tests.test_gate_evaluate.IssueTest.test_slice_pr_green_when_child_of_branch_issue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 925, in test_slice_pr_green_when_child_of_branch_issue
+    ev = self.slice_gate()
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_keeps_branch_issue_waivers (tests.test_gate_evaluate.IssueTest.test_slice_pr_keeps_branch_issue_waivers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 978, in test_slice_pr_keeps_branch_issue_waivers
+    ev = self.slice_gate(waiver_text=text)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) [issue diversa da Closes]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 946, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(slice_=slice_)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) [madre diversa dal ramo]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 946, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(slice_=slice_)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape='x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape=[])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape={'issue': '12', 'parent': 7})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape={'issue': True, 'parent': 7})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape={'issue': 12, 'parent': True})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape={'issue': 12})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies) (shape=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 954, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=self.lab.block(slice=shape))
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_block_lies (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_block_lies)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 958, in test_slice_pr_red_when_block_lies
+    ev = self.slice_gate(block=None)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_child_closed_or_pr (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_child_closed_or_pr) [chiusa]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 966, in test_slice_pr_red_when_child_closed_or_pr
+    ev = self.slice_gate(child=child)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_child_closed_or_pr (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_child_closed_or_pr) [una PR]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 966, in test_slice_pr_red_when_child_closed_or_pr
+    ev = self.slice_gate(child=child)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_child_closed_or_pr (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_child_closed_or_pr)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 969, in test_slice_pr_red_when_child_closed_or_pr
+    ev = self.run_gate(pr=self.lab.with_pr(body="Closes #12\n"),
+                       block=self.lab.block(slice=self.SLICE), closes_issue=None,
+                       closes_parent=None)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_not_child (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_not_child) (parent=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 936, in test_slice_pr_red_when_not_child
+    ev = self.slice_gate(parent=parent)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_slice_pr_red_when_not_child (tests.test_gate_evaluate.IssueTest.test_slice_pr_red_when_not_child) (parent=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 936, in test_slice_pr_red_when_not_child
+    ev = self.slice_gate(parent=parent)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 921, in slice_gate
+    return self.run_gate(pr=pr, block=block, closes_issue=child, closes_parent=parent,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         **override)
+                         ^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_evaluate.py", line 74, in run_gate
+    return evaluate(self.lab.inputs(**override))
+                    ~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/gatekit.py", line 113, in inputs
+    return GateInputs(**values)
+TypeError: GateInputs.__init__() got an unexpected keyword argument 'closes_issue'
+
+======================================================================
+ERROR: test_github_parent_404_is_none (tests.test_gate_github.SliceTest.test_github_parent_404_is_none)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 891, in test_github_parent_404_is_none
+    self.assertEqual(github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD), ISSUE)
+                     ^^^^^^^^^^^^^
+AttributeError: module 'tollgate_gate.github' has no attribute 'parent'
+
+======================================================================
+ERROR: test_github_parent_malformed_reply_is_an_error (tests.test_gate_github.SliceTest.test_github_parent_malformed_reply_is_an_error) (body={'state': 'open'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 912, in test_github_parent_malformed_reply_is_an_error
+    github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD)
+    ^^^^^^^^^^^^^
+AttributeError: module 'tollgate_gate.github' has no attribute 'parent'
+
+======================================================================
+ERROR: test_github_parent_malformed_reply_is_an_error (tests.test_gate_github.SliceTest.test_github_parent_malformed_reply_is_an_error) (body={'number': '7'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 912, in test_github_parent_malformed_reply_is_an_error
+    github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD)
+    ^^^^^^^^^^^^^
+AttributeError: module 'tollgate_gate.github' has no attribute 'parent'
+
+======================================================================
+ERROR: test_github_parent_malformed_reply_is_an_error (tests.test_gate_github.SliceTest.test_github_parent_malformed_reply_is_an_error) (body={'number': True})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 912, in test_github_parent_malformed_reply_is_an_error
+    github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD)
+    ^^^^^^^^^^^^^
+AttributeError: module 'tollgate_gate.github' has no attribute 'parent'
+
+======================================================================
+ERROR: test_github_parent_malformed_reply_is_an_error (tests.test_gate_github.SliceTest.test_github_parent_malformed_reply_is_an_error) (body=['x'])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 912, in test_github_parent_malformed_reply_is_an_error
+    github.parent(self.ts.state, self.lab.repo, SLUG, self.CHILD)
+    ^^^^^^^^^^^^^
+AttributeError: module 'tollgate_gate.github' has no attribute 'parent'
+
+======================================================================
+FAIL: test_parent_read_failure_is_an_error_without_items (tests.test_gate_github.SliceTest.test_parent_read_failure_is_an_error_without_items)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 932, in test_parent_read_failure_is_an_error_without_items
+    self.assert_error("lettura da GitHub non riuscita")
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 127, in assert_error
+    self.assertEqual({k: v["state"] for k, v in got.items()},
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     {"tollgate/verdict": "error", "tollgate/attention": "error"})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'tollgate/verdict': 'failure', 'tollgate/attention': 'success'} != {'tollgate/verdict': 'error', 'tollgate/attention': 'error'}
+- {'tollgate/attention': 'success', 'tollgate/verdict': 'failure'}
+?                         ---- ^^                        ^^^^^ ^
+
++ {'tollgate/attention': 'error', 'tollgate/verdict': 'error'}
+?                          ^^^^                        ^ ^^^
+
+
+======================================================================
+FAIL: test_slice_pr_green_from_verdict (tests.test_gate_github.SliceTest.test_slice_pr_green_from_verdict)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 918, in test_slice_pr_green_from_verdict
+    self.assertEqual(got["tollgate/verdict"]["state"], "success", self.comments())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'failure' != 'success'
+- failure
++ success
+ : [{'id': 1001, 'author': {'login': 'github-actions'}, 'body': '<!-- tollgate-verdict sha=bbf4675055e706e531537e4865434d131daf8968 -->\n\n## tollgate: verdetto sullo SHA `bbf4675055e706e531537e4865434d131daf8968`\n\n### Da correggere\n\n- «Closes #N» del corpo della PR non è quella del ramo (#7)\n'}]
+
+======================================================================
+FAIL: test_slice_pr_red_from_verdict_when_not_child (tests.test_gate_github.SliceTest.test_slice_pr_red_from_verdict_when_not_child)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_gate_github.py", line 926, in test_slice_pr_red_from_verdict_when_not_child
+    self.assertIn("GitHub non dice che #12 è una sotto-issue di #7", self.comments()[0]["body"])
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'GitHub non dice che #12 è una sotto-issue di #7' not found in '<!-- tollgate-verdict sha=b8130649388f4e7ae9fea5d4aea16a977f712ef1 -->\n\n## tollgate: verdetto sullo SHA `b8130649388f4e7ae9fea5d4aea16a977f712ef1`\n\n### Da correggere\n\n- «Closes #N» del corpo della PR non è quella del ramo (#7)\n'
+
+======================================================================
+FAIL: test_slice_pr_judged_by_the_program (tests.test_criteria_p4.SliceInGateTest.test_slice_pr_judged_by_the_program) [figlia]
+C5, decisione 10, da `bin/tollgate gate evaluate`: la PR della fetta 1 su `tg/7-x` con
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_criteria_p4.py", line 636, in test_slice_pr_judged_by_the_program
+    self.assert_judged((states, body), GREEN, GREEN, "deroga w-7-1 (scope)")
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_criteria_p4.py", line 363, in assert_judged
+    self.assertEqual((states.get(verdict.VERDICT), states.get(verdict.ATTENTION)),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     (verdict_state, attention_state), body)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('failure', 'success') != ('success', 'success')
+
+First differing element 0:
+'failure'
+'success'
+
+- ('failure', 'success')
+?   ^^^^ ^
+
++ ('success', 'success')
+?   ^ ^^ ++
+ : <!-- tollgate-verdict sha=7018ae2af543ed819526e80863fc02facd7ae671 -->
+
+## tollgate: verdetto sullo SHA `7018ae2af543ed819526e80863fc02facd7ae671`
+
+### Da correggere
+
+- file fuori dallo scope del piano (scope)
+
+```
+src/stray.py
+```
+
+- «Closes #N» del corpo della PR non è quella del ramo (#7)
+
+
+======================================================================
+FAIL: test_slice_pr_judged_by_the_program (tests.test_criteria_p4.SliceInGateTest.test_slice_pr_judged_by_the_program) [non figlia]
+C5, decisione 10, da `bin/tollgate gate evaluate`: la PR della fetta 1 su `tg/7-x` con
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_criteria_p4.py", line 638, in test_slice_pr_judged_by_the_program
+    self.assert_judged((states, body), RED, GREEN,
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                       "GitHub non dice che #12 è una sotto-issue di #7")
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_criteria_p4.py", line 366, in assert_judged
+    self.assertIn(text, body)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: 'GitHub non dice che #12 è una sotto-issue di #7' not found in '<!-- tollgate-verdict sha=fe2c47f6fd22f0a23386897e259e8e05455c2d90 -->\n\n## tollgate: verdetto sullo SHA `fe2c47f6fd22f0a23386897e259e8e05455c2d90`\n\n### Da correggere\n\n- file fuori dallo scope del piano (scope)\n\n```\nsrc/stray.py\n```\n\n- «Closes #N» del corpo della PR non è quella del ramo (#7)\n'
+
+======================================================================
+FAIL: test_version_is_0_3_0 (tests.test_manifest.ManifestTest.test_version_is_0_3_0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_manifest.py", line 100, in test_version_is_0_3_0
+    self.assertEqual((VERSION, p["version"]), ("0.3.0", "0.3.0"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('0.2.0', '0.2.0') != ('0.3.0', '0.3.0')
+
+First differing element 0:
+'0.2.0'
+'0.3.0'
+
+- ('0.2.0', '0.2.0')
+?     ^        ^
+
++ ('0.3.0', '0.3.0')
+?     ^        ^
+
+
+----------------------------------------------------------------------
+Ran 174 tests in 62.659s
+
+FAILED (failures=6, errors=22)
+exit 1

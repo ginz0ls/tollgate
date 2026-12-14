@@ -1,0 +1,182 @@
+............FF.FF.....F........EEEEEF..........
+======================================================================
+ERROR: test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) (case='esponente in issues')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 538, in test_odd_keys_are_unreadable
+    self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+                     ~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 480, in target
+    return slicing.pr_target(self.conn, self.state, cfg, self.row(work))
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 391, in pr_target
+    has_plan, plan = _read_plan(conn, work)
+                     ~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 169, in _read_plan
+    return True, _decode_plan(raw, key)
+                 ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 115, in _decode_plan
+    issues = {int(k): v for k, v in _int_map(value["issues"], key, "issues").items()}
+                                    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 93, in _int_map
+    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
+                                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 93, in <genexpr>
+    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
+                                                                                            ~~~^^^
+ValueError: invalid literal for int() with base 10: '²'
+
+======================================================================
+ERROR: test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) (case='chiave lunghissima in issues')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 538, in test_odd_keys_are_unreadable
+    self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+                     ~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 480, in target
+    return slicing.pr_target(self.conn, self.state, cfg, self.row(work))
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 391, in pr_target
+    has_plan, plan = _read_plan(conn, work)
+                     ~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 169, in _read_plan
+    return True, _decode_plan(raw, key)
+                 ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 115, in _decode_plan
+    issues = {int(k): v for k, v in _int_map(value["issues"], key, "issues").items()}
+                                    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 93, in _int_map
+    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
+                                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 93, in <genexpr>
+    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
+                                                                                            ~~~^^^
+ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_max_str_digits() to increase the limit
+
+======================================================================
+ERROR: test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) (case='esponente in deps')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 538, in test_odd_keys_are_unreadable
+    self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+                     ~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 480, in target
+    return slicing.pr_target(self.conn, self.state, cfg, self.row(work))
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 391, in pr_target
+    has_plan, plan = _read_plan(conn, work)
+                     ~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 169, in _read_plan
+    return True, _decode_plan(raw, key)
+                 ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 114, in _decode_plan
+    deps = {int(k): tuple(_ints(v, key, "una dipendenza")) for k, v in _int_map(value["deps"], key, "deps").items()}
+                                                                       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 93, in _int_map
+    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
+                                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 93, in <genexpr>
+    if not isinstance(value, dict) or not all(isinstance(k, str) and k.isdigit() and _whole(int(k)) for k in value):
+                                                                                            ~~~^^^
+ValueError: invalid literal for int() with base 10: '²'
+
+======================================================================
+ERROR: test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) (case='coppia di blocked lunghissima')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 538, in test_odd_keys_are_unreadable
+    self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+                     ~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 480, in target
+    return slicing.pr_target(self.conn, self.state, cfg, self.row(work))
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 391, in pr_target
+    has_plan, plan = _read_plan(conn, work)
+                     ~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 169, in _read_plan
+    return True, _decode_plan(raw, key)
+                 ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 125, in _decode_plan
+    blocked.add((int(k), int(j)))
+                 ~~~^^^
+ValueError: Exceeds the limit (4300 digits) for integer string conversion: value has 5000 digits; use sys.set_int_max_str_digits() to increase the limit
+
+======================================================================
+ERROR: test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) (case='esponente in blocked')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 538, in test_odd_keys_are_unreadable
+    self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+                     ~~~~~~~~~~~^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 480, in target
+    return slicing.pr_target(self.conn, self.state, cfg, self.row(work))
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 391, in pr_target
+    has_plan, plan = _read_plan(conn, work)
+                     ~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 169, in _read_plan
+    return True, _decode_plan(raw, key)
+                 ~~~~~~~~~~~~^^^^^^^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/bin/tollgate_core/slicing.py", line 125, in _decode_plan
+    blocked.add((int(k), int(j)))
+                         ~~~^^^
+ValueError: invalid literal for int() with base 10: '²'
+
+======================================================================
+FAIL: test_record_plan_from_github (tests.test_slicing.CardsAndInfoTest.test_record_plan_from_github)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 647, in test_record_plan_from_github
+    with self.assertRaises(ValueError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_record_slice_of (tests.test_slicing.CardsAndInfoTest.test_record_slice_of) (bad={'mother': 3, 'k': 2, 'n': None})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 618, in test_record_slice_of
+    with self.assertRaises(ValueError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_bad_plan_does_not_stop_the_others (tests.test_slicing.OtherPlansTest.test_bad_plan_does_not_stop_the_others)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 467, in test_bad_plan_does_not_stop_the_others
+    self.assertEqual(len(self.rows("sub_issue")), 3)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_fallback_title_also_rejected (tests.test_slicing.PlanTest.test_fallback_title_also_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 251, in test_fallback_title_also_rejected
+    self.assertEqual(result, slicing.PlanResult("queued", 0, (), ()))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PlanResult(outcome='queued', queued=0, removed=(), fallback=(1, 2)) != PlanResult(outcome='queued', queued=0, removed=(), fallback=())
+
+======================================================================
+FAIL: test_plan_refuses_open_transaction (tests.test_slicing.PlanTest.test_plan_refuses_open_transaction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 238, in test_plan_refuses_open_transaction
+    with self.assertRaises(ValueError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_odd_keys_are_unreadable (tests.test_slicing.PrTargetTest.test_odd_keys_are_unreadable) (case='quattro cifre')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_slicing.py", line 538, in test_odd_keys_are_unreadable
+    self.assertEqual(self.target(), slicing.SliceTarget(None, None, None, None, "fallback"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: SliceTarget(issue=7, parent=7, k=1, n=2, state='pending') != SliceTarget(issue=None, parent=None, k=None, n=None, state='fallback')
+
+----------------------------------------------------------------------
+Ran 42 tests in 0.687s
+
+FAILED (failures=6, errors=5)

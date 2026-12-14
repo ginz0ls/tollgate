@@ -1,0 +1,264 @@
+FF...E............E.....FEEEEEEEEFFFFEF
+======================================================================
+ERROR: test_slice_defaults_to_null (tests.test_prblock.BuildTest.test_slice_defaults_to_null)
+Fuori dalle fette `slice` vale `null` (decisione 7); i valori di `DEFAULTS` non si
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_prblock.py", line 64, in test_slice_defaults_to_null
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_render_closes_other_issue (tests.test_prbody.RenderTest.test_render_closes_other_issue)
+La PR della fetta 1 chiude la sua sotto-issue (C5, decisione 7): `closes` cambia solo
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_prbody.py", line 51, in test_render_closes_other_issue
+    body = render(closes=12)
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_prbody.py", line 13, in render
+    return prbody.render(**args)
+           ~~~~~~~~~~~~~^^^^^^^^
+TypeError: render() got an unexpected keyword argument 'closes'
+
+======================================================================
+ERROR: test_open_pr_advance_error_is_a_warning (tests.test_openpr.SlicePrTest.test_open_pr_advance_error_is_a_warning)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1163, in test_open_pr_advance_error_is_a_warning
+    r = self.assert_fallback(fl)        # piano locale illeggibile: la madre
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1044, in assert_fallback
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_falls_back_on_abandoned_link (tests.test_openpr.SlicePrTest.test_open_pr_falls_back_on_abandoned_link)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1133, in test_open_pr_falls_back_on_abandoned_link
+    self.assert_fallback(fl)
+    ~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1044, in assert_fallback
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_falls_back_on_failed_issue (tests.test_openpr.SlicePrTest.test_open_pr_falls_back_on_failed_issue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1121, in test_open_pr_falls_back_on_failed_issue
+    self.assert_fallback(fl)
+    ~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1044, in assert_fallback
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_falls_back_on_foreign_repo (tests.test_openpr.SlicePrTest.test_open_pr_falls_back_on_foreign_repo)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1114, in test_open_pr_falls_back_on_foreign_repo
+    self.assert_fallback(fl)
+    ~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1044, in assert_fallback
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_falls_back_when_queue_off_now (tests.test_openpr.SlicePrTest.test_open_pr_falls_back_when_queue_off_now)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1099, in test_open_pr_falls_back_when_queue_off_now
+    self.assert_fallback(fl)
+    ~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1044, in assert_fallback
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_falls_back_when_queue_off_while_pending (tests.test_openpr.SlicePrTest.test_open_pr_falls_back_when_queue_off_while_pending)
+La coda spenta vince sulle voci `pending` (dopo `board token remove` restano in coda):
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1107, in test_open_pr_falls_back_when_queue_off_while_pending
+    self.assert_fallback(fl)
+    ~~~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1044, in assert_fallback
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_later_slice_names_its_mother (tests.test_openpr.SlicePrTest.test_open_pr_later_slice_names_its_mother)
+Un lavoro fetta (k > 1) con la madre nota chiude la sua issue, come il nucleo, e il
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1074, in test_open_pr_later_slice_names_its_mother
+    self.assertEqual(block["slice"], {"issue": 7, "parent": 5, "k": 2, "n": 3})
+                     ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_open_pr_off_closes_mother (tests.test_openpr.SlicePrTest.test_open_pr_off_closes_mother)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1139, in test_open_pr_off_closes_mother
+    self.assertIsNone(block["slice"])
+                      ~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+ERROR: test_finish_check_block_has_slice (tests.test_finishcheck.SliceBlockTest.test_finish_check_block_has_slice)
+Il blocco che `finish check` passa al calcolo del gate è quello di `open-pr`, con il
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_finishcheck.py", line 537, in test_finish_check_block_has_slice
+    self.assertIsNone(built[-1]["slice"])
+                      ~~~~~~~~~^^^^^^^^^
+KeyError: 'slice'
+
+======================================================================
+FAIL: test_build_has_all_fields_in_order (tests.test_prblock.BuildTest.test_build_has_all_fields_in_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_prblock.py", line 39, in test_build_has_all_fields_in_order
+    self.assertEqual(list(block), SPEC_ORDER)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['sch[332 chars]ts_off', 'off_periods', 'tasks_over', 'skills_absent'] != ['sch[332 chars]ts_off', 'off_periods', 'tasks_over', 'skills_absent', 'slice']
+
+Second list contains 1 additional elements.
+First extra element 29:
+'slice'
+
+  ['schema_version',
+   'tollgate_version',
+   'issue',
+   'level',
+   'level_minimum',
+   'level_cap',
+   'level_cap_reason',
+   'gate_mode',
+   'plan',
+   'plan_sha',
+   'spec',
+   'spec_reviews_dir',
+   'plan_reviews_dir',
+   'spec_audit',
+   'head_sha',
+   'receipts',
+   'waivers_file',
+   'blocks',
+   'acts',
+   'dod',
+   'verdict',
+   'findings',
+   'fix_rounds',
+   'subagents',
+   'effects',
+   'components_off',
+   'off_periods',
+   'tasks_over',
+-  'skills_absent']
+?                 ^
+
++  'skills_absent',
+?                 ^
+
++  'slice']
+
+======================================================================
+FAIL: test_fields_order_with_new_fields (tests.test_prblock.BuildTest.test_fields_order_with_new_fields)
+Decisione 21 di P4: `tasks_over` e `skills_absent`, poi `slice` (C5, decisione 7) in
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_prblock.py", line 47, in test_fields_order_with_new_fields
+    self.assertEqual(list(prblock.FIELDS[-3:]), ["tasks_over", "skills_absent", "slice"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['off_periods', 'tasks_over', 'skills_absent'] != ['tasks_over', 'skills_absent', 'slice']
+
+First differing element 0:
+'off_periods'
+'tasks_over'
+
+- ['off_periods', 'tasks_over', 'skills_absent']
++ ['tasks_over', 'skills_absent', 'slice']
+
+======================================================================
+FAIL: test_open_pr_adopted_mother_closes_sub_issue (tests.test_openpr.SlicePrTest.test_open_pr_adopted_mother_closes_sub_issue)
+Il piano ricostruito da `adopt` (decisione 18): nessuna voce, 1 in `linked`.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1174, in test_open_pr_adopted_mother_closes_sub_issue
+    self.assertEqual(body.splitlines()[0], "Closes #20")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Closes #7' != 'Closes #20'
+- Closes #7
+?         ^
++ Closes #20
+?         ^^
+
+
+======================================================================
+FAIL: test_open_pr_refuses_while_s1_pending (tests.test_openpr.SlicePrTest.test_open_pr_refuses_while_s1_pending) [voce issue della fetta 1 in coda]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1082, in test_open_pr_refuses_while_s1_pending
+    self.assertEqual(r.code, 1, r.lines)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : ['PR #1 aperta: https://github.com/prova/flow/pull/1', '[sì] Ricevuta green sullo SHA', '[sì] test-guard e scope senza violazioni non derogate', '[sì] Ogni task done con verdetto approved', '[sì] Nessun rilievo blocker o major confermato senza approve finding', '[sì] Ogni must-have ha i suoi test eseguiti e verdi', '[sì] Skill dei profili usate', 'prossimo passo: attendi il gate su GitHub (tollgate/guard e tollgate/verdict); il merge è tuo']
+
+======================================================================
+FAIL: test_open_pr_refuses_while_s1_pending (tests.test_openpr.SlicePrTest.test_open_pr_refuses_while_s1_pending) [sotto-issue creata, collegamento (N, S1) in coda]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1091, in test_open_pr_refuses_while_s1_pending
+    self.assertIn(PENDING_S1, r.lines)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "rifiuto: la sotto-issue della fetta 1 non è ancora su GitHub: lancia /tollgate:board sync e riprova; se GitHub non risponde, `board token remove` spegne la coda e la PR chiuderà l'issue #7" not found in ['rifiuto: la fase è pr_open: `finish open-pr` si usa in review (la PR aperta si aggiorna con un nuovo `finish`, o con /tollgate:sync)', "rifiuto: serve un atto dell'utente su questo SHA: /tollgate:finish (o /tollgate:approve pr) [sessione non riconosciuta: lancia il comando da Claude Code con tollgate acceso]"]
+
+======================================================================
+FAIL: test_open_pr_slice_one_closes_sub_issue (tests.test_openpr.SlicePrTest.test_open_pr_slice_one_closes_sub_issue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1056, in test_open_pr_slice_one_closes_sub_issue
+    self.assertEqual(body.splitlines()[0], f"Closes #{issues[1]}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Closes #7' != 'Closes #101'
+- Closes #7
+?         ^
++ Closes #101
+?         ^^^
+
+
+======================================================================
+FAIL: test_open_pr_warns_old_gate_for_slice_pr (tests.test_openpr.SlicePrTest.test_open_pr_warns_old_gate_for_slice_pr)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_openpr.py", line 1154, in test_open_pr_warns_old_gate_for_slice_pr
+    self.assertIn(warning, r.lines)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: 'avviso: il gate su origin/main è alla versione 0.0.1, il plugin alla 0.2.0: lancia /tollgate:init --update' not found in ['PR #1 aperta: https://github.com/prova/flow/pull/1', '[sì] Ricevuta green sullo SHA', '[sì] test-guard e scope senza violazioni non derogate', '[sì] Ogni task done con verdetto approved', '[sì] Nessun rilievo blocker o major confermato senza approve finding', '[sì] Ogni must-have ha i suoi test eseguiti e verdi', '[sì] Skill dei profili usate', 'prossimo passo: attendi il gate su GitHub (tollgate/guard e tollgate/verdict); il merge è tuo']
+
+======================================================================
+FAIL: test_open_pr_of_slice_one_merged_closes_mother (tests.test_sync.SliceOpenPrMergeTest.test_open_pr_of_slice_one_merged_closes_mother)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_sync.py", line 727, in test_open_pr_of_slice_one_merged_closes_mother
+    self.assertEqual(made["body"].splitlines()[0], f"Closes #{issues[1]}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Closes #7' != 'Closes #101'
+- Closes #7
+?         ^
++ Closes #101
+?         ^^^
+
+
+----------------------------------------------------------------------
+Ran 38 tests in 16.460s
+
+FAILED (failures=8, errors=11)

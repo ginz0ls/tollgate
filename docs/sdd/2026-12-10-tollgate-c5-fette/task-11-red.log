@@ -1,0 +1,72 @@
+........EEEEEF.....F........
+======================================================================
+ERROR: test_snapshot_bad_slice_meta_does_not_break (tests.test_snapshot.SliceSnapshotTest.test_snapshot_bad_slice_meta_does_not_break) (bad='{rotto')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 316, in test_snapshot_bad_slice_meta_does_not_break
+    self.assertEqual((items[issue]["slice_of"], items[issue]["depends_on"]), (None, []))
+                      ~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'slice_of'
+
+======================================================================
+ERROR: test_snapshot_bad_slice_meta_does_not_break (tests.test_snapshot.SliceSnapshotTest.test_snapshot_bad_slice_meta_does_not_break) (bad='[]')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 316, in test_snapshot_bad_slice_meta_does_not_break
+    self.assertEqual((items[issue]["slice_of"], items[issue]["depends_on"]), (None, []))
+                      ~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'slice_of'
+
+======================================================================
+ERROR: test_snapshot_bad_slice_meta_does_not_break (tests.test_snapshot.SliceSnapshotTest.test_snapshot_bad_slice_meta_does_not_break) (bad='{"v": 1, "n": "tre"}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 316, in test_snapshot_bad_slice_meta_does_not_break
+    self.assertEqual((items[issue]["slice_of"], items[issue]["depends_on"]), (None, []))
+                      ~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'slice_of'
+
+======================================================================
+ERROR: test_snapshot_bad_slice_meta_does_not_break (tests.test_snapshot.SliceSnapshotTest.test_snapshot_bad_slice_meta_does_not_break) (bad='{"v": 2}')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 316, in test_snapshot_bad_slice_meta_does_not_break
+    self.assertEqual((items[issue]["slice_of"], items[issue]["depends_on"]), (None, []))
+                      ~~~~~~~~~~~~^^^^^^^^^^^^
+KeyError: 'slice_of'
+
+======================================================================
+ERROR: test_snapshot_slice_fields (tests.test_snapshot.SliceSnapshotTest.test_snapshot_slice_fields)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 296, in test_snapshot_slice_fields
+    self.assertEqual((items[7]["slice_of"], items[7]["depends_on"]),
+                      ~~~~~~~~^^^^^^^^^^^^
+KeyError: 'slice_of'
+
+======================================================================
+FAIL: test_snapshot_version_unchanged (tests.test_snapshot.SliceSnapshotTest.test_snapshot_version_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 328, in test_snapshot_version_unchanged
+    self.assertEqual(set(item), KEYS)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'slice_of'
+'depends_on'
+
+======================================================================
+FAIL: test_snapshot_shape (tests.test_snapshot.SnapshotShapeTest.test_snapshot_shape)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_snapshot.py", line 82, in test_snapshot_shape
+    self.assertEqual(set(item), KEYS)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'slice_of'
+'depends_on'
+
+----------------------------------------------------------------------
+Ran 25 tests in 0.302s
+
+FAILED (failures=2, errors=5)

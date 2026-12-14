@@ -1,0 +1,104 @@
+FEFFFFF
+======================================================================
+ERROR: test_refresh_advance_error_is_logged (tests.test_boards.SliceCardsTest.test_refresh_advance_error_is_logged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 1940, in test_refresh_advance_error_is_logged
+    self.assertIn("DbError: il campo meta.slice_plan:1 guasto", log.read_text())
+                                                                ~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.13/pathlib/_local.py", line 548, in read_text
+    return PathBase.read_text(self, encoding, errors, newline)
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/pathlib/_abc.py", line 632, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/pathlib/_local.py", line 539, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/tmp/tollgate-test-5ygzhout/board-errors.log'
+
+======================================================================
+FAIL: test_adopted_mother_does_not_queue_slice_cards (tests.test_boards.SliceCardsTest.test_adopted_mother_does_not_queue_slice_cards)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 1984, in test_adopted_mother_does_not_queue_slice_cards
+    self.assertEqual(slice_cards(lab.conn, 21), {"Status": slice_cards(lab.conn, 7)["Status"]})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {} != {'Status': {'option': 'In corso'}}
+- {}
++ {'Status': {'option': 'In corso'}}
+
+======================================================================
+FAIL: test_refresh_advances_without_new_events (tests.test_boards.SliceCardsTest.test_refresh_advances_without_new_events)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 1929, in test_refresh_advances_without_new_events
+    self.assertEqual(self.links(lab), [21])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [21]
+
+Second list contains 1 additional elements.
+First extra element 0:
+21
+
+- []
++ [21]
+
+======================================================================
+FAIL: test_refresh_queues_slice_cards (tests.test_boards.SliceCardsTest.test_refresh_queues_slice_cards) (project_board=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 1960, in test_refresh_queues_slice_cards
+    self.assertEqual(self.links(lab), [21, 22, 23])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [21, 22, 23]
+
+Second list contains 3 additional elements.
+First extra element 0:
+21
+
+- []
++ [21, 22, 23]
+
+======================================================================
+FAIL: test_refresh_queues_slice_cards (tests.test_boards.SliceCardsTest.test_refresh_queues_slice_cards) (project_board=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 1960, in test_refresh_queues_slice_cards
+    self.assertEqual(self.links(lab), [21, 22, 23])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [21, 22, 23]
+
+Second list contains 3 additional elements.
+First extra element 0:
+21
+
+- []
++ [21, 22, 23]
+
+======================================================================
+FAIL: test_slice_one_card_follows_mother_from_board_align (tests.test_boards.SliceCardsTest.test_slice_one_card_follows_mother_from_board_align)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 2011, in test_slice_one_card_follows_mother_from_board_align
+    self.assertEqual(slice_cards(lab.conn, 21), {"Status": slice_cards(lab.conn, 7)["Status"]})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {} != {'Status': {'option': 'In corso'}}
+- {}
++ {'Status': {'option': 'In corso'}}
+
+======================================================================
+FAIL: test_slice_one_card_follows_mother_status (tests.test_boards.SliceCardsTest.test_slice_one_card_follows_mother_status)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_boards.py", line 1994, in test_slice_one_card_follows_mother_status
+    self.assertEqual(slice_cards(lab.conn, 21), {"Status": mother})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {} != {'Status': {'option': 'In corso'}}
+- {}
++ {'Status': {'option': 'In corso'}}
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.478s
+
+FAILED (failures=6, errors=1)

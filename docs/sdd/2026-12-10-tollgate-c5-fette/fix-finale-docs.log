@@ -1,0 +1,8 @@
+=== python3.11 -B -m unittest tests.test_docs tests.test_cli tests.test_eval_kit ===
+Ran 112 tests in 145.348s
+
+OK
+=== python3 -B -m unittest tests.test_docs tests.test_cli tests.test_eval_kit ===
+Ran 112 tests in 147.758s
+
+OK

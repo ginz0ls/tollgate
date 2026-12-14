@@ -1,0 +1,86 @@
+FFFFFFFF
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=1)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=2)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=3)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=4)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=5)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=6)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries) (k=7)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 573, in test_slicing_canaries
+    self.assertTrue(body.fullmatch(p["body"]), "il corpo non è il testo fisso")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None is not true : il corpo non è il testo fisso
+
+======================================================================
+FAIL: test_slicing_canaries (tests.test_outbound_canaries.CanaryTest.test_slicing_canaries)
+Il produttore delle fette (C5, Task 5): i titoli della spec con i canarini del file. Un canarino strutturale
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c5/tests/test_outbound_canaries.py", line 595, in test_slicing_canaries
+    self.assertFalse([c for c in canaries if c in outside], "un titolo della spec è uscito dal campo title")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['CANARINO-1', 'CANARINO-3', 'CANARINO-1', 'CANARINO-3'] is not false : un titolo della spec è uscito dal campo title
+
+----------------------------------------------------------------------
+Ran 1 test in 0.046s
+
+FAILED (failures=8)
+mutazione rilevata: True

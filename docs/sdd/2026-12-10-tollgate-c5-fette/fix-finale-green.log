@@ -1,0 +1,10 @@
+=== python3.11 -B -m unittest (moduli toccati e vicini) ===
+----------------------------------------------------------------------
+Ran 828 tests in 497.032s
+
+OK
+=== python3 -B -m unittest (moduli toccati e vicini) ===
+----------------------------------------------------------------------
+Ran 828 tests in 491.379s
+
+OK
