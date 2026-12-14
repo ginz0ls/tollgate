@@ -202,3 +202,5 @@ Subagenti: nessuno in corso
 Fermata chiusa: worktree — rimuovi worktree e ramo
 Nota: la verifica di fine dice «non finito» per tre punti. (1) La sezione «Cosa fa il piano a fette» del rapporto del merge si troncava alla riga «## Fette previste» dell'esempio, prima di «(dopo»: corretta in rapporto-merge.md di questo registro, con la frase della regola mista. (2-3) Il punto 7.1 del brief e dello script prende il commit «tollgate C5: …» più vecchio della storia --first-parent di main, che è e59b310 della pianificazione (i commit del piano, del brief e dello script sono su main con lo stesso prefisso), non il merge e1906e7 (due genitori, oggetto fissato nel piano): la storia di main non si riscrive.
 Fermata aperta: piano rotto
+Fermata chiusa: piano rotto — correggi lo script
+Nota: find_merge dello script di verifica cerca il merge nella storia --first-parent dopo il commit dello scan pre-flight (4b42870), e il punto 7.1 del brief dice lo stesso: un merge in avanti veloce o con --squash resta scoperto, i commit della pianificazione con lo stesso prefisso restano fuori.

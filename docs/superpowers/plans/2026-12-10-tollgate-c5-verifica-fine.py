@@ -211,9 +211,14 @@ def full_sha(repo: Path, given: str) -> str:
     return (git(repo, "rev-parse", "--verify", "--quiet", f"{given}^{{commit}}") or "").strip()
 
 
-def find_merge(repo: Path) -> tuple[str, int, str] | None:
-    """Il più vecchio commit della storia --first-parent di main con l'oggetto di C5."""
-    log = git(repo, "log", "--first-parent", "main", "--format=%H %P%x09%s") or ""
+def find_merge(repo: Path, lines: list[str]) -> tuple[str, int, str] | None:
+    """Il più vecchio commit della storia --first-parent di main con l'oggetto di C5, dopo il
+    commit dello scan pre-flight: i commit del piano, del brief e di questo script stanno su main
+    prima dello scan con lo stesso prefisso e non sono il merge."""
+    scan = next((m.group(1) for line in lines if (m := SCAN.match(line))), "")
+    base = full_sha(repo, scan) if scan else ""
+    span = f"{base}..main" if base else "main"
+    log = git(repo, "log", "--first-parent", span, "--format=%H %P%x09%s") or ""
     found = []
     for line in log.splitlines():
         head, _, subject = line.partition("\t")
@@ -390,7 +395,7 @@ def check_presence(c: Check, lines: list[str]) -> None:
 
 def check_after_merge(c: Check, args: argparse.Namespace, repo: Path, lines: list[str],
                       from_main: bool, login: str) -> str:
-    found = find_merge(repo)
+    found = find_merge(repo, lines)
     merge = found[0] if found else None
     c(merge, f"7.1 git log --first-parent main ha un commit «{MERGE_PREFIX} …»"
              + (f" (il più vecchio: {merge[:12]})" if merge else ""))
