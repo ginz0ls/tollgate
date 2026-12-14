@@ -204,3 +204,4 @@ Nota: la verifica di fine dice «non finito» per tre punti. (1) La sezione «Co
 Fermata aperta: piano rotto
 Fermata chiusa: piano rotto — correggi lo script
 Nota: find_merge dello script di verifica cerca il merge nella storia --first-parent dopo il commit dello scan pre-flight (4b42870), e il punto 7.1 del brief dice lo stesso: un merge in avanti veloce o con --squash resta scoperto, i commit della pianificazione con lo stesso prefisso restano fuori.
+CI di main: verde su 63ec15efd782aa01915cd827da230f0b871e86a2
