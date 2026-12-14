@@ -12,7 +12,7 @@ Leggi questo file per intero, poi `docs/superpowers/plans/2026-12-15-tollgate-c3
 
 ## Cosa fare
 
-Esegui il piano `docs/superpowers/plans/2026-12-15-tollgate-c3-profilo-ci.md` (10 task: forma `root_path` e `allow_prefixes`; file di tollgate fuori dai profili; deroga `ci` anche sulle azioni e versione 0.4.0; bozza delle regole con frammento e precedenze; verifica delle fonti e pagina; approvazione dell'utente; agenti di `ci` e `final-security` con `rules-ci`; script della prova; prova reale; revisione 42 della spec) con `superpowers:subagent-driven-development`, seguendo alla lettera `docs/superpowers/plans/2026-12-15-tollgate-c3-esecuzione.md`:
+Esegui il piano `docs/superpowers/plans/2026-12-15-tollgate-c3-profilo-ci.md` (10 task: forma `root_path` e `allow_prefixes`; file di tollgate mai proposti; deroga `ci` anche sulle azioni, comandi della CI tra gli effetti esterni e versione 0.4.0; bozza delle regole con frammento e precedenze; verifica delle fonti e pagina; approvazione dell'utente; agenti di `ci` e `final-security` con `rules-ci`; script della prova; prova reale; revisione 42 della spec) con `superpowers:subagent-driven-development`, seguendo alla lettera `docs/superpowers/plans/2026-12-15-tollgate-c3-esecuzione.md`:
 - ramo `c3-profilo-ci`, worktree `.claude/worktrees/c3`, registro poi in `docs/sdd/2026-12-15-tollgate-c3-profilo-ci/`;
 - sessione avviata dalla radice del repo;
 - scan pre-flight, verificatore delle fonti, revisori, ri-revisioni e revisione finale su **Fable**; il testo delle regole, della pagina, del rapporto delle fonti e delle sezioni «Area `ci`» su **Fable**; chi scrive codice, test, frammento, script e documenti d'uso e ogni correzione del codice su **opus**; **mai sonnet né haiku**;

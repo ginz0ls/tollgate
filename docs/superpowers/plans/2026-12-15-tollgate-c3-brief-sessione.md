@@ -11,7 +11,8 @@ In breve, C3 consegna:
 - le regole `rules-ci`, scritte da fonti verificate e approvate dall'utente, con la pagina `docs/profili/ci.md`;
 - gli agenti `implementer-ci` (opus) e `reviewer-ci` (Fable), e lo specialista finale `final-security` che riceve anche `rules-ci`;
 - una forma nuova dei pattern dei frammenti (`root_path`) e la chiave `[detect] allow_prefixes`, l'eccezione per `ci` ai prefissi che `init` scarta;
-- i file di tollgate mai in un profilo verticale (proposta, runtime e gate): il PR di `/tollgate:init --update` non sale di livello;
+- i file di tollgate mai proposti in un profilo verticale, con le loro negazioni nei blocchi proposti: il PR di `/tollgate:init --update` non accende `ci`;
+- i comandi che fanno partire o cambiano la CI con le credenziali dell'utente (`gh run rerun`, `gh workflow enable`, `gh variable set`, `glab` e simili) chiedono il permesso, come già `gh workflow run`;
 - la deroga `ci` di test-guard anche per `.github/actions/**` (scelta dell'utente del 15/12/2026), la versione 0.4.0;
 - una prova reale di un lavoro L2 su un workflow fino alla revisione finale (scelta dell'utente del 15/12/2026);
 - la revisione 42 della spec, il catalogo, lo stato nel progetto e nel piano principale.
@@ -83,7 +84,7 @@ Nel primo messaggio, in parole semplici e in poche righe:
 
 ## Punti delicati di C3
 
-- **I file di tollgate fuori dai profili** (decisione 4). È il rischio maggiore: se un workflow di tollgate finisse in `ci`, il PR di `/tollgate:init --update` salirebbe a L2 e il gate sarebbe rosso su un PR che l'utente non può far passare. La difesa è in tre punti (proposta, negazioni nel `tollgate.toml`, runtime e gate): i test del Task 2 e i casi K2, K3, K6, K36-K39 la provano.
+- **I file di tollgate fuori dalle proposte** (decisione 4). `init` non propone mai un profilo a partire da un file di tollgate e aggiunge le negazioni (`!.github/workflows/tollgate-*.yml`, `!.github/actions/tollgate-*/**`) ai blocchi proposti, anche nelle righe di deriva; il runtime (`profiles`) non cambia, perché il controllo del livello gira solo per le PR di lavoro e il PR di aggiornamento sta sul ramo `tollgate-config/*`. I test del Task 2 e i casi K2, K3, K6, K19, K36-K39 lo provano; un blocco scritto a mano senza negazione porta i file di tollgate a `ci` a runtime (K36, K37), senza effetto perché `ci` non ha comandi.
 - **Una forma di pattern nuova** (decisione 2) e una chiave nuova (decisione 3): gli altri sei frammenti non devono vedere `.github/workflows/` né `.github/actions/`; le tabelle P, Q e S cambiano solo nelle righe che la decisione 5 elenca.
 - **Gli id di un profilo spento contano come bloccanti** (`verdicts.is_blocking`): per questo `reviewer-ci` non precarica `rules-security` e la sezione «Area `ci`» di `final-security` usa le `R-SECURITY-…` solo con la voce «`security`: …» nel brief (decisioni 10 e 11).
 - **guard fa già una parte** (decisione 7): le regole non ripetono i suoi rifiuti; la pagina non promette di più.
