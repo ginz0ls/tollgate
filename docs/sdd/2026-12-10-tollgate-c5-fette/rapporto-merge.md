@@ -8,7 +8,7 @@ Il ramo `c5-fette` ha 21 commit sopra `main`: i 12 task del piano, i loro giri d
 
 Quando approvi una spec con più fette (`/tollgate:approve spec 3`, per esempio) e le bacheche sono accese, tollgate crea da solo su GitHub una sotto-issue per ogni fetta, appesa all'issue del lavoro (la «madre»). Il lavoro già aperto su quell'issue è la fetta 1. Scrive anche le dipendenze tra le fette, così su GitHub si vede chi aspetta chi.
 
-Una dipendenza si scrive nella spec, in fondo alla riga della fetta, tra parentesi:
+Una dipendenza si scrive nella spec, in fondo alla riga della fetta, tra parentesi, nella forma `(dopo 2)` o `(dopo 1, 3)`:
 
 ```markdown
 ## Fette previste
@@ -18,7 +18,7 @@ Una dipendenza si scrive nella spec, in fondo alla riga della fetta, tra parente
 3. L'esportazione (dopo 2)
 ```
 
-Qui la fetta 3 aspetta la 2. Senza parentesi una fetta aspetta solo la fetta 1.
+Qui la fetta 3 aspetta la 2. Se nessuna riga ha la parentesi, ogni fetta aspetta la precedente; appena una riga ha `(dopo …)`, le righe senza parentesi aspettano solo la fetta 1 (qui la fetta 2).
 
 La PR della prima fetta chiude la sua sotto-issue, non la madre. La madre la chiude tollgate quando vede il merge di una fetta e trova tutte le sotto-issue chiuse.
 

@@ -200,3 +200,5 @@ CI di main: verde su 6e1b86c24cf9cbbce1441167ac615a36ccb9d816
 Nota: fermati rev-finale-4, fix-finale, rerev-finale
 Subagenti: nessuno in corso
 Fermata chiusa: worktree — rimuovi worktree e ramo
+Nota: la verifica di fine dice «non finito» per tre punti. (1) La sezione «Cosa fa il piano a fette» del rapporto del merge si troncava alla riga «## Fette previste» dell'esempio, prima di «(dopo»: corretta in rapporto-merge.md di questo registro, con la frase della regola mista. (2-3) Il punto 7.1 del brief e dello script prende il commit «tollgate C5: …» più vecchio della storia --first-parent di main, che è e59b310 della pianificazione (i commit del piano, del brief e dello script sono su main con lo stesso prefisso), non il merge e1906e7 (due genitori, oggetto fissato nel piano): la storia di main non si riscrive.
+Fermata aperta: piano rotto
