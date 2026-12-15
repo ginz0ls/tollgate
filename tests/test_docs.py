@@ -497,13 +497,13 @@ class DocsTest(unittest.TestCase):
         self.assertNotIn("`ready` scrive `Closes #S1`", closing)
 
     def test_version_in_docs_matches(self):
-        """C5, decisione 13 e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella del
-        plugin. Le righe «Dalla 0.2.0» di `limiti.md` sono storia e non si guardano."""
+        """C5 e C3, decisione 13, e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella
+        del plugin. Le righe «Dalla 0.2.0» di `limiti.md` sono storia e non si guardano."""
         text = " ".join((USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8").split())
         found = re.findall(r"La versione corrente del plugin è la `(\d+\.\d+\.\d+)`", text)
         self.assertEqual(found, [VERSION])
-        self.assertEqual(VERSION, "0.3.0")
-        self.assertIn(f"tollgate-config/{VERSION}", text)
+        self.assertEqual(VERSION, "0.4.0")
+        self.assertIn("tollgate-config/0.4.0", text)
 
     def test_spec_event_types_match_registry(self):
         """L'elenco «Tipi:» di 18.4 nomina esattamente i tipi di `events.EVENT_TYPES`."""

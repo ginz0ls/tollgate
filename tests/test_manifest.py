@@ -93,11 +93,11 @@ class ManifestTest(unittest.TestCase):
                          ("superpowers", "claude-plugins-official"))
         self.assertNotIn("version", dep)
 
-    def test_version_is_0_3_0(self):
-        # C5, decisione 13: il gate cambia (la PR della fetta 1), quindi cambia la versione
+    def test_version_is_0_4_0(self):
+        # C3, decisione 13: cambiano i valori predefiniti del gate (`ci_globs`), quindi la versione
         from tollgate_core import VERSION
         p = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())
-        self.assertEqual((VERSION, p["version"]), ("0.3.0", "0.3.0"))
+        self.assertEqual((VERSION, p["version"]), ("0.4.0", "0.4.0"))
 
     def test_experimental_evals(self):
         p = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())

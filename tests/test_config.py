@@ -26,6 +26,14 @@ class LoadTextTest(unittest.TestCase):
         self.assertEqual(c.warnings, [])
         self.assertEqual(c.profiles, {})
 
+    def test_ci_globs_default_has_actions(self):
+        # C3, decisione 8: una modifica a un'azione del progetto chiede la deroga `ci`.
+        from tollgate_core.config import DEFAULTS
+        self.assertEqual(DEFAULTS["test_guard"]["ci_globs"],
+                         [".github/workflows/**", ".github/actions/**"])
+        self.assertEqual(load_config_text(MIN).get("test_guard.ci_globs"),
+                         [".github/workflows/**", ".github/actions/**"])
+
     def test_retention_days_out_of_range_is_config_error(self):
         for key in ("events_days", "lookups_days", "retention_days"):
             for value in (-1, 36501):

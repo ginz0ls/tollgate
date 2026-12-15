@@ -1010,7 +1010,9 @@ _DEFAULT_EFFECTS = [("ssh",), ("scp",), ("rsync",), ("psql",), ("docker", "push"
                     ("prisma", "db", "migrate"), ("prisma", "db", "sign"),
                     ("drizzle-kit", "push"), ("drizzle-kit", "push:pg"),
                     ("drizzle-kit", "push:mysql"), ("drizzle-kit", "push:sqlite"),
-                    ("drizzle-kit", "migrate"), ("drizzle-kit", "studio")]
+                    ("drizzle-kit", "migrate"), ("drizzle-kit", "studio"),
+                    # C3, decisione 19: la CLI di GitLab parla sempre con un servizio esterno.
+                    ("glab",)]
 # Gruppi di Wrangler che agiscono sempre sull'account: un comando con questo prefisso e'
 # un effetto, salvo che sia una lettura (vedi `_account_group_read`).
 ACCOUNT_GROUPS: tuple[tuple[str, ...], ...] = (
@@ -1300,7 +1302,11 @@ def _launcher_call_texts(argv: list[str]) -> list[str]:
 
 _GH_WRITE = {("pr", "create"), ("pr", "edit"), ("pr", "review"), ("pr", "close"),
              ("pr", "merge"), ("workflow", "run"), ("issue", "edit"), ("issue", "close"),
-             ("issue", "create")}
+             ("issue", "create"),
+             # C3, decisione 19: fanno partire o cambiano la CI con le credenziali dell'utente.
+             ("run", "rerun"), ("run", "cancel"), ("run", "delete"), ("workflow", "enable"),
+             ("workflow", "disable"), ("variable", "set"), ("variable", "delete"),
+             ("cache", "delete")}
 _GH_WRITE_ANY = {"release", "secret", "project"}
 _GH_GLOBAL_ARG = {"-R", "--repo", "--hostname"}
 
@@ -1702,7 +1708,8 @@ _TEXT_EFFECTS = [
      "effetto esterno: " + " ".join(prefix))
     for prefix, mode in FLAG_EFFECTS if prefix[0] != "supabase"] + [
     (re.compile(_B + r"gh\s+(?:(?:-R|--repo)\s+\S+\s+)?(?:pr\s+(?:create|edit|review|close|merge)|"
-                r"workflow\s+run|issue\s+(?:edit|close|create)|release|secret|project)" + _E),
+                r"workflow\s+(?:run|enable|disable)|issue\s+(?:edit|close|create)|release|secret|project|"
+                r"run\s+(?:rerun|cancel|delete)|variable\s+(?:set|delete)|cache\s+delete)" + _E),
      "gh in scrittura"),
     (re.compile(_B + r"gh\s+api\b[^;&|]*(?:\s-X\s*(?!GET\b)\w|--method[ =](?!GET\b)|\s-[fF]\s|"
                 r"--field|--raw-field|--input)"), "gh in scrittura"),

@@ -59,7 +59,7 @@ DEFAULTS: dict = {
     "test_guard": {
         "test_globs": [],
         "fixture_globs": ["**/fixtures/**/*.json", "**/__snapshots__/**"],
-        "ci_globs": [".github/workflows/**"],
+        "ci_globs": [".github/workflows/**", ".github/actions/**"],
         "verification_globs": [
             "**/vitest.config.*", "**/vitest.setup.*", "**/jest.config.*", "**/playwright.config.*",
             "**/.mocharc.*", "**/conftest.py", "**/pytest.ini", "**/tox.ini", "**/setupTests.*",

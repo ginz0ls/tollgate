@@ -88,6 +88,30 @@ class TestGuardTest(unittest.TestCase):
         self.assertEqual(r.violations, [])
 
 
+class DefaultCiGlobsTest(unittest.TestCase):
+    """C3, decisione 8: la deroga `ci` copre anche le azioni scritte nel progetto."""
+
+    def kinds_with(self, toml, paths):
+        from tollgate_core.config import load_config_text
+        from tollgate_core.diffcheck import guard_config
+        cfg = guard_config(load_config_text(toml), paths)
+        changes = [Change("M", p, None, "a", "b") for p in paths]
+        return [(v.kind, v.path, v.waiver_type) for v in check(changes, cfg).violations]
+
+    def test_actions_change_needs_ci_waiver(self):
+        toml = 'schema_version = 1\n[gate]\nmode = "detect"\n'
+        self.assertEqual(self.kinds_with(toml, [".github/actions/setup/action.yml"]),
+                         [("ci_changed", ".github/actions/setup/action.yml", "ci")])
+        self.assertEqual(self.kinds_with(toml, ["scripts/ci/x.sh"]), [])
+
+    def test_project_ci_globs_override_kept(self):
+        toml = ('schema_version = 1\n[gate]\nmode = "detect"\n'
+                '[test_guard]\nci_globs = [".github/workflows/**"]\n')
+        self.assertEqual(self.kinds_with(toml, [".github/actions/setup/action.yml"]), [])
+        self.assertEqual(self.kinds_with(toml, [".github/workflows/ci.yml"]),
+                         [("ci_changed", ".github/workflows/ci.yml", "ci")])
+
+
 PREFIX_RE_QUOTE = "const s = 'a'.replace(/\"/g, '')\n"
 PREFIX_RE_SLASH = "const r = /[//]/; const q = 'x'\n"
 PREFIX_RE_RETURN = "function f(x) { return /\"/.test(x) }\n"

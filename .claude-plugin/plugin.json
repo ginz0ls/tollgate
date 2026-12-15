@@ -1,6 +1,6 @@
 {
   "name": "tollgate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Dall'issue GitHub alla PR verificata: guardrail locali per Claude Code e gate su GitHub.",
   "author": {"name": "sAInapse"},
   "license": "MIT",
