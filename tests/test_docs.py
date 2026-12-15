@@ -115,6 +115,18 @@ class DocsTest(unittest.TestCase):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, flat)
 
+    def test_init_section_names_tollgate_negations(self):
+        # C3, decisione 4: i file di tollgate non fanno nascere una proposta e le negazioni restano.
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        heading = "### `/tollgate:init`"
+        flat = " ".join(" ".join(section(comandi[comandi.index(heading):], heading)).split())
+        for needle in ("`init` non propone mai un profilo a partire da un file di tollgate e "
+                       "aggiunge ai blocchi proposti le negazioni dei file di tollgate",
+                       "da tenere anche in un blocco scritto a mano",
+                       "`!.github/workflows/tollgate-*.yml`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+
     def test_limits_match_spec_1_2(self):
         in_spec = spec_limit_titles()
         self.assertGreater(len(in_spec), 20, "la lettura della spec non trova le voci di 1.2")

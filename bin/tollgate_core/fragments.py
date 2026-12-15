@@ -15,11 +15,12 @@ RESERVED = ("base", "active")
 _AREA = re.compile(r"[a-z0-9-]+")
 # Le cinque forme di pattern di un frammento (B4, decisione 2; B6, decisione 2; C3, decisione 2):
 # una regex per forma.
-_SEGMENT = r"(?!\.{1,2}/)([^/*?\[\]!\\]+)"
+# Un segmento letterale di cartella (niente `*?[]!\`, né `.` o `..`); `_SEGMENT` lo cattura.
+_PLAIN_SEGMENT = r"(?!\.{1,2}/)[^/*?\[\]!\\]+"
+_SEGMENT = "(" + _PLAIN_SEGMENT + ")"
 _FOLDER = re.compile(r"\*\*/" + _SEGMENT + r"/\*\*")
 _ROOT_FOLDER = re.compile(_SEGMENT + r"/\*\*")
 # Cartella alla radice con più livelli: almeno due segmenti come `_SEGMENT`; `name` è il tratto intero.
-_PLAIN_SEGMENT = r"(?!\.{1,2}/)[^/*?\[\]!\\]+"
 _ROOT_PATH = re.compile("(" + _PLAIN_SEGMENT + "(?:/" + _PLAIN_SEGMENT + r")+)/\*\*")
 # Nome di file: tratto letterale ASCII di almeno 2 caratteri con una lettera, al più un `*` finale.
 _NAME = re.compile(r"\*\*/(?=[A-Za-z0-9._-]*[A-Za-z])(?=[A-Za-z0-9._-]{2})([A-Za-z0-9._-]+\*?)")

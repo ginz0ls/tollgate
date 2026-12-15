@@ -17,7 +17,7 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from tollgate_analysis import globs, prbody, profiles as route, tomlout, workflows
+from tollgate_analysis import globs, prbody, profiles as route, protected, tomlout, workflows
 from tollgate_core import VERSION, clock, config, db, fragments, git
 from tollgate_core.paths import State, repo_key
 from tollgate_gate import install, protection
@@ -33,7 +33,8 @@ RECEIPT_SOURCES = ("finish", "verify")
 MODE_PLACEHOLDER = "__MODE__"
 # Cartelle i cui file non accendono un profilo (decisione 5): gli agenti e le skill di progetto,
 # la copia di tollgate di ogni progetto, la proposta di `init`, che ne contiene un'altra copia, e
-# i workflow e le azioni di GitHub (B4, decisione 18).
+# i workflow e le azioni di GitHub (B4, decisione 18), salvo per il frammento che li ammette con
+# `[detect] allow_prefixes` (C3, decisione 3: solo quelli di `fragments.ALLOWABLE_PREFIXES`).
 EXCLUDED_PREFIXES = (".claude/", install.INSTALL_DIR + "/", FOLDER + "/",
                      ".github/workflows/", ".github/actions/")
 # Estensioni dei documenti (B4, decisione 4): non accendono un profilo per cartella.
@@ -222,8 +223,10 @@ def _match(path: str, patterns, exclude=(), allow=()) -> tuple[str, str] | None:
     sinistra; i documenti non le accendono), poi `("file", <percorso>)` per la forma `name`,
     infine `("ext", "**/*.<estensione>")` per la forma `ext` (confronto esatto sul suffisso; i
     documenti non la accendono); `None` se nessuna. `exclude` sono i prefissi che il frammento
-    scarta, oltre a `EXCLUDED_PREFIXES` meno quelli che ammette (`allow`, C3, decisione 3)."""
-    if path.startswith(_excluded(allow)) or path.startswith(tuple(exclude)):
+    scarta, oltre a `EXCLUDED_PREFIXES` meno quelli che ammette (`allow`, C3, decisione 3). Un
+    file di tollgate non accende mai un profilo (C3, decisione 4)."""
+    if protected.is_tollgate_file(path) or path.startswith(_excluded(allow)) \
+            or path.startswith(tuple(exclude)):
         return None
     parts = path.split("/")
     name = parts[-1]
@@ -272,6 +275,15 @@ def _concrete_paths(patterns, files, exclude=(), allow=()) -> list[str]:
     exact = [globs.escape(raw) for kind, raw in found
              if kind == "file" and not globs.match_any([*folder_paths, *ext_paths], raw)]
     return sorted([*folder_paths, *exact, *ext_paths])
+
+
+def _tollgate_negations(paths: list[str]) -> list[str]:
+    """C3, decisione 4: le negazioni `!<pattern>` dei `protected.TOLLGATE_FILES` che `paths`
+    coprono, nell'ordine di `TOLLGATE_FILES`. «Coperto» si prova su un rappresentante del
+    pattern (senza la barra iniziale, `x` al posto di `*`) con la regola di git: una negazione
+    già in coda non si ripete, una seguita da un percorso che la annulla conta come mancante."""
+    return ["!" + t for t in protected.TOLLGATE_FILES
+            if globs.match_any(paths, t.lstrip("/").replace("*", "x"))]
 
 
 def _is_detectable(path: str, size: int | None, exclude=(), allow=()) -> bool:
@@ -364,6 +376,8 @@ def _drift(area: str, decl: dict, fragment, rules: tuple[list[str], list[str]],
         for pattern in proposed:
             count = sum(1 for f in [*uncovered, *uncovered_detected] if globs.match(pattern, f))
             out.append(f"{head} paths: aggiungi {_toml_item(pattern)} ({count} file)")
+        for negation in _tollgate_negations([*paths, *proposed]):
+            out.append(f"{head} aggiungi in coda a paths: {_toml_item(negation)}")
     for key in config.AGENT_FORMS:
         value = fragment.profile.get(key)
         if value and key not in decl and _agent_exists(plugin_root, value):
@@ -388,17 +402,20 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
     except config.ConfigError:
         effective = declared
     loaded = fragments.load_approved(plugin_root)
-    # C3, decisione 3: si scartano i prefissi che nessun frammento ammette; poi ogni frammento
-    # vede i candidati meno i prefissi che lui non ammette (`own_candidates`).
-    candidates = sorted(f for f in files if not f.startswith(
-        _excluded(tuple(a for fr in loaded for a in fr.allow_prefixes))))
+    # C3, decisioni 3 e 4: si scartano i file di tollgate e i prefissi che nessun frammento
+    # ammette; poi ogni frammento vede i candidati meno i prefissi che lui non ammette
+    # (`own_candidates`).
+    shared = _excluded(tuple(a for fr in loaded for a in fr.allow_prefixes))
+    candidates = sorted(f for f in files
+                        if not f.startswith(shared) and not protected.is_tollgate_file(f))
     text, lines, other, sections = "", [], [], []
     proposed: dict[str, dict] = {}     # i profili proposti prima, nella stessa corsa (D11)
     for fragment in loaded:
         area = fragment.area
         allow = fragment.allow_prefixes
-        skip = _excluded(allow) + fragment.exclude
-        own_candidates = [f for f in candidates if not f.startswith(_excluded(allow))]
+        own_skip = _excluded(allow)
+        skip = own_skip + fragment.exclude
+        own_candidates = [f for f in candidates if not f.startswith(own_skip)]
         # Un file che questo frammento accende solo per percorso e che il rilevamento per
         # contenuto assegna a un altro frammento non lo accende (I-1 di B5), salvo che il
         # frammento dichiari `[detect] keep_paths`: allora tutte le sue forme lo accendono
@@ -410,7 +427,8 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
                     if concrete_for(f, fragment.patterns, fragment.exclude, allow)
                     and (f in mine or f not in taken or fragment.keep_paths)]
         found = sorted({f for f in (detected or {}).get(area, [])
-                        if not f.startswith(skip)} - set(lighting))
+                        if not f.startswith(skip) and not protected.is_tollgate_file(f)}
+                       - set(lighting))
         rules = fragments.rules(fragment)
         if area in declared:
             drift = _drift(area, declared[area], fragment, rules, lighting, found, plugin_root)
@@ -420,6 +438,7 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
         concrete = _concrete_paths(fragment.patterns, lighting, fragment.exclude, allow)
         paths = sorted({*concrete, *(globs.escape(f) for f in found
                                      if not globs.match_any(concrete, f))})
+        paths += _tollgate_negations(paths)
         if not paths:
             lines.append(f"profilo {area}: nessun file del repo corrisponde ai suoi percorsi: "
                          "non proposto")

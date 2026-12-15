@@ -17,7 +17,7 @@ from tests.helpers import ROOT, git
 from tests.hookkit import DEFAULT_FILES, DEFAULT_TOML
 from tests.test_gate_workflows import PINNED, uses_of
 from tests.test_protection import DETECT_MSG, PATH as PROTECTION_PATH, good
-from tollgate_analysis import globs, profiles, research
+from tollgate_analysis import globs, profiles, protected, research
 from tollgate_core import VERSION, clock, config, fragments, phases, receipts
 from tollgate_core import git as core_git
 from tollgate_flow import init
@@ -1339,8 +1339,8 @@ min_level = "L1"
 ALLOW_WORKFLOWS = '[detect]\nallow_prefixes = [".github/workflows/"]\n'
 
 
-class RootPathAllowTest(PluginMixin, unittest.TestCase):
-    """C3, decisioni 2 e 3: la forma `root_path` e `[detect] allow_prefixes`, per frammento."""
+class FragmentRootMixin(PluginMixin):
+    """Un plugin temporaneo con il frammento `x` dato e, a richiesta, un frammento `y`."""
 
     def root(self, fragment=FRAGMENT_XP + ALLOW_WORKFLOWS, y=None) -> Path:
         root = self.plugin(fragment=fragment, agents=())
@@ -1357,6 +1357,14 @@ class RootPathAllowTest(PluginMixin, unittest.TestCase):
     def paths(self, got, area="x"):
         return tomllib.loads(BASE_TOML + got.text).get("profiles", {}).get(area, {}).get("paths")
 
+    def blocks_detected(self, detected, root):
+        files = {f: 10 for fs in detected.values() for f in fs}
+        return init.profile_blocks(files, BASE_TOML, root, detected=detected)
+
+
+class RootPathAllowTest(FragmentRootMixin, unittest.TestCase):
+    """C3, decisioni 2 e 3: la forma `root_path` e `[detect] allow_prefixes`, per frammento."""
+
     def test_root_path_proposes_concrete_path(self):
         root = self.root()
         self.assertEqual(self.paths(self.blocks(["scripts/ci/a.sh"], root)), ["scripts/ci/**"])
@@ -1366,10 +1374,15 @@ class RootPathAllowTest(PluginMixin, unittest.TestCase):
         self.assertEqual(init.concrete_for("scripts/ci/sub/a.sh", frag.patterns),
                          "scripts/ci/**")
         self.assertIsNone(init.concrete_for("scripts/ci/README.md", frag.patterns))
+        # Tra più `root_path` che contengono il file vince il più corto.
+        nested = fragments.load(self.root(
+            fragment='[profile]\npaths = ["a/b/c/**", "a/b/**"]\n'))[0].patterns
+        self.assertEqual(init._match("a/b/c/d.py", nested), ("dir", "a/b"))
+        self.assertEqual(init.concrete_for("a/b/c/d.py", nested), "a/b/**")
 
     def test_allow_prefixes_lets_fragment_see_workflows(self):
         got = self.blocks([".github/workflows/ci.yml"], self.root())
-        self.assertEqual(self.paths(got), [".github/workflows/**"])
+        self.assertEqual(self.paths(got), [".github/workflows/**", NW])
         self.assertIn("lo accendono 1 file: .github/workflows/ci.yml", "\n".join(got.lines))
         self.assertEqual(self.blocks([".github/workflows/ci.yml"],
                                      self.root(fragment=FRAGMENT_XP)).text, "")
@@ -1381,7 +1394,7 @@ class RootPathAllowTest(PluginMixin, unittest.TestCase):
     def test_allow_prefixes_only_for_that_fragment(self):
         root = self.root(y='[profile]\npaths = ["**/*.yml"]\n')
         got = self.blocks([".github/workflows/ci.yml"], root)
-        self.assertEqual(self.paths(got), [".github/workflows/**"])
+        self.assertEqual(self.paths(got), [".github/workflows/**", NW])
         self.assertIsNone(self.paths(got, "y"))
         self.assertNotIn("[profiles.y]", got.text)
 
@@ -1419,16 +1432,112 @@ class RootPathAllowTest(PluginMixin, unittest.TestCase):
         (line,) = [l for l in got.lines if l.startswith("profilo y: proposto")]
         self.assertTrue(line.endswith("lo accendono 1 file: src/a.css"), line)
         self.assertEqual(self.paths(got, "y"), ["**/*.css"])
-        self.assertEqual(self.paths(got), [".github/workflows/**"])
+        self.assertEqual(self.paths(got), [".github/workflows/**", NW])
 
     def test_drift_proposes_allowed_prefix(self):
         current = BASE_TOML + ('[profiles.x]\npaths = ["scripts/ci/**"]\nmin_level = "L1"\n'
                                'rules = ["R-X-01", "R-X-02"]\nblocking_rules = ["R-X-01"]\n')
         files = ["scripts/ci/a.sh", ".github/workflows/ci.yml"]
         got = self.blocks(files, self.root(), current)
+        # Task 2 (decisione 4): con il percorso nuovo arriva in coda la negazione dei workflow
+        # di tollgate (`TollgateFilesTest.test_drift_adds_tollgate_negations`).
         self.assertEqual(got.lines, ['profilo x: [profiles.x] paths: aggiungi '
-                                     '".github/workflows/**" (1 file)'])
+                                     '".github/workflows/**" (1 file)',
+                                     'profilo x: [profiles.x] aggiungi in coda a paths: '
+                                     '"!.github/workflows/tollgate-*.yml"'])
         self.assertEqual(self.blocks(files, self.root(fragment=FRAGMENT_XP), current).lines, [])
+
+    def test_detection_honours_allow_prefixes(self):
+        # Minore m1 del Task 1: lo `skip` del rilevamento toglie solo i prefissi non ammessi.
+        fragment = FRAGMENT_XP + '[detect]\ncontent = ["import x_sdk"]\n'
+        detected = {"x": [".github/actions/b.py"]}
+        got = self.blocks_detected(detected, self.root(
+            fragment=fragment + 'allow_prefixes = [".github/actions/"]\n'))
+        self.assertEqual(self.paths(got), [".github/actions/b.py"])
+        self.assertEqual(self.blocks_detected(detected, self.root(fragment=fragment)).text, "")
+
+
+FRAGMENT_XW = """[profile]
+paths = [".github/workflows/**", ".github/actions/**", "scripts/ci/**"]
+min_level = "L1"
+[detect]
+allow_prefixes = [".github/workflows/", ".github/actions/"]
+"""
+NW, NA = "!.github/workflows/tollgate-*.yml", "!.github/actions/tollgate-*/**"
+TOLLGATE_TREE = [".github/workflows/tollgate-guard.yml", ".github/workflows/tollgate-run.yml",
+                 ".github/actions/tollgate-x/action.yml", ".github/tollgate/VERSION",
+                 "tollgate.toml"]
+
+
+class TollgateFilesTest(FragmentRootMixin, unittest.TestCase):
+    """C3, decisione 4: un file di tollgate non fa mai nascere una proposta, e la proposta porta
+    in coda le negazioni dei file di tollgate che i suoi percorsi coprono."""
+
+    def test_match_never_proposes_tollgate_files(self):
+        root = self.root(fragment=FRAGMENT_XW)
+        self.assertEqual(self.blocks(TOLLGATE_TREE, root).text, "")
+        (frag,) = fragments.load(root)
+        for f in TOLLGATE_TREE:
+            with self.subTest(f=f):
+                self.assertIsNone(init._match(f, frag.patterns, allow=frag.allow_prefixes))
+        # `.yaml` non è un file di tollgate: resta del progetto.
+        self.assertEqual(self.paths(self.blocks([".github/workflows/tollgate-x.yaml"], root)),
+                         [".github/workflows/**", NW])
+
+    def test_proposal_adds_tollgate_negations(self):
+        root = self.root(fragment=FRAGMENT_XW)
+        for files, expected in (
+                ([".github/workflows/ci.yml"], [".github/workflows/**", NW]),
+                ([".github/actions/setup/action.yml"], [".github/actions/**", NA]),
+                ([".github/workflows/ci.yml", ".github/actions/setup/action.yml"],
+                 [".github/actions/**", ".github/workflows/**", NW, NA]),
+                (["scripts/ci/deploy.sh"], ["scripts/ci/**"])):
+            with self.subTest(files=files):
+                self.assertEqual(self.paths(self.blocks([*files, *TOLLGATE_TREE], root)),
+                                 expected)
+        root = self.root(fragment=FRAGMENT_XW, y='[profile]\npaths = ["**/*.yml"]\n')
+        self.assertEqual(self.paths(self.blocks(["config/a.yml"], root), "y"), ["**/*.yml", NW])
+        line = [l for l in self.blocks([".github/workflows/ci.yml", *TOLLGATE_TREE], root).lines
+                if l.startswith("profilo x: proposto")]
+        self.assertEqual(line, ['profilo x: proposto con paths = [".github/workflows/**", '
+                                f'"{NW}"]; lo accendono 1 file: .github/workflows/ci.yml'])
+
+    def test_detected_tollgate_file_is_not_proposed(self):
+        fragment = FRAGMENT_XW + 'content = ["import x_sdk"]\n'
+        root = self.root(fragment=fragment)
+        detected = {"x": [".github/actions/tollgate-x/main.py"]}
+        self.assertEqual(self.blocks_detected(detected, root).text, "")
+        got = self.blocks_detected({"x": [".github/actions/tollgate-x/main.py", "src/a.py"]},
+                                   root)
+        self.assertEqual(self.paths(got), ["src/a.py"])
+
+    def declared(self, paths) -> str:
+        return BASE_TOML + (f'[profiles.x]\npaths = [{init._toml_items(paths)}]\n'
+                            'min_level = "L1"\nrules = ["R-X-01", "R-X-02"]\n'
+                            'blocking_rules = ["R-X-01"]\n')
+
+    def test_drift_adds_tollgate_negations(self):
+        got = self.blocks([".github/workflows/ci.yml", "scripts/ci/a.sh", *TOLLGATE_TREE],
+                          self.root(fragment=FRAGMENT_XW), self.declared(["scripts/ci/**"]))
+        self.assertEqual(got.lines, [
+            'profilo x: [profiles.x] paths: aggiungi ".github/workflows/**" (1 file)',
+            f'profilo x: [profiles.x] aggiungi in coda a paths: "{NW}"'])
+
+    def test_drift_proposes_missing_negation(self):
+        root = self.root(fragment=FRAGMENT_XW)
+        files = [".github/workflows/ci.yml", *TOLLGATE_TREE]
+        got = self.blocks(files, root, self.declared([".github/workflows/**"]))
+        self.assertEqual(got.lines, [f'profilo x: [profiles.x] aggiungi in coda a paths: "{NW}"'])
+        self.assertEqual(self.blocks(files, root, self.declared(
+            [".github/workflows/**", NW])).lines, [])
+
+    def test_negation_before_a_covering_path_counts_as_missing(self):
+        self.assertIn(NW, init._tollgate_negations([".github/workflows/**", NW, ".github/**"]))
+        self.assertEqual(init._tollgate_negations([".github/workflows/**", NW]), [])
+        self.assertEqual(init._tollgate_negations(["/*.toml"]), ["!/tollgate.toml"])
+        self.assertEqual(init._tollgate_negations([".github/**"]),
+                         ["!" + t for t in protected.TOLLGATE_FILES[1:]])
+        self.assertEqual(init._tollgate_negations(["**/*.css", "**/*.sql", "src/**"]), [])
 
 
 class FrontendPrecedenceTest(unittest.TestCase):
@@ -2560,6 +2669,25 @@ class ProfilesProposeTest(PluginMixin, InitCase):
         self.assertIn("R-X-02", text)
         self.assertIn('"lib/x/**"', text)
         self.assertFalse((self.folder / "README.md").exists())
+
+    def test_update_keeps_negations_without_drift(self):
+        # C3, decisione 4: un blocco che ha già la negazione non dà deriva né un blocco nuovo,
+        # anche con i workflow di tollgate nell'albero.
+        self.make(UNSET)
+        tree = self.install_tree()
+        tree["tollgate.toml"] = BASE_TOML + (
+            f'[profiles.x]\npaths = [".github/workflows/**", "{NW}"]\nmin_level = "L1"\n'
+            'rules = ["R-X-01", "R-X-02"]\nblocking_rules = ["R-X-01"]\n')
+        tree[".github/workflows/ci.yml"] = "on: push\npermissions: {}\njobs: {}\n"
+        self.assertTrue(any(protected.is_tollgate_file(f) and f.startswith(".github/workflows/")
+                            for f in tree), sorted(tree))
+        self.push(tree)
+        got = self.propose(self.plugin(fragment=FRAGMENT_XW, agents=()), update=True)
+        self.assertEqual(got.code, init.OK, got.lines)
+        self.assertFalse([l for l in got.lines if l.startswith("profilo x")], got.lines)
+        self.assertNotIn("# profilo x da", "\n".join(got.lines))
+        if (self.folder / "files" / "tollgate.toml").exists():
+            self.assertEqual(self.toml().count("[profiles.x]"), 1)
 
     def test_readme_lists_proposed_profiles(self):
         self.make(UNSET)

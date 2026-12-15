@@ -239,8 +239,9 @@ class FragmentsTest(unittest.TestCase):
                          (".github/workflows/", ".github/actions/"))
 
     def test_allow_prefixes_rejects_other_prefixes(self):
+        from tollgate_flow import init
         for value in ('[".claude/"]', '[".github/tollgate/"]', '["docs/"]',
-                      '["docs/superpowers/tollgate-init/"]', '[".github/workflows"]',
+                      f'["{init.FOLDER}/"]', '[".github/workflows"]',
                       '".github/workflows/"', '[1]', '3'):
             with self.subTest(value=value):
                 self.put("ci.toml", '[profile]\npaths = [".github/workflows/**"]\n'
