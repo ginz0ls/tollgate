@@ -210,18 +210,29 @@ def _is_doc(name: str) -> bool:
     return bool(dot) and ext.lower() in DOC_EXTENSIONS
 
 
-def _match(path: str, patterns, exclude=()) -> tuple[str, str] | None:
+def _excluded(allow: tuple[str, ...]) -> tuple[str, ...]:
+    """C3, decisione 3: i prefissi di `EXCLUDED_PREFIXES` che un frammento con `[detect]
+    allow_prefixes = allow` scarta (tutti, meno quelli che ammette)."""
+    return tuple(p for p in EXCLUDED_PREFIXES if p not in allow)
+
+
+def _match(path: str, patterns, exclude=(), allow=()) -> tuple[str, str] | None:
     """Decisioni 3 e 4: come un file accende un profilo. `("dir", <percorso fino alla cartella>)`
-    per le forme a cartella (vince la più a sinistra; i documenti non le accendono), poi
-    `("file", <percorso>)` per la forma `name`, infine `("ext", "**/*.<estensione>")` per la forma
-    `ext` (confronto esatto sul suffisso; i documenti non la accendono); `None` se nessuna.
-    `exclude` sono i prefissi che il frammento scarta, oltre a `EXCLUDED_PREFIXES`."""
-    if path.startswith(EXCLUDED_PREFIXES) or path.startswith(tuple(exclude)):
+    per le forme a cartella (prima `root_path`, il più corto; poi vince la cartella più a
+    sinistra; i documenti non le accendono), poi `("file", <percorso>)` per la forma `name`,
+    infine `("ext", "**/*.<estensione>")` per la forma `ext` (confronto esatto sul suffisso; i
+    documenti non la accendono); `None` se nessuna. `exclude` sono i prefissi che il frammento
+    scarta, oltre a `EXCLUDED_PREFIXES` meno quelli che ammette (`allow`, C3, decisione 3)."""
+    if path.startswith(_excluded(allow)) or path.startswith(tuple(exclude)):
         return None
     parts = path.split("/")
     name = parts[-1]
     doc = _is_doc(name)
     if not doc:
+        rooted = sorted((p.name for p in patterns
+                         if p.kind == "root_path" and path.startswith(p.name + "/")), key=len)
+        if rooted:
+            return "dir", rooted[0]
         folders = {p.name for p in patterns if p.kind == "folder"}
         roots = {p.name for p in patterns if p.kind == "root_folder"}
         for i, part in enumerate(parts[:-1]):
@@ -238,9 +249,9 @@ def _match(path: str, patterns, exclude=()) -> tuple[str, str] | None:
     return None
 
 
-def concrete_for(path: str, patterns, exclude=()) -> str | None:
+def concrete_for(path: str, patterns, exclude=(), allow=()) -> str | None:
     """Decisione 3: il percorso concreto (con l'escape) che accende `path`, o `None`."""
-    found = _match(path, patterns, exclude)
+    found = _match(path, patterns, exclude, allow)
     if found is None:
         return None
     kind, raw = found
@@ -249,11 +260,11 @@ def concrete_for(path: str, patterns, exclude=()) -> str | None:
     return globs.escape(raw) + ("/**" if kind == "dir" else "")
 
 
-def _concrete_paths(patterns, files, exclude=()) -> list[str]:
+def _concrete_paths(patterns, files, exclude=(), allow=()) -> list[str]:
     """Decisione 3: i percorsi concreti per `files`; un percorso a cartella già coperto da uno
     più corto si toglie, e un percorso esatto già coperto da uno a cartella o da un
     `**/*.<estensione>` proposto dello stesso frammento."""
-    found = {m for f in files if (m := _match(f, patterns, exclude))}
+    found = {m for f in files if (m := _match(f, patterns, exclude, allow))}
     dirs = {raw for kind, raw in found if kind == "dir"}
     kept = [d for d in dirs if not any(d != q and d.startswith(q + "/") for q in dirs)]
     folder_paths = [globs.escape(d) + "/**" for d in kept]
@@ -263,10 +274,10 @@ def _concrete_paths(patterns, files, exclude=()) -> list[str]:
     return sorted([*folder_paths, *exact, *ext_paths])
 
 
-def _is_detectable(path: str, size: int | None, exclude=()) -> bool:
+def _is_detectable(path: str, size: int | None, exclude=(), allow=()) -> bool:
     """Decisione 6: un file sorgente fuori dalle cartelle escluse, dai test e dai grandi."""
     if size is None or size > MAX_DETECT_BYTES \
-            or path.startswith(EXCLUDED_PREFIXES) or path.startswith(tuple(exclude)):
+            or path.startswith(_excluded(allow)) or path.startswith(tuple(exclude)):
         return False
     parts = path.split("/")
     name = parts[-1]
@@ -295,7 +306,8 @@ def detect_files(repo, ref: str, frags, sizes: dict[str, int],
                                 f"riuscito ({_plain(str(e))}): proseguo senza file rilevati")
             continue
         found[fragment.area] = sorted(f for f in hits
-                                      if _is_detectable(f, sizes.get(f), fragment.exclude))
+                                      if _is_detectable(f, sizes.get(f), fragment.exclude,
+                                                        fragment.allow_prefixes))
     return found
 
 
@@ -346,7 +358,8 @@ def _drift(area: str, decl: dict, fragment, rules: tuple[list[str], list[str]],
         uncovered_detected = [f for f in detected if f not in uncovered
                               and not globs.match_any(paths, f)
                               and not any(globs.match(n, f) for n in negations)]
-        proposed = sorted({*_concrete_paths(fragment.patterns, uncovered, fragment.exclude),
+        proposed = sorted({*_concrete_paths(fragment.patterns, uncovered, fragment.exclude,
+                                            fragment.allow_prefixes),
                            *(globs.escape(f) for f in uncovered_detected)})
         for pattern in proposed:
             count = sum(1 for f in [*uncovered, *uncovered_detected] if globs.match(pattern, f))
@@ -374,12 +387,18 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
         effective = config.load_config_text(current_text).profiles
     except config.ConfigError:
         effective = declared
-    candidates = sorted(f for f in files if not f.startswith(EXCLUDED_PREFIXES))
+    loaded = fragments.load_approved(plugin_root)
+    # C3, decisione 3: si scartano i prefissi che nessun frammento ammette; poi ogni frammento
+    # vede i candidati meno i prefissi che lui non ammette (`own_candidates`).
+    candidates = sorted(f for f in files if not f.startswith(
+        _excluded(tuple(a for fr in loaded for a in fr.allow_prefixes))))
     text, lines, other, sections = "", [], [], []
     proposed: dict[str, dict] = {}     # i profili proposti prima, nella stessa corsa (D11)
-    for fragment in fragments.load_approved(plugin_root):
+    for fragment in loaded:
         area = fragment.area
-        skip = EXCLUDED_PREFIXES + fragment.exclude
+        allow = fragment.allow_prefixes
+        skip = _excluded(allow) + fragment.exclude
+        own_candidates = [f for f in candidates if not f.startswith(_excluded(allow))]
         # Un file che questo frammento accende solo per percorso e che il rilevamento per
         # contenuto assegna a un altro frammento non lo accende (I-1 di B5), salvo che il
         # frammento dichiari `[detect] keep_paths`: allora tutte le sue forme lo accendono
@@ -387,8 +406,8 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
         mine = set((detected or {}).get(area, []))
         taken = {f for other_area, files_found in (detected or {}).items()
                  if other_area != area for f in files_found}
-        lighting = [f for f in candidates
-                    if concrete_for(f, fragment.patterns, fragment.exclude)
+        lighting = [f for f in own_candidates
+                    if concrete_for(f, fragment.patterns, fragment.exclude, allow)
                     and (f in mine or f not in taken or fragment.keep_paths)]
         found = sorted({f for f in (detected or {}).get(area, [])
                         if not f.startswith(skip)} - set(lighting))
@@ -398,7 +417,7 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
             lines += drift
             other += drift
             continue
-        concrete = _concrete_paths(fragment.patterns, lighting, fragment.exclude)
+        concrete = _concrete_paths(fragment.patterns, lighting, fragment.exclude, allow)
         paths = sorted({*concrete, *(globs.escape(f) for f in found
                                      if not globs.match_any(concrete, f))})
         if not paths:
@@ -420,7 +439,7 @@ def profile_blocks(files: dict[str, int], current_text: str, plugin_root: Path, 
         values = {"paths": paths, **values, "rules": rules[0], "blocking_rules": rules[1]}
         source = f"templates/profiles/{fragment.source.name}"
         text += f"\n# profilo {area} da {source}\n" + tomlout.table(f"profiles.{area}", values)
-        lit = sorted({f for f in candidates if globs.match_any(paths, f)} | set(found))
+        lit = sorted({f for f in own_candidates if globs.match_any(paths, f)} | set(found))
         own.insert(0, f"profilo {area}: proposto con paths = [{_toml_items(paths)}]; lo "
                       f"accendono {len(lit)} file: {_shown(lit)}")
         if area in active:

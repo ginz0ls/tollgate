@@ -101,6 +101,20 @@ class DocsTest(unittest.TestCase):
                     self.assertNotIn("solo l'utente", body.casefold(),
                                      "la skill può essere lanciata dal modello")
 
+    def test_init_section_names_five_pattern_forms(self):
+        # C3, decisione 2: la forma `root_path` (una cartella alla radice con più livelli).
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        heading = "### `/tollgate:init`"
+        flat = " ".join(" ".join(section(comandi[comandi.index(heading):], heading)).split())
+        for needle in ("cinque forme", "una cartella alla radice con più livelli (`.github/workflows/`)",
+                       "per la cartella alla radice con più livelli scrive la cartella trovata nel repo",
+                       "per il nome di un file il percorso esatto", "per l'estensione il pattern stesso"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+        for gone in ("quattro forme", "per le prime due", "per la terza", "per l'ultima"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, flat)
+
     def test_limits_match_spec_1_2(self):
         in_spec = spec_limit_titles()
         self.assertGreater(len(in_spec), 20, "la lettura della spec non trova le voci di 1.2")

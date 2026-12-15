@@ -1332,6 +1332,105 @@ class ProfileBlocksTest(PluginMixin, unittest.TestCase):
                 self.assertFalse([l for l in got.lines if "proposto con" in l], got.lines)
 
 
+FRAGMENT_XP = """[profile]
+paths = [".github/workflows/**", "scripts/ci/**"]
+min_level = "L1"
+"""
+ALLOW_WORKFLOWS = '[detect]\nallow_prefixes = [".github/workflows/"]\n'
+
+
+class RootPathAllowTest(PluginMixin, unittest.TestCase):
+    """C3, decisioni 2 e 3: la forma `root_path` e `[detect] allow_prefixes`, per frammento."""
+
+    def root(self, fragment=FRAGMENT_XP + ALLOW_WORKFLOWS, y=None) -> Path:
+        root = self.plugin(fragment=fragment, agents=())
+        if y is not None:
+            (root / "templates" / "profiles" / "y.toml").write_text(y, encoding="utf-8")
+            (root / "skills" / "rules-y").mkdir(parents=True)
+            (root / "skills" / "rules-y" / "SKILL.md").write_text(
+                "---\napproved: 2026-11-01\n---\nR-Y-01 [blocca] y\n", encoding="utf-8")
+        return root
+
+    def blocks(self, files, root, current=BASE_TOML):
+        return init.profile_blocks({f: 10 for f in files}, current, root)
+
+    def paths(self, got, area="x"):
+        return tomllib.loads(BASE_TOML + got.text).get("profiles", {}).get(area, {}).get("paths")
+
+    def test_root_path_proposes_concrete_path(self):
+        root = self.root()
+        self.assertEqual(self.paths(self.blocks(["scripts/ci/a.sh"], root)), ["scripts/ci/**"])
+        self.assertTrue(globs.match("scripts/ci/**", "scripts/ci/a.sh"))
+        self.assertEqual(self.blocks(["apps/scripts/ci/a.sh", "scripts/cid/a.sh"], root).text, "")
+        (frag,) = fragments.load(root)
+        self.assertEqual(init.concrete_for("scripts/ci/sub/a.sh", frag.patterns),
+                         "scripts/ci/**")
+        self.assertIsNone(init.concrete_for("scripts/ci/README.md", frag.patterns))
+
+    def test_allow_prefixes_lets_fragment_see_workflows(self):
+        got = self.blocks([".github/workflows/ci.yml"], self.root())
+        self.assertEqual(self.paths(got), [".github/workflows/**"])
+        self.assertIn("lo accendono 1 file: .github/workflows/ci.yml", "\n".join(got.lines))
+        self.assertEqual(self.blocks([".github/workflows/ci.yml"],
+                                     self.root(fragment=FRAGMENT_XP)).text, "")
+        (frag,) = fragments.load(self.root())
+        self.assertIsNone(init._match(".github/workflows/ci.yml", frag.patterns))
+        self.assertEqual(init._match(".github/workflows/ci.yml", frag.patterns,
+                                     allow=frag.allow_prefixes), ("dir", ".github/workflows"))
+
+    def test_allow_prefixes_only_for_that_fragment(self):
+        root = self.root(y='[profile]\npaths = ["**/*.yml"]\n')
+        got = self.blocks([".github/workflows/ci.yml"], root)
+        self.assertEqual(self.paths(got), [".github/workflows/**"])
+        self.assertIsNone(self.paths(got, "y"))
+        self.assertNotIn("[profiles.y]", got.text)
+
+    def test_never_allowed_prefixes_stay_out(self):
+        fragment = FRAGMENT_XP.replace('"scripts/ci/**"]', '"scripts/ci/**", "**/*.yml"]') \
+            + '[detect]\nallow_prefixes = [".github/workflows/", ".github/actions/"]\n'
+        root = self.root(fragment=fragment)
+        files = [".claude/x.yml", ".github/tollgate/x.yml",
+                 f"{FOLDER}/files/.github/workflows/ci.yml"]
+        self.assertEqual(self.blocks(files, root).text, "")
+        (frag,) = fragments.load(root)
+        for f in files:
+            with self.subTest(f=f):
+                self.assertIsNone(init._match(f, frag.patterns, allow=frag.allow_prefixes))
+                self.assertFalse(init._is_detectable(f.replace(".yml", ".py"), 10,
+                                                     allow=frag.allow_prefixes))
+
+    def test_excluded_minus_allowed(self):
+        self.assertEqual(init._excluded(()), init.EXCLUDED_PREFIXES)
+        self.assertEqual(init._excluded((".github/workflows/",)),
+                         (".claude/", ".github/tollgate/", FOLDER + "/", ".github/actions/"))
+        self.assertEqual(init._excluded(fragments.ALLOWABLE_PREFIXES),
+                         (".claude/", ".github/tollgate/", FOLDER + "/"))
+
+    def test_detection_skips_excluded_prefixes_per_fragment(self):
+        self.assertTrue(init._is_detectable(".github/workflows/a.py", 10,
+                                            allow=(".github/workflows/",)))
+        self.assertFalse(init._is_detectable(".github/workflows/a.py", 10))
+        self.assertFalse(init._is_detectable(".github/actions/a.py", 10,
+                                             allow=(".github/workflows/",)))
+
+    def test_other_fragments_lines_unchanged(self):
+        root = self.root(y='[profile]\npaths = ["**/*.css"]\n')
+        got = self.blocks(["src/a.css", ".github/workflows/b.css"], root)
+        (line,) = [l for l in got.lines if l.startswith("profilo y: proposto")]
+        self.assertTrue(line.endswith("lo accendono 1 file: src/a.css"), line)
+        self.assertEqual(self.paths(got, "y"), ["**/*.css"])
+        self.assertEqual(self.paths(got), [".github/workflows/**"])
+
+    def test_drift_proposes_allowed_prefix(self):
+        current = BASE_TOML + ('[profiles.x]\npaths = ["scripts/ci/**"]\nmin_level = "L1"\n'
+                               'rules = ["R-X-01", "R-X-02"]\nblocking_rules = ["R-X-01"]\n')
+        files = ["scripts/ci/a.sh", ".github/workflows/ci.yml"]
+        got = self.blocks(files, self.root(), current)
+        self.assertEqual(got.lines, ['profilo x: [profiles.x] paths: aggiungi '
+                                     '".github/workflows/**" (1 file)'])
+        self.assertEqual(self.blocks(files, self.root(fragment=FRAGMENT_XP), current).lines, [])
+
+
 class FrontendPrecedenceTest(unittest.TestCase):
     """La tabella delle precedenze di `frontend` (B6, decisione 4), con i frammenti veri: per ogni
     caso i `paths` che `init` propone per ogni profilo («Proposta»; un profilo non proposto non ha
@@ -2589,6 +2688,16 @@ class DetectTest(PluginMixin, InitCase):
         found = self.detect({".claude/agents/a.py": HIT, ".github/tollgate/bin/a.py": HIT,
                              f"{FOLDER}/files/b.py": HIT, "src/ok.py": HIT})
         self.assertEqual(found, ["src/ok.py"])
+
+    def test_detect_files_honours_allow_prefixes(self):
+        self.push({".github/workflows/a.py": HIT, ".github/actions/b.py": HIT,
+                   ".claude/c.py": HIT, "src/ok.py": HIT})
+        sizes = core_git.tree_sizes_at(self.fl.main, "origin/main")
+        got = init.detect_files(self.fl.main, "origin/main", fragments.load(self.root), sizes)
+        self.assertEqual(got["x"], ["src/ok.py"])
+        root = self.plugin(fragment=FRAGMENT_XD + 'allow_prefixes = [".github/workflows/"]\n')
+        got = init.detect_files(self.fl.main, "origin/main", fragments.load(root), sizes)
+        self.assertEqual(got["x"], [".github/workflows/a.py", "src/ok.py"])
 
     def test_detect_files_honours_exclude(self):
         self.push({"supabase/functions/n/index.ts": HIT, "src/ok.py": HIT})
