@@ -90,7 +90,7 @@ Nel primo messaggio, in parole semplici e in poche righe:
 - **guard fa già una parte** (decisione 7): le regole non ripetono i suoi rifiuti; la pagina non promette di più.
 - **La deroga `ci`** (decisione 8): ogni lavoro che cambia un workflow o un'azione la chiede; nella prova reale la dà il controller con `libero`, e lo scrive nel rapporto.
 - **Nessun workflow nuovo alla radice del repo di tollgate**: gli esempi stanno nei test o sotto `spikes/c3/flow/` (GitHub legge solo la radice).
-- **Il gate è copiato in ogni repo.** Un cambio del gate si vede solo dopo `init --update` (versione 0.4.0).
+- **Il gate è copiato in ogni repo.** Un cambio del gate si vede solo dopo `init --update` (versione 0.4.0). Se l'utente rinvia le regole e il profilo entra più tardi con un secondo merge, quel merge porta la versione a 0.4.1 (decisione 16).
 
 ## Cosa deve preparare l'utente
 
