@@ -80,12 +80,12 @@ Prima del primo task, un analista **Fable** scrive `W/preflight-scan.md`, con il
 - una tabella per coppie di task (cosa produce uno, cosa consuma l'altro, nomi e firme dei campi **Interfaces** dei task);
 - una tabella per task (test previsti contro codice reale, file toccati da più task), che conferma o toglie i paralleli della sezione «La suite»;
 - i conflitti con il progetto di C, con la spec e con il codice reale di `main`, a partire da ogni riga della tabella «Fatti verificati» del piano (file e riga);
-- **la sonda della decisione 5**, rifatta sulla copia con le decisioni 2, 3, 4 simulate e il frammento candidato: i 42 casi K e le righe P36, S25, S44 (Q18 non cambia), con l'esito incollato e i rossi dei test esistenti sulla copia (attesi: i 6 della decisione 5).
+- **la sonda della decisione 5**, rifatta sulla copia con le decisioni 2, 3, 4 simulate e il frammento candidato: i 42 casi K e le righe P36, S25, S44 (Q18 non cambia), con l'esito incollato e i rossi dei test esistenti sulla copia (attesi: i 6 della decisione 5); poi un secondo giro con una `skills/rules-ci/SKILL.md` finta approvata nella copia e `tests/run` intera (atteso in più: `HintsTest.test_existing_workflow_violations_listed`, che cambia al Task 6).
 
 Lo giudichi tu: una `Ruling:` nel ledger e una voce in `carry.md` per ogni conflitto, **prima** di lanciare i task che ne dipendono. Finito lo scan e scritte le ruling, la riga `Scan pre-flight: chiuso su main <sha> — …`.
 
 **Punti da far guardare apposta:**
-- **gli strati**: `profiles` che importa `protected` (stesso pacchetto `tollgate_analysis`) contro `tests/test_layers.py`; `fragments` (`tollgate_core`) che non importa `init`;
+- **gli strati**: `init` (`tollgate_flow`) che importa `tollgate_analysis.protected` contro `tests/test_layers.py`; `fragments` (`tollgate_core`) che non importa `init`;
 - **i chiamanti** di `init._match`, `concrete_for`, `_concrete_paths`, `_is_detectable`, `detect_files` e `_drift`: chi cambia comportamento con le decisioni 3 e 4 (`profiles` non cambia: lo scan lo conferma); i chiamanti di `bash.effect_reason` e `text_effect` e i test che contano gli effetti di `gh` (decisione 19);
 - **gli alberi dei test e dei progetti di prova** (decisione 14 del piano): file sotto `.github/workflows/`, `.github/actions/`, `scripts/ci/` e `.gitlab-ci.yml` in `tests/`, `spikes/*/flow/`, `evals/`; quali alberi accenderebbero `ci` con il frammento e se cambierebbero il livello di un lavoro in un test e2e;
 - **test-guard**: i test che contano le violazioni su alberi con `.github/actions/` (Task 3), e i test del gate che leggono `ci_globs`;
@@ -104,7 +104,7 @@ Lo giudichi tu: una `Ruling:` nel ledger e una voce in `carry.md` per ogni confl
 6. **Task 7** solo dopo il Task 6; **Task 8** dopo il Task 7; **Task 9** del controller (la prova, eccezione 2), con il rapporto scritto da un implementatore opus dopo la verifica a mano del controller; **Task 10** (opus) dopo il Task 9.
 7. **Revisioni:** revisore di ogni task **Fable**; ri-revisioni mirate **Fable**; poi la chiusura.
 
-**Variante del rinvio** (decisione 16 del piano). Con `Task 6: rinviato dall'utente`: i Task 7, 8, 9 non si fanno; ramo `c3-parziale` da `main` nel worktree `.claude/worktrees/c3-parziale`; `git cherry-pick` dei commit dei Task 1-3 e dei loro giri, ognuno scritto nel ledger come `c3-parziale: <sha> <oggetto>`; un implementatore opus scrive il Task 10 ridotto (la parte della revisione 42 sulle decisioni 2, 3, 4, 8, 13 e lo stato nel piano principale), commit con l'oggetto `tollgate C3 (parziale): spec rev 42 ridotta`, riga `Task 10 ridotto: complete (…)`; poi la chiusura sul ramo `c3-parziale`, con le righe della variante. Bozza, pagina e frammento restano sul ramo `c3-profilo-ci`, che non si cancella.
+**Variante del rinvio** (decisione 16 del piano). Con `Task 6: rinviato dall'utente`: i Task 7, 8, 9 non si fanno; ramo `c3-parziale` da `main` nel worktree `.claude/worktrees/c3-parziale`; `git cherry-pick` dei commit dei Task 1-3 e dei loro giri, ognuno scritto nel ledger come `c3-parziale: <sha> <oggetto>`; un implementatore opus scrive il Task 10 ridotto (la parte della revisione 42 sulle decisioni 2, 3, 4, 8, 13, 19 e lo stato nel piano principale), commit con l'oggetto `tollgate C3 (parziale): spec rev 42 ridotta`, riga `Task 10 ridotto: complete (…)`; poi la chiusura sul ramo `c3-parziale`, con le righe della variante. Bozza, pagina e frammento restano sul ramo `c3-profilo-ci`, che non si cancella.
 
 ## Ruling nel ledger e `carry.md`
 
@@ -151,7 +151,7 @@ Copiale **nel brief di ogni subagente, al lancio** (l'utente lo considera vincol
 **Cosa cambia rispetto a C5**
 - **Nessun commit senza la suite**: ogni commit di un task passa da `tests/run` verde con `python3.11` e con `python3`. Fa eccezione il commit delle sole evidenze della prova (Task 9): bastano `test_committed_evidence_has_no_long_web_results`, il controllo di nome utente e host con `/usr/bin/grep -raF` e la lettura a mano.
 - **Il gate e gli hook si toccano** solo come dice il piano (decisione 8: `config.DEFAULTS`; decisione 19: `_GH_WRITE`, `_DEFAULT_EFFECTS` e `_TEXT_EFFECTS` di `bash.py`; `profiles.py` non cambia), mai `bin/tollgate_gate/guard.py`, `workflows.py` né i permessi dei workflow del gate.
-- **Gli agenti esistenti** si toccano solo nel Task 7 e solo come dice il piano (paragrafo delle aree; in `final-security.md` `skills`, `description`, sezione «Area `ci`»).
+- **Gli agenti esistenti** si toccano solo nel Task 7 e solo come dice il piano (paragrafo delle aree; in `final-security.md` `skills`, `description`, frase di condizione in testa a «Area `security`», sezione «Area `ci`»; in `finding-verifier.md` l'elenco delle aree).
 - **Nessun workflow nuovo alla radice del repo di tollgate**: `.github/workflows/` resta con il solo `ci.yml`, che non si tocca. Gli esempi di workflow stanno in stringhe dei test o sotto `spikes/c3/flow/`.
 - **`approved` in `skills/rules-ci/SKILL.md`** si scrive solo nel Task 6, su indicazione del controller, con la data dell'OK dell'utente.
 - Il worktree e il ramo sono `.claude/worktrees/c3` e `c3-profilo-ci` (nella variante del rinvio anche `.claude/worktrees/c3-parziale` e `c3-parziale`, quando il controller lo dice nel brief); il commit di ogni task comincia con `tollgate C3:`.

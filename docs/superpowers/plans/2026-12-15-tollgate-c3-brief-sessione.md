@@ -46,7 +46,7 @@ Nel primo messaggio, in parole semplici e in poche righe:
 ## Da leggere, in quest'ordine
 
 1. `docs/superpowers/plans/2026-12-15-tollgate-c3-esecuzione.md`: le istruzioni.
-2. Il piano di C3, per intero: «Fatti verificati» (con le licenze e «Da verificare prima del codice»), «Global Constraints», «Modelli per ogni lavoro», «Decisioni di questo piano» (1-18, con la tabella K della decisione 5), «Review Focus», «Mappa dei file», i Task 1-10, «Copertura», «Revisione del piano».
+2. Il piano di C3, per intero: «Fatti verificati» (con le licenze e «Da verificare prima del codice»), «Global Constraints», «Modelli per ogni lavoro», «Decisioni di questo piano» (1-19, con la tabella K della decisione 5), «Review Focus», «Mappa dei file», i Task 1-10, «Copertura», «Revisione del piano».
 3. Il progetto di C, `docs/superpowers/specs/2026-11-20-tollgate-c-tracciamento-design.md`: sezione 11 per intero; poi 2, 12 e 14.
 4. Il piano principale di C, `docs/superpowers/plans/2026-11-20-tollgate-c-piano-principale.md`: sezioni 1, 2 (riga C3), 3 (riga «C2 → C3»), 6, 7 e 8.
 5. Il catalogo `docs/superpowers/specs/2026-10-08-tollgate-profili-verticali.md` (righe `ci` e `rules-ci`, nota 1 della sezione 5) e la spec del nucleo `docs/superpowers/specs/2026-10-08-tollgate-nucleo-design.md` (revisione 41): 6.3, 8.2, 8.3, 8.7, 9.2, 10, 11.4.
@@ -86,7 +86,7 @@ Nel primo messaggio, in parole semplici e in poche righe:
 
 - **I file di tollgate fuori dalle proposte** (decisione 4). `init` non propone mai un profilo a partire da un file di tollgate e aggiunge le negazioni (`!.github/workflows/tollgate-*.yml`, `!.github/actions/tollgate-*/**`) ai blocchi proposti, anche nelle righe di deriva; il runtime (`profiles`) non cambia, perché il controllo del livello gira solo per le PR di lavoro e il PR di aggiornamento sta sul ramo `tollgate-config/*`. I test del Task 2 e i casi K2, K3, K6, K19, K36-K39 lo provano; un blocco scritto a mano senza negazione porta i file di tollgate a `ci` a runtime (K36, K37), senza effetto perché `ci` non ha comandi.
 - **Una forma di pattern nuova** (decisione 2) e una chiave nuova (decisione 3): gli altri sei frammenti non devono vedere `.github/workflows/` né `.github/actions/`; le tabelle P, Q e S cambiano solo nelle righe che la decisione 5 elenca.
-- **Gli id di un profilo spento contano come bloccanti** (`verdicts.is_blocking`): per questo `reviewer-ci` non precarica `rules-security` e la sezione «Area `ci`» di `final-security` usa le `R-SECURITY-…` solo con la voce «`security`: …» nel brief (decisioni 10 e 11).
+- **Gli id di un profilo spento contano come bloccanti** (`verdicts.is_blocking`): per questo `reviewer-ci` non precarica `rules-security` e la sezione «Area `ci`» di `final-security` usa le `R-SECURITY-…` solo con `security` nella riga «Profili attivi con questo specialista» del brief, e le `R-CI-…` solo con `ci` in quella riga (decisioni 10 e 11).
 - **guard fa già una parte** (decisione 7): le regole non ripetono i suoi rifiuti; la pagina non promette di più.
 - **La deroga `ci`** (decisione 8): ogni lavoro che cambia un workflow o un'azione la chiede; nella prova reale la dà il controller con `libero`, e lo scrive nel rapporto.
 - **Nessun workflow nuovo alla radice del repo di tollgate**: gli esempi stanno nei test o sotto `spikes/c3/flow/` (GitHub legge solo la radice).
