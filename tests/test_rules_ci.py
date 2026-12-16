@@ -365,9 +365,10 @@ REPORT_SECTIONS = ("Regole e fonti", "Pattern dei percorsi", "Parti dichiarate �
 REMOVED_SOURCE = ("R-CI-04", "workflow-dependency-lockfiles")
 # Il ramo della condizione scatta quando la regola fa valere il lockfile come fissaggio, con
 # qualunque nome (`actions.lock`, «il lockfile delle azioni»), nella stessa frase: la chiude un punto
-# seguito da uno spazio e da una maiuscola; quello di `actions.lock` e quello di un'abbreviazione
-# («v. sopra») no.
-_SAME_SENTENCE = r"(?:[^.]|\.(?!\s+[A-ZÀ-Ý]))*?"
+# seguito da uno spazio, qualunque cosa venga dopo (minore s1 del Task 6); quello di `actions.lock`
+# (senza spazio dopo) e quello di un'abbreviazione («v. sopra», «es.», «cfr.», «ecc.») no.
+_ABBREVIATION_DOT = r"(?:(?<=\bv)|(?<=\bes)|(?<=\bcfr)|(?<=\becc))\."
+_SAME_SENTENCE = rf"(?:[^.]|\.(?!\s)|{_ABBREVIATION_DOT})*?"
 LOCKFILE_EXCEPTION = re.compile(rf"(?:lockfile|actions\.lock){_SAME_SENTENCE}vale come fissat"
                                 rf"|vale come fissat{_SAME_SENTENCE}(?:lockfile|actions\.lock)")
 LOCKFILE_CONDITION = re.compile(r"\baderisc[eo]\b")
@@ -562,6 +563,27 @@ class RulesCiPageTest(unittest.TestCase):
             if "scelta nostra" in source:
                 with self.subTest(rule=rid):
                     self.assertTrue(rid in ours, "manca tra le parti dichiarate «scelta nostra»")
+
+    def test_lockfile_exception_stays_in_one_sentence(self):
+        """Minore s1 del giro 1 del Task 6: la frase si chiude a un punto seguito da uno spazio,
+        qualunque cosa venga dopo (una maiuscola, un accento grave, una virgoletta, una cifra, una
+        minuscola); non la chiudono il punto di `actions.lock` né quello di un'abbreviazione."""
+        same = ("nel lockfile (v. sopra) vale come fissata",
+                "nel lockfile (v. Sopra) vale come fissata",
+                "il riferimento in `actions.lock` vale come fissato",
+                "vale come fissata anche con il lockfile delle azioni")
+        split = ("il lockfile esiste. Un'azione vale come fissata",
+                 "Il progetto ha un lockfile. `uses:` con un tag vale come fissato",
+                 "c'è il lockfile. 40 caratteri: così vale come fissata",
+                 "c'è il lockfile. «Un'azione» vale come fissata",
+                 "c'è il lockfile. \"Un'azione\" vale come fissata",
+                 "c'è il lockfile. poi un'azione vale come fissata")
+        for text in same:
+            with self.subTest(text=text):
+                self.assertTrue(LOCKFILE_EXCEPTION.search(text))
+        for text in split:
+            with self.subTest(text=text):
+                self.assertFalse(LOCKFILE_EXCEPTION.search(text))
 
     def test_removed_sources_are_not_in_the_skill(self):
         """Il rapporto ha la sola riga `no` della prima verifica, quella del lockfile di R-CI-04,

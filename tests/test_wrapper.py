@@ -277,6 +277,8 @@ class WrapperTest(unittest.TestCase):
         in_config = sorted(t for t in config.DEFAULTS["review"]["readonly_agents"]
                            if t.startswith("tollgate:"))
         self.assertEqual(listed, in_config)
+        # il revisore di `ci` è nei due elenchi (decisione 11 di C3)
+        self.assertIn("tollgate:reviewer-ci", listed)
         readonly = []
         for path in sorted((ROOT / "agents").glob("*.md")):
             fm = {}

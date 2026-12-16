@@ -2887,6 +2887,27 @@ class DatabaseAgentsProposeTest(unittest.TestCase):
                           "tollgate:final-security"))
         self.assertTrue(prof["checklist"])
 
+    def test_real_ci_proposes_final_specialist(self):
+        """Decisione 10 di C3: `ci` propone lo specialista di `security`, `final-security`, solo
+        quando l'agente esiste; con i file veri del plugin gli agenti di `ci` ci sono."""
+        root = _real_fragments_root(self, areas=("ci",))
+        (root / "agents").mkdir()
+        for name in ("implementer-ci", "reviewer-ci"):
+            shutil.copy(ROOT / "agents" / f"{name}.md", root / "agents" / f"{name}.md")
+        files = {".github/workflows/ci.yml": 10}
+        got = init.profile_blocks(files, DEFAULT_TOML, root)
+        prof = tomllib.loads(DEFAULT_TOML + got.text)["profiles"]["ci"]
+        self.assertNotIn("final_specialist", prof)
+        self.assertTrue(any("final_specialist" in l and "final-security.md" in l
+                            for l in got.lines), got.lines)
+        shutil.copy(ROOT / "agents" / "final-security.md", root / "agents" / "final-security.md")
+        got = init.profile_blocks(files, DEFAULT_TOML, root)
+        prof = tomllib.loads(DEFAULT_TOML + got.text)["profiles"]["ci"]
+        self.assertEqual((prof["agent"], prof["reviewer"], prof["final_specialist"]),
+                         ("tollgate:implementer-ci", "tollgate:reviewer-ci",
+                          "tollgate:final-security"))
+        self.assertTrue(prof["checklist"])
+
 
 class ProfilesProposeTest(PluginMixin, InitCase):
     def propose(self, root, *, update=False):

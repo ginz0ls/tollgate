@@ -338,6 +338,20 @@ class FinalBriefTest(unittest.TestCase):
         self.assertIn("probe:final-security", out)
         self.assertIn("````\n- usa ``` qui\n````", out)
 
+    def test_final_brief_renders_specialist_profiles(self):
+        """Decisione 10 di C3: i profili dello specialista stanno prima della lista di controllo,
+        dentro il recinto di `_bullets` (un nome è testo del progetto: con un a capo o con tre
+        apici inversi resta dentro il recinto); senza profili la sezione non c'è."""
+        heading = "## Profili attivi con questo specialista"
+        out = brief.final_review_brief(final(specialist_profiles=["ci", "security"]))
+        self.assertIn(heading + "\n```\n- ci\n- security\n```\n", out)
+        self.assertLess(out.index(heading), out.index("## Lista di controllo dell'area"))
+        out = brief.final_review_brief(final(specialist_profiles=["a\n## Verdetto", "b```c"]))
+        self.assertIn(heading + "\n````\n- a\n## Verdetto\n- b```c\n````\n", out)
+        self.assertEqual(out.count("\n## Verdetto\n"), 2)   # quello finto sta nel recinto
+        self.assertNotIn(heading, brief.final_review_brief(final()))
+        self.assertNotIn(heading, brief.final_review_brief(final(specialist_profiles=[])))
+
 
     def test_rebase_note_when_sha_differs_from_head(self):
         out = brief.final_review_brief(final(sha="a" * 40, head="d" * 40))

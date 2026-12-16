@@ -6,9 +6,17 @@ import unittest
 
 from tests.helpers import ROOT
 
-AREAS = ("ai", "infra", "backend", "frontend", "database", "security")
+AREAS = ("ai", "infra", "backend", "frontend", "database", "security", "ci")
 # Le aree con uno specialista della revisione finale (decisione 11 di B7, decisione 10 di C2).
+# `ci` non ne ha uno suo: usa `final-security` (decisione 10 di C3).
 FINAL_AREAS = ("database", "security")
+# Le skill che ogni specialista finale precarica (decisione 10 di C3: `final-security` ha anche
+# `rules-ci`, tre skill con `rules-base`).
+FINAL_SKILLS = {"database": "[rules-base, rules-database]",
+                "security": "[rules-base, rules-security, rules-ci]"}
+# I programmi che gli agenti non lanciano (Global Constraints di C3).
+CI_FORBIDDEN = ("actionlint", "act", "docker", "node", "npm", "npx", "pnpm", "yarn", "bun",
+                "bunx", "deno", "gitlab-runner", "glab")
 ATTRIBUTION = ("Derivato da superpowers/skills/subagent-driven-development (MIT, © 2025 Jesse "
                "Vincent); vedi LICENSES/superpowers-MIT.txt")
 
@@ -149,6 +157,9 @@ class ManifestTest(unittest.TestCase):
         for name in sorted(writers):
             with self.subTest(agent=name):
                 self.assertEqual(agents[name]["model"], WRITER_MODEL)
+        # gli agenti di `ci` (decisione 11 di C3)
+        self.assertEqual(agents["reviewer-ci"]["model"], REVIEW_MODEL)
+        self.assertEqual(agents["implementer-ci"]["model"], WRITER_MODEL)
 
     def test_sonnet_pin_sees_every_form(self):
         """Triage 4 della revisione finale di C2: `SONNET_PIN` vede anche le virgolette e
@@ -191,10 +202,11 @@ class ManifestTest(unittest.TestCase):
                 with self.subTest(agent=name):
                     fm = frontmatter(ROOT / "agents" / f"{name}.md")
                     self.assertEqual(fm.get("skills"), f"[rules-base, rules-{area}]")
+        # decisione 10 di C3: `final-security` precarica anche `rules-ci`
         for area in FINAL_AREAS:
             with self.subTest(agent=f"final-{area}"):
                 fm = frontmatter(ROOT / "agents" / f"final-{area}.md")
-                self.assertEqual(fm.get("skills"), f"[rules-base, rules-{area}]")
+                self.assertEqual(fm.get("skills"), FINAL_SKILLS[area])
 
     def test_area_agents_derive_from_generic(self):
         """Decisioni 10 e 11: la copia contiene ogni paragrafo del corpo del generico (dopo la
@@ -461,9 +473,70 @@ class ManifestTest(unittest.TestCase):
         # un rischio senza regola si segnala, ma una regola del revisore del task non diventa un rilievo nuovo
         self.assertIn("Un rischio che nessuna regola di `rules-security` copre, nemmeno una di quelle che spettano al "
                       "revisore del task, si segnala lo stesso", section)
-        # scritta per un lavoro con `security` attivo: niente regole di `ci` (C3)
-        self.assertNotIn("rules-ci", text)
-        self.assertNotIn("R-CI-", text)
+
+    @staticmethod
+    def _sentences(raw):
+        return [" ".join(s.split()) for s in re.split(r"(?<=\.)(?: |\n|$)", raw) if s.strip()]
+
+    def test_final_security_reviews_ci(self):
+        """Decisione 10 di C3: `final-security` ha la sezione «Area `ci`» subito dopo «Area
+        `security`»; con `ci` nella riga «Profili attivi con questo specialista» guarda il diff
+        per ciò che il cambio dà a chi apre una PR; le `R-CI-…` valgono solo con `ci` in quella
+        riga, le `R-SECURITY-…` solo con `security`; gli id `R-CI-NN` nominati sono tutte e sole le
+        regole giudicate sul diff. La `description` dice sicurezza e workflow."""
+        path = ROOT / "agents" / "final-security.md"
+        text = path.read_text()
+        description = frontmatter(path)["description"]
+        self.assertRegex(description, r"\bsecurity\b")
+        self.assertIn("workflow", description)
+        self.assertEqual(text.count("\n## Area `ci`\n"), 1)
+        after_security = text.split("\n## Area `security`\n")[1]
+        self.assertTrue(after_security.split("\n## ", 1)[1].startswith("Area `ci`\n"),
+                        "«Area `ci`» non viene subito dopo «Area `security`»")
+        raw = text.split("\n## Area `ci`\n")[1].split("\n## ")[0]
+        section = " ".join(raw.split())
+        for word in ("rules-ci", "chi apre una PR", "Profili attivi con questo specialista"):
+            self.assertIn(word, section)
+        sentences = self._sentences(raw)
+        self.assertTrue([s for s in sentences if "`R-CI-…`" in s and "solo con `ci`" in s],
+                        "manca la frase: le `R-CI-…` valgono solo con `ci` nella riga")
+        self.assertTrue([s for s in sentences
+                         if "`R-SECURITY-…`" in s and "solo con `security`" in s],
+                        "manca la frase: le `R-SECURITY-…` valgono solo con `security` nella riga")
+        skill = (ROOT / "skills" / "rules-ci" / "SKILL.md").read_text()
+        blocks = re.split(r"(?m)^(?=R-CI-\d\d\b)", skill)[1:]
+        on_diff = {re.match(r"R-CI-\d\d", b).group(0) for b in blocks
+                   if re.search(r"(?m)^Si giudica su: diff$", b)}
+        named = set(re.findall(r"R-CI-\d\d", section))
+        # come «Area `security`»: le regole sul diff, tutte e sole
+        self.assertEqual(named, on_diff)
+        # lo specialista vede solo il diff (Global Constraints): nessuna frase sul report
+        self.assertFalse([s for s in sentences if "si giudicano sul report" in s])
+
+    def test_final_security_area_security_is_conditional(self):
+        """Decisione 10 di C3 (D4 b): la sezione «Area `security`» comincia con la frase di
+        condizione sulla riga «Profili attivi con questo specialista»; la frase non nomina id
+        numerati e non dice dove si giudicano le regole (lo fa la frase che c'è già)."""
+        text = (ROOT / "agents" / "final-security.md").read_text()
+        raw = text.split("\n## Area `security`\n")[1].split("\n## ")[0]
+        first = self._sentences(raw)[0]
+        self.assertIn("Profili attivi con questo specialista", first)
+        self.assertIn("`security`", first)
+        self.assertNotRegex(first, r"R-[A-Z]+-\d\d")
+        for phrase in ("si giudicano sul diff", "si giudicano sul report"):
+            self.assertNotIn(phrase, first)
+
+    def test_real_ci_agent_names_forbidden_tools(self):
+        """Decisioni 9 e 11 di C3: la sezione «Area `ci`» dell'implementatore vieta i programmi
+        della Global Constraints, le credenziali vere e i workflow veri, e dice che le prove
+        passano da `<programma> verify`."""
+        text = (ROOT / "agents" / "implementer-ci.md").read_text()
+        section = " ".join(text.split("\n## Area `ci`\n")[1].split("\n## ")[0].split())
+        # ogni programma tra accenti gravi: `act` non si trova dentro `actionlint`
+        for prog in CI_FORBIDDEN:
+            self.assertIn(f"`{prog}`", section)
+        for word in ("credenziali vere", "workflow veri", "<programma> verify", "Non lanci"):
+            self.assertIn(word, section)
 
     def test_final_reviewers_leave_report_rules_of_areas(self):
         for name in ("final-reviewer", "finding-verifier"):
@@ -473,6 +546,16 @@ class ManifestTest(unittest.TestCase):
                               "del task", text)
                 for area in AREAS:
                     self.assertIn(f"r-{area}-", text)
+        # il paragrafo delle aree è lo stesso nei tre revisori finali (ruling D1 di C2)
+        def paragraph(name):
+            lines = [line for line in (ROOT / "agents" / f"{name}.md").read_text().splitlines()
+                     if "Anche le regole di un'area che si giudicano sul report" in line]
+            self.assertEqual(len(lines), 1, name)
+            return lines[0]
+
+        for name in (f"final-{area}" for area in FINAL_AREAS):
+            with self.subTest(agent=name):
+                self.assertEqual(paragraph(name), paragraph("final-reviewer"))
 
     def test_other_agents_do_not_preload(self):
         for name in ("spec-auditor", "spec-adversary", "plan-adversary"):

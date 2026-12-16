@@ -78,7 +78,7 @@ DEFAULTS: dict = {
         "readonly_agents": ["tollgate:task-reviewer", "tollgate:reviewer-ai",
                             "tollgate:reviewer-infra", "tollgate:reviewer-backend",
                             "tollgate:reviewer-frontend", "tollgate:reviewer-database",
-                            "tollgate:reviewer-security",
+                            "tollgate:reviewer-security", "tollgate:reviewer-ci",
                             "tollgate:final-reviewer", "tollgate:final-database",
                             "tollgate:final-security",
                             "tollgate:finding-verifier",

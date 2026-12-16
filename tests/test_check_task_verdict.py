@@ -383,6 +383,36 @@ class SecurityProfileNoStepTest(SecurityProfileTest):
         self.assertEqual(self.outcome("R-SECURITY-01"), "changes")
 
 
+class CiProfileTest(Base):
+    """Il blocco `ci` (regole di una skill finta, scritto nel test): solo le `[blocca]` fermano il
+    task."""
+    research = True
+    toml = DEFAULT_TOML + """
+[profiles]
+active = ["ci"]
+[profiles.ci]
+paths = ["**"]
+rules = ["R-CI-01", "R-CI-03", "R-CI-08"]
+blocking_rules = ["R-CI-01", "R-CI-03"]
+"""
+
+    def outcome(self, rule):
+        self.stop(text=self.verdict(outcome="approved", findings=[dict(GOOD, rule=rule)]))
+        return self.task()["verdict"]
+
+    def test_ci_profile_blocking_rule_changes(self):
+        self.assertEqual(self.outcome("R-CI-03"), "changes")
+
+    def test_ci_profile_non_blocking_rule_approves(self):
+        self.assertEqual(self.outcome("R-CI-08"), "approved")
+
+    def test_security_rule_with_only_ci_active_is_blocking(self):
+        """Decisione 10 di C3: con il solo `ci` attivo un `R-SECURITY-…` non è tra le regole note
+        e conta come bloccante; per questo gli agenti di `ci` non citano le regole di
+        `security` (e `final-security` le cita solo con `security` attivo)."""
+        self.assertEqual(self.outcome("R-SECURITY-11"), "changes")
+
+
 class BaseRulesTest(Base):
     """Le `R-BASE-…` di `rules-base`: note sempre, bloccanti solo se `[blocca]`, con l'interruttore
     acceso e il passo di ricerca attivo nel lavoro."""
