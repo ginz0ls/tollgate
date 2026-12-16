@@ -397,6 +397,10 @@ class RealFragmentsTest(unittest.TestCase):
         found = {f.area: f for f in fragments.load(ROOT)}
         self.assertTrue(fragments.approved(found["security"]))
 
+    def test_real_ci_fragment_approved(self):
+        found = {f.area: f for f in fragments.load(ROOT)}
+        self.assertTrue(fragments.approved(found["ci"]))
+
 
 if __name__ == "__main__":
     unittest.main()

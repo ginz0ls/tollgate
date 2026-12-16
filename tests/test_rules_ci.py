@@ -1,6 +1,6 @@
-"""La skill `rules-ci` (C3, Task 4): la bozza delle regole del profilo `ci`, ognuna con la sua
-fonte, e il frammento `templates/profiles/ci.toml`; il rapporto delle fonti e la pagina per
-l'utente (Task 5). `rules()` è quella di `test_rules_ai`."""
+"""La skill `rules-ci` (C3, Task 4): le regole del profilo `ci`, ognuna con la sua fonte, e il
+frammento `templates/profiles/ci.toml`; il rapporto delle fonti e la pagina per l'utente (Task 5);
+l'approvazione dell'utente (Task 6). `rules()` è quella di `test_rules_ai`."""
 import getpass
 import re
 import socket
@@ -26,6 +26,8 @@ RULE_LINE = re.compile(r"^R-CI-\d{2}( \[blocca\])? \S")
 RULE_ID = re.compile(r"^(R-CI-\d{2})( \[blocca\])? \S")
 ANY_ID = re.compile(r"R-[A-Z]+-\d{2}")
 OVERLAP = "Si sovrappone a:"
+# La data dell'OK dell'utente (Task 6, riga «Fermata chiusa: regole — approvate» del ledger).
+APPROVED = "2026-12-16"
 # Nomi utente generici (container, CI): sono parole comuni nel testo e non identificano nessuno.
 GENERIC_NAMES = frozenset({"root", "user", "runner", "ubuntu", "dev", "test", "admin", "github"})
 
@@ -118,17 +120,17 @@ def fragment() -> dict:
 
 class RulesCiTest(unittest.TestCase):
     def test_frontmatter(self):
-        """Bozza: nessun `approved` (si scrive solo nel Task 6, con la data dell'OK
-        dell'utente), quindi `init` non propone ancora il profilo."""
+        """Approvata dall'utente il 2026-12-16 (Task 6): `approved` dopo `version`, e gli agenti
+        dell'area la caricano."""
         text = skill_text()
         fm = frontmatter(text)
         self.assertEqual(fm["name"], "rules-ci")
         self.assertTrue(fm["description"].startswith("Regole di tollgate per "))
         self.assertTrue(fm["description"].endswith(DESCRIPTION_END))
         self.assertEqual(fm["version"], "1")
-        self.assertNotIn("approved", fm)
-        self.assertEqual(list(fm), ["name", "description", "version"])
-        self.assertFalse(research.enforced(text))
+        self.assertEqual(fm["approved"], APPROVED)
+        self.assertEqual(list(fm), ["name", "description", "version", "approved"])
+        self.assertTrue(research.enforced(text))
 
     def test_has_title(self):
         body = skill_text().split("\n---\n", 1)[1].lstrip("\n")
@@ -220,7 +222,7 @@ class RulesCiTest(unittest.TestCase):
     def test_where_to_look_names_skills(self):
         """`ci-cd-and-automation` si nomina «se installata»; nessun comando da lanciare."""
         informarsi = section(SKILL, "Dove informarsi")
-        self.assertTrue(informarsi, "manca la sezione «## Dove informarsi»")
+        self.assertTrue(informarsi.strip(), "la sezione «## Dove informarsi» è vuota")
         lines = [l for l in informarsi.split("\n") if "ci-cd-and-automation" in l]
         self.assertTrue(lines, "«Dove informarsi» non nomina `ci-cd-and-automation`")
         for line in lines:
@@ -362,8 +364,11 @@ REPORT_SECTIONS = ("Regole e fonti", "Pattern dei percorsi", "Parti dichiarate �
 # nel testo della regola, con la voce di nuovo `ok`; oppure l'eccezione tolta, e la voce con lei.
 REMOVED_SOURCE = ("R-CI-04", "workflow-dependency-lockfiles")
 # Il ramo della condizione scatta quando la regola fa valere il lockfile come fissaggio, con
-# qualunque nome (`actions.lock`, «il lockfile delle azioni»).
-LOCKFILE_EXCEPTION = re.compile(r"lockfile[^.]*vale come fissat|vale come fissat[^.]*lockfile")
+# qualunque nome (`actions.lock`, «il lockfile delle azioni»), nella stessa frase: un punto seguito
+# da uno spazio la chiude, quello di `actions.lock` no.
+_SAME_SENTENCE = r"(?:[^.]|\.(?!\s))*?"
+LOCKFILE_EXCEPTION = re.compile(rf"(?:lockfile|actions\.lock){_SAME_SENTENCE}vale come fissat"
+                                rf"|vale come fissat{_SAME_SENTENCE}(?:lockfile|actions\.lock)")
 LOCKFILE_CONDITION = re.compile(r"\baderisc[eo]\b")
 # Un id di una regola approvata di un'altra area.
 APPROVED_ID = re.compile(r"R-(?!CI-)[A-Z]+-\d{2}")
@@ -436,6 +441,34 @@ DOD_EXAMPLE = ('commands = { actionlint = "actionlint" }', 'dod = ["actionlint"]
 # Le negazioni della decisione 4, da tenere in un blocco scritto a mano.
 NEGATIONS = ("`!.github/workflows/tollgate-*.yml`", "`!.github/actions/tollgate-*/**`")
 PIPE = re.compile(r"(?<!\\)\|")
+# Il testo della proposta di ognuno dei ventiquattro punti, come nel Task 5: l'utente li ha
+# approvati tutti il 2026-12-16 (copiato da `task-5-proposte.md`, che non sta nel repo).
+PROPOSALS = (
+    "aggiungerla. Se preferisci la scelta di prima, togli `.github/actions/**` dal blocco prima di copiarlo: le azioni tornano senza profilo.",
+    "lasciare così. Il percorso lo vedi nella PR di `init` e lo togli se non è una pipeline vera.",
+    "lasciare così. È una cartella che GitHub riserva ai workflow, e un file lì dentro che non lo è resta un caso raro.",
+    "lasciarla a guard.",
+    "lasciarli fuori per ora. Chi ne ha li aggiunge a mano a `[profiles.ci] paths` nel `tollgate.toml`, e si riprendono alla prossima revisione delle regole.",
+    "lasciare così.",
+    "lasciare così. Chi tiene lì delle migrazioni vere le sposta in una cartella di `database`.",
+    "lasciare così; segue dal punto 1.",
+    "lasciare così. Chi li vuole sotto deroga li aggiunge a `ci_globs` nel `tollgate.toml`.",
+    "lasciare così.",
+    "lasciarlo vuoto, come negli altri profili.",
+    "chiedere sempre lo SHA, che è giusto in ogni caso. Se usi il lockfile dimmelo: si rilegge la pagina di GitHub e si aggiunge l'eccezione con la sua condizione.",
+    "tenerla così.",
+    "tenerla così, e in un repository privato lasciare spente le opzioni che mandano segreti o token in scrittura ai fork. Se la vuoi più larga, la prima cosa da togliere è l'avvio a mano; se la vuoi estesa a `pull_request` e a GitLab, dimmelo.",
+    "tenerla. Con il solo `ci` acceso nessuno ha caricate le regole di `security`, e questa è la regola che ferma l'errore più comune dei workflow.",
+    "tenerla.",
+    "tenerla; senza, un workflow non avrebbe nessuna regola sui segreti in chiaro.",
+    "tenerla nella tabella, con la dicitura «difetto diverso».",
+    "tenerla.",
+    "tenerla nella tabella, con la dicitura «difetto diverso».",
+    "tenerla.",
+    "tenerla, come in ogni area.",
+    "tenere questa divisione. Puoi spostare ogni regola dicendomi il numero.",
+    "tenerle tutte.",
+)
 
 
 def table(text: str) -> tuple[list[str], list[list[str]]]:
@@ -464,9 +497,10 @@ def cases_named(text: str) -> set[str]:
 
 class RulesCiPageTest(unittest.TestCase):
     """Il rapporto delle fonti e la pagina per l'utente (C3, Task 5), sul modello di
-    `RulesSecurityPageTest` nella forma di prima dell'approvazione: «Da decidere tu», «Come
-    rispondere» e il rinvio valgono finché la skill non ha `approved`. Si cercano gli id e i nomi,
-    non le frasi; conteggi ed elenchi vengono dalla skill e dal frammento."""
+    `RulesSecurityPageTest`: «Da decidere tu», «Come rispondere» e il rinvio valgono finché la
+    skill non ha `approved`; dopo l'approvazione (Task 6) «Da decidere tu» diventa «Cosa hai
+    deciso». Si cercano gli id e i nomi, non le frasi; conteggi ed elenchi vengono dalla skill e
+    dal frammento."""
 
     def skill_ids(self) -> list[str]:
         return [r[0] for r in ci_rules()]
@@ -493,10 +527,9 @@ class RulesCiPageTest(unittest.TestCase):
         una riga `ok` di quella regola la cui cella «Fonte» la contiene, e ogni riga `ok` ha come
         «Fonte» una voce di oggi della sua regola (i due versi, come per i pattern); ogni regola
         con «scelta nostra» nella `Fonte:` sta tra le parti dichiarate «scelta nostra»."""
-        text = SOURCES.read_text(encoding="utf-8")
         for title in REPORT_SECTIONS:
             with self.subTest(section=title):
-                self.assertTrue(f"\n## {title}\n" in text, "manca una sezione del rapporto")
+                section(SOURCES, title)     # senza la sezione fallisce con il suo nome
         rows = table_rows(section(SOURCES, "Regole e fonti"))
         self.assertTrue(rows, "la tabella «Regole e fonti» è vuota")
         named = set()
@@ -731,7 +764,11 @@ class RulesCiPageTest(unittest.TestCase):
         per ogni regola che si sovrappone (decisione 12), e ogni regola con «scelta nostra» nella
         `Fonte:` con i fatti che nessuna copia conferma."""
         self.skip_if_approved()
-        raw = section(PAGE, "Da decidere tu")
+        self.check_choice_points(section(PAGE, "Da decidere tu"))
+
+    def check_choice_points(self, raw: str):
+        """I punti dello Step 3 e delle decisioni del controller, in «Da decidere tu» prima
+        dell'approvazione e in «Cosa hai deciso» dopo."""
         part = normal(raw)
         missing = sorted(set(CHOICE_CASES) - cases_named(part), key=lambda s: int(s[1:]))
         with self.subTest(point="casi della tabella delle precedenze"):
@@ -771,13 +808,84 @@ class RulesCiPageTest(unittest.TestCase):
         `.github/actions/**` nomina il punto 5 della pagina approvata di `infra` («Hai deciso
         di tenere così»), che con l'approvazione cambia (decisione 1)."""
         self.skip_if_approved()
-        points = [body for title, body in choice_points(section(PAGE, "Da decidere tu"))
-                  if "`.github/actions/**`" in title]
+        self.check_infra_choice(section(PAGE, "Da decidere tu"))
+
+    def check_infra_choice(self, raw: str):
+        points = [body for title, body in choice_points(raw) if "`.github/actions/**`" in title]
         self.assertTrue(points, "manca il punto su `.github/actions/**`")
         for needle in INFRA_CHOICE:
             with self.subTest(needle=needle):
                 self.assertTrue(any(needle in body for body in points),
                                 "il punto non nomina la scelta della pagina di `infra`")
+
+    def test_page_approval_date_matches_skill(self):
+        approved = frontmatter(skill_text())["approved"]
+        found = re.findall(r"^Approvata dall'utente il (\d{4}-\d{2}-\d{2})\.$",
+                           PAGE.read_text(encoding="utf-8"), re.M)
+        self.assertEqual(found, [approved], "la data della pagina non è quella della skill")
+
+    def test_approved_skill_leaves_no_pending_decisions(self):
+        """Né la pagina né il rapporto rimandano a «Da decidere tu» o dicono che qualcosa va
+        ancora confermato."""
+        for path in (PAGE, SOURCES):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=path.name):
+                self.assertFalse("Da decidere tu" in text, "resta un rimando a «Da decidere tu»")
+                self.assertFalse(re.search(r"[Vv]a confermat[ao] dall'utente", text),
+                                 "resta una conferma da avere")
+
+    def test_approved_page_has_no_pending_sections(self):
+        """Approvata, la pagina non ha più «Come rispondere» né «Rinvio», non chiede più di
+        approvare o di decidere e non dice più che le regole sono una bozza."""
+        text = PAGE.read_text(encoding="utf-8")
+        self.assertFalse("\n## Come rispondere" in text, "resta la sezione «Come rispondere»")
+        self.assertFalse("**Rinvio.**" in text, "resta il rinvio")
+        self.assertFalse(re.search(r"finché non (le )?approvi|dopo che avrai approvato", text),
+                         "la pagina chiede ancora di approvare")
+        self.assertFalse(re.search(r"devi decidere|[Ss]e hai poco tempo|se non dici altro",
+                                   text), "la pagina chiede ancora di decidere")
+        self.assertFalse(re.search(r"sono una bozza", text), "la pagina parla ancora di bozza")
+
+    def test_page_records_the_choices(self):
+        """«Cosa hai deciso» porta i ventiquattro punti: per ognuno il costo, la proposta (il testo
+        del Task 5) e che l'utente l'ha approvata. Ci sono ancora tutti i punti dello Step 3 e la
+        scelta della pagina di `infra`, e i numeri dell'introduzione e della sezione sono quelli
+        dei punti."""
+        raw = section(PAGE, "Cosa hai deciso")
+        self.check_choice_points(raw)
+        self.check_infra_choice(raw)
+        items = re.split(r"^(?=\d+\. \*\*)", raw, flags=re.M)[1:]
+        self.assertEqual(len(PROPOSALS), 24)
+        self.assertEqual(len(items), len(PROPOSALS), "i punti non sono ventiquattro")
+        for number, (item, proposal) in enumerate(zip(items, PROPOSALS), 1):
+            with self.subTest(point=number):
+                self.assertEqual(int(item.split(".", 1)[0]), number, "punti fuori ordine")
+                self.assertTrue("Costo: " in item, "il punto non ha il suo «Costo:»")
+                found = re.findall(r"^\s+Proposta: (.+)$", item, re.M)
+                self.assertEqual(len(found), 1, "il punto non ha una sola proposta")
+                self.assertTrue(normal(found[0]) == proposal,
+                                "il testo della proposta non è quello approvato")
+                self.assertEqual(len(re.findall(r"^\s+Hai approvato la proposta\.$", item,
+                                                re.M)), 1,
+                                 "il punto non dice che la proposta è stata approvata")
+        part = normal(raw)
+        self.assertTrue("Su ventiquattro punti" in part, "manca «Su ventiquattro punti»")
+        self.assertTrue("tutti e ventiquattro" in part, "manca «tutti e ventiquattro»")
+        intro = self.page_text().split("## Cosa sono", 1)[0]
+        points = re.search(r"cosa hai deciso su (\w+) punti dubbi", intro)
+        self.assertIsNotNone(points, "manca «cosa hai deciso su N punti dubbi»")
+        self.assertEqual(as_number(points.group(1)), len(items))
+        self.assertTrue("Le regole sono approvate e il profilo si può accendere." in intro,
+                        "l'introduzione non dice che le regole sono approvate")
+
+    def test_commands_page_says_approved(self):
+        """`docs/uso/comandi.md`: la sezione di `/tollgate:rules-ci` dice che le regole sono
+        approvate, con la data, nella forma delle altre sezioni `rules-*`."""
+        text = (ROOT / "docs" / "uso" / "comandi.md").read_text(encoding="utf-8")
+        part = text.split("\n### `/tollgate:rules-ci`\n", 1)[1].split("\n#", 1)[0]
+        self.assertTrue(f"Le regole sono approvate dall'utente ({APPROVED}): `init` propone il "
+                        "profilo `ci`" in normal(part), "manca la data dell'approvazione")
+        self.assertFalse("bozza" in part, "la sezione parla ancora di bozza")
 
     def test_page_choices_count_matches_list(self):
         """Vale solo prima dell'approvazione: il numero scritto in «Su N punti» e quello

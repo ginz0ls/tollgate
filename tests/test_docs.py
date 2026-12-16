@@ -127,6 +127,20 @@ class DocsTest(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, flat)
 
+    def test_init_section_says_only_ci_takes_workflows(self):
+        # C3, Task 6: con `rules-ci` approvata i file di `.github/workflows/` e `.github/actions/`
+        # accendono solo `ci` (decisione 3), e `keep_paths` lo dichiarano `security` e `ci`.
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        heading = "### `/tollgate:init`"
+        flat = " ".join(" ".join(section(comandi[comandi.index(heading):], heading)).split())
+        for needle in ("I file in `.github/workflows/` e `.github/actions/` accendono solo `ci`, che li "
+                       "ammette; gli altri profili no", "lo fanno `security` e `ci`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+        for gone in ("non accendono nessun profilo", "lo fa solo `security`"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, flat)
+
     def test_limits_match_spec_1_2(self):
         in_spec = spec_limit_titles()
         self.assertGreater(len(in_spec), 20, "la lettura della spec non trova le voci di 1.2")

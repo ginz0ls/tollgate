@@ -423,7 +423,12 @@ class HintsTest(InitCase):
         text = self.readme()
         self.assertIn(".github/workflows/ci.yml", text)
         self.assertIn("statuses: write", text)
-        self.assertNotIn("lint.yaml", text)
+        # C3, decisione 5: con `rules-ci` approvata il README elenca `lint.yaml` tra i file che
+        # accendono `ci`; tra i workflow che violano guard non c'è.
+        violations = text.split("## Workflow già presenti che violano le regole di `guard`", 1)[1]
+        violations = violations.split("\n## ", 1)[0]
+        self.assertIn(".github/workflows/ci.yml", violations)
+        self.assertNotIn("lint.yaml", violations)
         self.assertNotIn("tollgate-extra", text)
         self.assertIn("ci.yml", r.stdout)
 

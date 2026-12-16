@@ -1,6 +1,8 @@
 # Regole del profilo ci di tollgate
 
-Questa pagina è per te: dice quali sono le regole per i file che fanno girare i controlli automatici di un progetto (la CI: i workflow di GitHub Actions, le azioni scritte nel progetto, i file `.gitlab-ci.yml`, gli script sotto `scripts/ci/`), cosa cambia nei tuoi progetti e su quali ventiquattro punti devi decidere. Le regole sono una bozza: finché non le approvi, il profilo non si accende in nessun progetto.
+Questa pagina è per te: dice quali sono le regole per i file che fanno girare i controlli automatici di un progetto (la CI: i workflow di GitHub Actions, le azioni scritte nel progetto, i file `.gitlab-ci.yml`, gli script sotto `scripts/ci/`), cosa cambia nei tuoi progetti e cosa hai deciso su ventiquattro punti dubbi. Le regole sono approvate e il profilo si può accendere.
+
+Approvata dall'utente il 2026-12-16.
 
 ## Cosa sono
 
@@ -56,7 +58,7 @@ Cosa non lo accende, e perché:
 - I file di tollgate stesso (i suoi workflow `tollgate-*.yml` e le sue azioni `tollgate-*`): non fanno mai nascere la proposta e non sono mai tuoi da cambiare.
 - I workflow in una sottocartella del progetto, come `apps/web/.github/workflows/`: GitHub vuole i workflow in `.github/workflows/` alla radice.
 - I documenti da soli: un `README.md` senza nessun workflow accanto non accende niente.
-- Gli altri file di `.github/` (per esempio `dependabot.yml` o `CODEOWNERS`), una cartella `ci/` alla radice, i file di altri servizi di CI e uno script di CI che sta fuori da `scripts/ci/` (punto 5 di «Da decidere tu»).
+- Gli altri file di `.github/` (per esempio `dependabot.yml` o `CODEOWNERS`), una cartella `ci/` alla radice, i file di altri servizi di CI e uno script di CI che sta fuori da `scripts/ci/` (punto 5 di «Cosa hai deciso»).
 
 ## Le regole
 
@@ -100,11 +102,11 @@ Un limite da sapere: delle pagine ufficiali abbiamo un riassunto fatto il 15 dic
 
 **Gli agenti.** Il profilo ha un implementatore, `implementer-ci`, e un revisore, `reviewer-ci`; lo specialista è `final-security`, che riceve una parte nuova per la CI. Arrivano nello stesso ramo di questa pagina, dopo la tua approvazione, e da quel momento ci sono. Chi scrive usa opus e chi rivede usa Fable, come hai scelto il 22 novembre per tutti gli agenti. Nessuno dei tre fa partire un workflow vero, lancia actionlint o parla con un servizio con le tue credenziali.
 
-**La deroga per la CI.** tollgate tratta ogni modifica a un workflow o a un'azione come una cosa che devi vedere tu. Ogni task che cambia un workflow o un'azione scritta nel progetto apre una segnalazione e chiede la deroga `ci`: la approvi con `/tollgate:approve waiver` seguito dal numero che tollgate ti mostra, e finché non lo fai la PR non si apre. Per i workflow era già così. Per le azioni è nuovo: lo hai scelto il 15 dicembre. Costo: un'approvazione in più a ogni task che tocca un workflow o un'azione, quindi a quasi ogni lavoro di questo profilo. L'elenco delle cartelle sta nell'impostazione `ci_globs` del `tollgate.toml`; se in un progetto l'hai già scritta tu, resta il tuo valore e le azioni le aggiungi a mano. I file `.gitlab-ci.yml` e gli script sotto `scripts/ci/` non chiedono la deroga (punto 9 di «Da decidere tu»).
+**La deroga per la CI.** tollgate tratta ogni modifica a un workflow o a un'azione come una cosa che devi vedere tu. Ogni task che cambia un workflow o un'azione scritta nel progetto apre una segnalazione e chiede la deroga `ci`: la approvi con `/tollgate:approve waiver` seguito dal numero che tollgate ti mostra, e finché non lo fai la PR non si apre. Per i workflow era già così. Per le azioni è nuovo: lo hai scelto il 15 dicembre. Costo: un'approvazione in più a ogni task che tocca un workflow o un'azione, quindi a quasi ogni lavoro di questo profilo. L'elenco delle cartelle sta nell'impostazione `ci_globs` del `tollgate.toml`; se in un progetto l'hai già scritta tu, resta il tuo valore e le azioni le aggiungi a mano. I file `.gitlab-ci.yml` e gli script sotto `scripts/ci/` non chiedono la deroga (punto 9 di «Cosa hai deciso»).
 
 **Un file riconosciuto anche da un altro profilo.** Uno script sotto `scripts/ci/` che `backend` o `ai` riconoscono dalle librerie che usa va ai loro agenti, ma `ci` resta attivo: il lavoro è L2 e a fine lavoro parte lo specialista. Nel frammento è la chiave `keep_paths`.
 
-**Quando un file va agli agenti di un'altra area.** Ogni task ha un solo agente che scrive e uno solo che rivede, quelli dell'area che vince, e ognuno ha caricate solo le regole della sua area. Se uno script di CI va agli agenti di `backend` con `ci` attivo, chi rivede il task può citare una regola di CI ma non le ha davanti; a fine lavoro le controlla `final-security`, e solo quelle che si giudicano sul diff. Le cinque sul report (1, 2, 17, 20 e 21) per quel task non le ha davanti nessuno. Vale anche al contrario: un file di un'altra area che va agli agenti di `ci` non ha davanti le regole della sua area (punti 6, 7 e 8 di «Da decidere tu»).
+**Quando un file va agli agenti di un'altra area.** Ogni task ha un solo agente che scrive e uno solo che rivede, quelli dell'area che vince, e ognuno ha caricate solo le regole della sua area. Se uno script di CI va agli agenti di `backend` con `ci` attivo, chi rivede il task può citare una regola di CI ma non le ha davanti; a fine lavoro le controlla `final-security`, e solo quelle che si giudicano sul diff. Le cinque sul report (1, 2, 17, 20 e 21) per quel task non le ha davanti nessuno. Vale anche al contrario: un file di un'altra area che va agli agenti di `ci` non ha davanti le regole della sua area (punti 6, 7 e 8 di «Cosa hai deciso»).
 
 ### Cosa fa già guard
 
@@ -145,7 +147,7 @@ Gli agenti del profilo non lanciano actionlint di loro iniziativa: lo lancia tol
 
 Chi lavora sui file della CI è a un passo dal farla partire davvero. Per questo tollgate ferma, e ti chiede il permesso, i comandi di `gh` e di `glab` fatti per far partire o cambiare la CI con le tue credenziali. Per GitHub: `gh run rerun`, `gh run cancel`, `gh run delete`, `gh workflow enable`, `gh workflow disable`, `gh variable set`, `gh variable delete`, `gh cache delete`, oltre a `gh workflow run` che lo chiedeva già. Per GitLab: ogni comando di `glab`, il programma a riga di comando di GitLab, anche una semplice lettura. Il permesso lo dai con `/tollgate:approve effect` seguito dal numero che tollgate ti mostra. Costo: anche un comando innocuo di `glab` si ferma e aspetta te.
 
-L'elenco è questo e non di più. Altri modi di far partire la CI non chiedono il permesso: un commento su una PR o su un'issue (per esempio con `gh pr comment`) può avviare un workflow che parte dai commenti, e il push con cui il lavoro arriva su GitHub avvia i workflow che partono a ogni cambio. Lì non c'è un blocco: valgono le regole 6 e 13, che chiedono a quei workflow di controllare chi commenta e di non consegnare segreti al codice di una PR.
+Questi sono i comandi della CI. tollgate ferma anche altri comandi di `gh` che scrivono su GitHub, come quelli di `gh secret` e di `gh release`, quelli che creano, cambiano, chiudono o uniscono una PR o un'issue, e le chiamate di `gh api` che non sono una lettura. Ma non tutto ciò che fa partire la CI chiede il permesso: un commento su una PR o su un'issue (per esempio con `gh pr comment`) può avviare un workflow che parte dai commenti, e il push con cui il lavoro arriva su GitHub avvia i workflow che partono a ogni cambio. Lì non c'è un blocco: valgono le regole 6 e 13, che chiedono a quei workflow di controllare chi commenta e di non consegnare segreti al codice di una PR.
 
 ### Come arriva nei progetti
 
@@ -171,90 +173,106 @@ Due regole, la 13 e la 17, sono un caso a parte: hanno lo stesso tema di una reg
 | R-CI-21 | R-SECURITY-17 | Stessa richiesta: niente credenziali vere, niente servizi in linea. Qui il servizio è quello che ospita il repo e la sua CI. |
 | R-CI-21 | R-INFRA-12 | Quella di `infra` dice che il task non pubblica e non cambia un servizio. Questa lo dice per le pubblicazioni e le impostazioni che passano dalla CI. |
 
-## Da decidere tu
+## Cosa hai deciso
 
-Su ventiquattro punti la fonte non dice proprio quello che la regola chiede, o la scelta è tua, o la proposta ha un costo che devi conoscere. Ogni punto ha la sua proposta: se non dici altro, resta quella. I codici come K7 sono i casi provati uno per uno sul codice di `init`; P36 è il caso del punto 13 della pagina di `frontend`.
+Su ventiquattro punti la fonte non diceva proprio quello che la regola chiede, o la scelta era tua, o la proposta aveva un costo che dovevi conoscere. Hai approvato la proposta in tutti e ventiquattro, il 16 dicembre: resta quella scritta sotto, e i numeri delle regole non cambiano più. I codici come K7 sono i casi provati uno per uno sul codice di `init`; P36 è il caso del punto 13 della pagina di `frontend`.
 
-1. **La cartella `.github/actions/**` entra nel profilo.** Il catalogo dei profili che hai approvato dava a `ci` i workflow, `.gitlab-ci.yml` e `scripts/ci/`; le azioni scritte nel progetto non c'erano. Le abbiamo aggiunte perché un'azione gira nello stesso job del workflow che la chiama, con lo stesso token: senza, un'azione che riceve il titolo di una PR non avrebbe le regole dei workflow. Questo cambia una tua scelta. Nella pagina di `infra`, al punto 5 di «Cosa hai deciso», c'è scritto che `.github/workflows/` e `.github/actions/` non accendono nessun profilo: «Hai deciso di tenere così». Per i workflow il cambio era già nel catalogo e nel progetto di C; per le azioni lo proponiamo qui. Costo: tutto ciò che sta in quella cartella va agli agenti di `ci` e porta il lavoro in L2, anche un `Dockerfile` (K7), un file `.tsx` (K26) o un `.css` (P36, punto 8) di un'azione; lo stesso vale per un file che non è un workflow dentro `.github/workflows/` (K42, punto 3). La frase della pagina di `infra` resta scritta com'è finché quella pagina non viene rivista.
+1. **La cartella `.github/actions/**` entra nel profilo.** Il catalogo dei profili che hai approvato dava a `ci` i workflow, `.gitlab-ci.yml` e `scripts/ci/`; le azioni scritte nel progetto non c'erano. Le abbiamo aggiunte perché un'azione gira nello stesso job del workflow che la chiama, con lo stesso token: senza, un'azione che riceve il titolo di una PR non avrebbe le regole dei workflow. Questo cambia una tua scelta. Nella pagina di `infra`, al punto 5 di «Cosa hai deciso», c'è scritto che `.github/workflows/` e `.github/actions/` non accendono nessun profilo: «Hai deciso di tenere così». Per i workflow il cambio era già nel catalogo e nel progetto di C; per le azioni la proposta era questa. Costo: tutto ciò che sta in quella cartella va agli agenti di `ci` e porta il lavoro in L2, anche un `Dockerfile` (K7), un file `.tsx` (K26) o un `.css` (P36, punto 8) di un'azione; lo stesso vale per un file che non è un workflow dentro `.github/workflows/` (K42, punto 3). La frase della pagina di `infra` resta scritta com'è finché quella pagina non viene rivista.
    Proposta: aggiungerla. Se preferisci la scelta di prima, togli `.github/actions/**` dal blocco prima di copiarlo: le azioni tornano senza profilo.
+   Hai approvato la proposta.
 
 2. **Un `.gitlab-ci.yml` è proposto anche se sta in una sottocartella.** GitLab legge il file alla radice del progetto, oppure un altro percorso scelto nelle impostazioni del progetto, che dal repo non si vedono. Per questo `init` propone ogni `.gitlab-ci.yml` che trova, con il suo percorso esatto: `services/api/.gitlab-ci.yml` (K9), oppure `infra/.gitlab-ci.yml`, dove vince sulla cartella di `infra` (K41). Costo: un file annidato che GitLab non legge porta comunque il lavoro in L2. Per GitHub è diverso: i workflow annidati restano fuori.
    Proposta: lasciare così. Il percorso lo vedi nella PR di `init` e lo togli se non è una pipeline vera.
+   Hai approvato la proposta.
 
 3. **Tutto ciò che sta in `.github/workflows/` va a `ci`.** La cartella porta con sé ogni file: un `README.md` accanto a un workflow (K17), un file in una sottocartella che GitHub non usa come workflow (K32), il lockfile delle azioni (K40), un `.css` (K42). Costo: un ritocco a uno di quei file è un lavoro L2 e chiede la deroga, come un cambio a un workflow.
    Proposta: lasciare così. È una cartella che GitHub riserva ai workflow, e un file lì dentro che non lo è resta un caso raro.
+   Hai approvato la proposta.
 
 4. **`pull_request_target` con il checkout del codice della PR resta a guard.** Il catalogo metteva tra le regole minime di `ci` anche questa: «nessun `pull_request_target` con checkout del codice della PR». Su GitHub guard rifiuta già ogni workflow con `pull_request_target`, con o senza checkout; un'azione non ha eventi, e GitLab non ha quell'evento. Per questo nessuna delle ventuno regole la ripete: sarebbero due verdetti sullo stesso errore. Costo: quella regola minima non compare tra le regole di `ci`, e su GitHub l'evento resta vietato anche dove una regola lo ammetterebbe con prudenza.
    Proposta: lasciarla a guard.
+   Hai approvato la proposta.
 
 5. **I file di CI che restano fuori.** Non accendono il profilo: una cartella `ci/` alla radice; `.circleci/`, `Jenkinsfile`, `azure-pipelines.yml` e `bitbucket-pipelines.yml`; i file che un `.gitlab-ci.yml` include da altre cartelle; gli altri file di `.github/`; un `action.yml` alla radice di un repo che è esso stesso un'azione; i workflow in una sottocartella del progetto; uno script di CI fuori da `scripts/ci/`, perché il profilo si riconosce dal percorso e non dal contenuto. Costo: quei file restano al profilo della loro cartella o all'agente generico, senza queste regole e senza L2.
    Proposta: lasciarli fuori per ora. Chi ne ha li aggiunge a mano a `[profiles.ci] paths` nel `tollgate.toml`, e si riprendono alla prossima revisione delle regole.
+   Hai approvato la proposta.
 
 6. **Cartelle e file di altre aree dentro `scripts/ci/`.** Dentro `scripts/ci/` vince il percorso più lungo o il percorso esatto di un altro profilo. Una cartella `routes/` va a `backend` (K12), una cartella `security/` e un file `middleware.ts` vanno a `security` (K15, K25), un `Dockerfile` va a `infra` (K28), una cartella `agents/` va ad `ai` (K30), una cartella `components/` va a `frontend` (K34); un file che `ai` o `backend` riconoscono dalle librerie va a loro (K13, K31). In questi casi `ci` resta attivo. Al contrario un file riconosciuto solo dall'estensione, come `scripts/ci/x.tsx`, resta a `ci` (K35). Costo: quegli script di CI li scrive e li rivede l'agente di un'altra area, senza queste regole caricate; le guarda a fine lavoro lo specialista, e solo quelle sul diff.
    Proposta: lasciare così.
+   Hai approvato la proposta.
 
 7. **Un file `.sql` sotto `scripts/ci/` resta a `ci`.** Per esempio `scripts/ci/seed.sql` (K14): la cartella vince sull'estensione, e `database` resta attivo. Costo: le regole di `database` per quel task non le ha caricate né chi scrive né chi rivede; le guarda a fine lavoro il suo specialista, `final-database`, e solo quelle sul diff.
    Proposta: lasciare così. Chi tiene lì delle migrazioni vere le sposta in una cartella di `database`.
+   Hai approvato la proposta.
 
 8. **Un file `.css` sotto `.github/actions/` passa da `frontend` a `ci`.** Nella pagina di `frontend`, al punto 13 di «Cosa hai deciso», c'è scritto che un task su un file `.css` di un'azione di GitHub va a `frontend`. Con il blocco di `ci` nel `tollgate.toml` quel file va a `ci` (P36), perché una cartella vince sull'estensione; `frontend` resta attivo. Costo: quel file segue le regole della CI e non quelle dell'interfaccia, il lavoro è L2, e la frase della pagina di `frontend` resta scritta com'è finché quella pagina non viene rivista.
    Proposta: lasciare così; segue dal punto 1.
+   Hai approvato la proposta.
 
 9. **La deroga non copre `scripts/ci/**` né `.gitlab-ci.yml`.** La deroga `ci` scatta per i workflow e per le azioni, cioè per le cartelle scritte in `ci_globs`. Non scatta per `.gitlab-ci.yml` e per `scripts/ci/**`: il gate di tollgate gira su GitHub, e `scripts/ci/` è un'abitudine di alcuni progetti, non un percorso fissato da un servizio. Costo: un cambio a quei file non ti chiede un permesso in più; ha comunque L2, le regole e lo specialista.
    Proposta: lasciare così. Chi li vuole sotto deroga li aggiunge a `ci_globs` nel `tollgate.toml`.
+   Hai approvato la proposta.
 
 10. **`reviewer-ci` non carica `rules-security`.** Il catalogo metteva le regole di `security` tra quelle del revisore di `ci`. Non le carica per tre motivi. Con il solo `ci` acceso quelle regole non sono tra le regole del lavoro, e un rilievo che le cita fermerebbe il task senza che si possa discuterlo. Due di quelle regole chiedono al report cose che chi scrive la CI non ha davanti. E i temi di sicurezza dei workflow stanno già in queste regole. Costo: chi rivede un task di CI non vede una regola di `security` che `ci` non ripete; la vede `final-security` a fine lavoro, se nel progetto è acceso anche `security`.
     Proposta: lasciare così.
+    Hai approvato la proposta.
 
 11. **`dod` vuoto.** Il catalogo proponeva la validazione dei workflow con actionlint come controllo di fine lavoro. Il profilo parte senza. Costo: nessun controllo automatico dei workflow finché non lo aggiungi tu (l'esempio sta in «Cosa cambia nei tuoi progetti»).
     Proposta: lasciarlo vuoto, come negli altri profili.
+    Hai approvato la proposta.
 
 12. **R-CI-04 chiede lo SHA anche dove c'è il lockfile delle azioni.** GitHub offre un file, il lockfile delle azioni, che fissa ogni azione a un commit per i workflow che lo adottano, e dice che per loro lo SHA scritto nel workflow non serve più. La prima bozza ammetteva questa eccezione. La verifica delle fonti l'ha fermata: vale solo per i workflow che adottano il lockfile, e le pagine lette non dicono come si vede quali lo adottano. Costo: in un progetto che usa il lockfile e scrive i tag, la regola ferma il task.
     Proposta: chiedere sempre lo SHA, che è giusto in ogni caso. Se usi il lockfile dimmelo: si rilegge la pagina di GitHub e si aggiunge l'eccezione con la sua condizione.
+    Hai approvato la proposta.
 
 13. **R-CI-10: le etichette dei runner.** La regola ammette senza domande solo le etichette standard dei runner di GitHub. Per ogni altra etichetta, anche quella di un runner più grande di GitHub, e per un gruppo di runner chiede un commento accanto che dica che sono runner ospitati da GitHub. Le fonti dicono di non usare runner propri per il codice di un fork; il commento è una scelta nostra, perché dal file non si vede di chi è un runner. Costo: un job corretto su un runner più grande, senza il commento, ferma il task; e il commento vale sulla parola di chi lo scrive.
     Proposta: tenerla così.
+    Hai approvato la proposta.
 
 14. **R-CI-13: l'avvio a mano e nessun segreto.** La regola vieta ogni segreto a un job che scarica il codice di una PR con un evento diverso da `pull_request`. Due cose vanno oltre le fonti. La prima: tra quegli eventi contiamo anche l'avvio a mano con il numero della PR, che le pagine lette non nominano e che può far partire solo chi può scrivere nel repo. La seconda: le pagine chiedono di dare «solo i segreti necessari», la regola non ne ammette nessuno. Costo: un job che lanci tu a mano per provare una PR con un segreto, o un comando da commento che controlla chi scrive e poi usa un segreto sul codice della PR, fermano il task. C'è anche un costo dall'altra parte, per quello che la regola non guarda. Un job che parte con l'evento `pull_request` resta fuori, perché per impostazione predefinita GitHub a una PR di un fork non dà né i segreti né un token in scrittura. In un repository privato però ci sono opzioni che glieli mandano: se le accendi, quel job non è coperto da nessuna regola, e dal diff quelle opzioni non si vedono. E la regola vale solo per GitHub: per una richiesta che arriva da un fork su GitLab resta solo la regola 17, che non blocca.
     Proposta: tenerla così, e in un repository privato lasciare spente le opzioni che mandano segreti o token in scrittura ai fork. Se la vuoi più larga, la prima cosa da togliere è l'avvio a mano; se la vuoi estesa a `pull_request` e a GitLab, dimmelo.
+    Hai approvato la proposta.
 
 15. **R-CI-05 ripete in parte R-SECURITY-12.** Tutte e due vietano di incollare in un comando un valore che arriva da fuori. Costo: in un lavoro con `ci` e `security` attivi ci sono due regole sullo stesso errore; viene segnalato una volta sola.
     Proposta: tenerla. Con il solo `ci` acceso nessuno ha caricate le regole di `security`, e questa è la regola che ferma l'errore più comune dei workflow.
+    Hai approvato la proposta.
 
 16. **R-CI-07 ripete in parte R-SECURITY-12.** Stesso principio, applicato al prompt di un agente di IA. Costo: come il punto 15.
     Proposta: tenerla.
+    Hai approvato la proposta.
 
 17. **R-CI-12 ripete R-SECURITY-10 e R-INFRA-05.** Sono le regole sui segreti scritti nei file. Costo: come il punto 15.
     Proposta: tenerla; senza, un workflow non avrebbe nessuna regola sui segreti in chiaro.
+    Hai approvato la proposta.
 
 18. **R-CI-13 ha lo stesso tema di R-SECURITY-10 e di R-INFRA-05, non lo stesso errore.** Quelle vietano il segreto scritto nei file. Questa guarda a quale job la CI consegna un segreto conservato bene: un errore che quelle due non vedono. Qui la domanda non è «tenerla o toglierla»: toglierla lascerebbe l'errore scoperto. La domanda è solo se lasciarla nella tabella delle sovrapposizioni. Costo: due righe di tabella che possono far pensare a un doppione che non c'è.
     Proposta: tenerla nella tabella, con la dicitura «difetto diverso».
+    Hai approvato la proposta.
 
 19. **R-CI-16 ripete in parte R-INFRA-09.** Tutte e due chiedono immagini con la versione fissata: quella per i Dockerfile, questa per i job. Costo: come il punto 15.
     Proposta: tenerla.
+    Hai approvato la proposta.
 
 20. **R-CI-17 ha lo stesso tema di R-INFRA-05, non lo stesso errore.** Quella vieta il segreto nei file. Questa chiede al report di dirti quali impostazioni di GitLab mettere a mano. Come al punto 18, toglierla lascerebbe scoperta quella richiesta. Costo: una riga di tabella che può far pensare a un doppione.
     Proposta: tenerla nella tabella, con la dicitura «difetto diverso».
+    Hai approvato la proposta.
 
 21. **R-CI-18 ripete in parte R-SECURITY-12.** Stessa richiesta, per gli script sotto `scripts/ci/`. Costo: come il punto 15.
     Proposta: tenerla.
+    Hai approvato la proposta.
 
 22. **R-CI-21 ripete R-SECURITY-17 e R-INFRA-12.** Tutte vietano di agire su un servizio vero. Costo: come il punto 15.
     Proposta: tenerla, come in ogni area.
+    Hai approvato la proposta.
 
 23. **Quante bloccano.** Sono ventuno regole, di cui quindici bloccano. Le sei che non bloccano sono la 2 (ha l'appoggio più debole nelle fonti), la 8 (da sola pesa meno di una via d'ingresso), la 9 (se bloccasse fermerebbe quasi ogni workflow di test, e la pagina di `actions/checkout` la dà come possibilità, non come raccomandazione), la 16 (un consiglio di prudenza, che la pagina di GitLab dà come buona pratica), la 14 (uno scaricamento senza controllo è un rischio, ma spesso non c'è un'impronta da confrontare) e la 17 (riguarda impostazioni che dal repo non si vedono). Costo: più regole bloccano, più task si fermano per una correzione.
     Proposta: tenere questa divisione. Puoi spostare ogni regola dicendomi il numero.
+    Hai approvato la proposta.
 
 24. **I temi «scelta nostra».** Quasi ogni regola ha una parte che va oltre le fonti, scritta da noi perché si possa rispettare e giudicare: R-CI-01 (lo scrive il report), R-CI-02 (estesa a eventi e parole chiave), R-CI-04 (lo SHA anche con il lockfile, punto 12), R-CI-05 (i valori che un'azione riceve contano come non fidati), R-CI-06 (il permesso chiesto a GitHub come alternativa), R-CI-07 (vale solo se l'agente ha strumenti, permessi o credenziali), R-CI-09 (solo dove gira codice di una PR, e non blocca), R-CI-10 (il commento accanto, punto 13), R-CI-11 (l'elenco dei modi di spegnere un controllo, tra cui `when: manual` di GitLab, e l'eccezione per il task), R-CI-13 (punto 14), R-CI-14 (ogni passo, anche su GitHub), R-CI-15 (il tag protetto non basta), R-CI-16 (estesa a `container:` e `services:` e alle immagini dei job di GitHub, con il motivo scritto accanto), R-CI-17 (lo dice il report), R-CI-18 (la lista di argomenti negli altri linguaggi), R-CI-19 (`set -e`, pipefail e il controllo esplicito), R-CI-20 (lo dice il report; la lettura riga per riga dove actionlint non c'è), R-CI-21 (l'elenco delle azioni vietate). Tre fatti scritti nelle regole non hanno una riga nelle pagine lette: le chiavi `container:` e `services:` della regola 16, `when: manual` della regola 11 e `set -o pipefail` della regola 19. Sono nostri anche i criteri con cui chi rivede riconosce nel diff un workflow, un'azione, uno script di CI e un dato non fidato. Costo: qualche riga in più nel report, qualche eccezione da ricordare e tre fatti sulla nostra parola.
     Proposta: tenerle tutte.
+    Hai approvato la proposta.
 
 ## Regole tolte dalla verifica
 
 Nessuna regola è uscita: ciascuna ha almeno una fonte che regge, e i numeri restano. Una sola voce di fonte non reggeva. La regola 4 faceva valere come fissata ogni azione scritta nel lockfile delle azioni, mentre la pagina di GitHub lo dice solo per i workflow che lo adottano. L'eccezione è uscita dalla regola, e la voce con lei (punto 12). Dopo la verifica sono cambiate altre due regole, senza cambiare numero. La 10 è stata precisata (le etichette dei runner). La 13 è stata ristretta: ora guarda solo GitHub, e solo i job che scaricano il codice di una PR con un evento diverso da `pull_request`. Prima valeva anche per una richiesta da un fork su GitLab e per l'evento `pull_request`; con il cambio è uscita dalle sue fonti la pagina di GitLab sulle richieste dai fork. Cosa resta scoperto è scritto al punto 14. Nessuno dei quattro percorsi del profilo è uscito.
-
-## Come rispondere
-
-Per approvare tutto com'è, scrivi «approvate»: restano le ventiquattro proposte, le regole prendono la data di oggi, gli agenti del profilo vengono scritti e `init` comincia a proporre il profilo.
-
-Per cambiare qualcosa, scrivi il numero del punto e cosa vuoi al posto della proposta. Per spostare una regola tra quelle che bloccano e quelle che non bloccano basta il suo numero. Si corregge, e la pagina torna da te.
-
-**Rinvio.** Se vuoi pensarci, scrivi «rinvia»: su `main` vanno solo i Task 1, 2 e 3 del piano, dal ramo `c3-parziale` (le forme nuove dei percorsi per `init`, i file di tollgate fuori dalle proposte, la deroga per le azioni, i comandi della CI che chiedono il permesso e la versione 0.4.0); la bozza delle regole, questa pagina e il frammento del profilo restano sul ramo `c3-profilo-ci` e non vanno su `main` finché non approvi.

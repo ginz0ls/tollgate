@@ -2,6 +2,7 @@
 name: rules-ci
 description: Regole di tollgate per la CI (workflow di GitHub Actions, azioni scritte nel progetto, file .gitlab-ci.yml, script sotto scripts/ci/): le caricano in automatico gli agenti dell'area ci, non serve invocarla.
 version: 1
+approved: 2026-12-16
 ---
 # Regole ci (versione 1)
 

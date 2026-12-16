@@ -18,7 +18,7 @@ Dopo la prima passata sono cambiate tre regole (16/12/2026), e la tabella ha ogg
 - R-CI-10: precisato il testo (le etichette standard, il commento accanto alle altre, le espressioni in `runs-on`); la voce della sintassi dei workflow nomina anche la sezione di `runs-on`; aggiunta una voce su `ci-cd-and-automation`.
 - R-CI-13: è cambiato il testo e sono cambiate le fonti. La seconda frase della regola è nuova: guarda il job che estrae il codice di una PR con un evento diverso da `pull_request`, e chiede che nessun passo legga `secrets.*` e che il job non abbia permessi in scrittura. Non parla più delle merge request di GitLab. Nella `Fonte:` la voce sulla pagina di `pull_request_target` dice ora quale sezione regge che cosa; è uscita la voce sulla pagina delle merge request di GitLab, che alla prima passata era `ok`; è entrata quella sulla pagina degli eventi; due parti sono dichiarate nostre.
 
-Seconda passata (verificatore Fable, sola lettura, 16/12/2026, sulle modifiche fatte dopo il commit `e48a0d4`): ha riletto ogni voce delle regole cambiate, cioè le quattro di R-CI-04, le due di R-CI-07, le quattro di R-CI-10 e le quattro di R-CI-13, e i commenti nuovi del frammento. Esito: 14 righe, 13 `ok` e 1 `no`; i tre commenti `ok`. La riga `no` era la voce di R-CI-13 sulla pagina degli eventi: diceva senza condizione che con `pull_request` da un fork i segreti non arrivano e il token è in sola lettura, mentre due copie dicono che è solo il comportamento predefinito (`github/impostazioni-actions-repository.md`, riga 29; `github/workflow-syntax.md`, riga 19). La voce è stata corretta con le parole «per impostazione predefinita», come chiedeva il verificatore, e la riga della tabella porta la voce corretta. Il testo della regola resta com'è per decisione del controller: il costo sta nella pagina per l'utente, al punto 14 di «Da decidere tu».
+Seconda passata (verificatore Fable, sola lettura, 16/12/2026, sulle modifiche fatte dopo il commit `e48a0d4`): ha riletto ogni voce delle regole cambiate, cioè le quattro di R-CI-04, le due di R-CI-07, le quattro di R-CI-10 e le quattro di R-CI-13, e i commenti nuovi del frammento. Esito: 14 righe, 13 `ok` e 1 `no`; i tre commenti `ok`. La riga `no` era la voce di R-CI-13 sulla pagina degli eventi: diceva senza condizione che con `pull_request` da un fork i segreti non arrivano e il token è in sola lettura, mentre due copie dicono che è solo il comportamento predefinito (`github/impostazioni-actions-repository.md`, riga 29; `github/workflow-syntax.md`, riga 19). La voce è stata corretta con le parole «per impostazione predefinita», come chiedeva il verificatore, e la riga della tabella porta la voce corretta. Il testo della regola resta com'è per decisione del controller: il costo sta nella pagina per l'utente, al punto 14 di «Cosa hai deciso».
 
 ## Regole e fonti
 
@@ -110,7 +110,7 @@ Otto `ok` e tre `no`. Le tre righe `no` non tolgono nulla dalla skill: l'id esis
 | `scripts/ci/**` | catalogo 2, riga `ci` | catalogo, riga 47 (come nella prima riga). È una convenzione dei progetti, non un percorso fissato da GitHub o da GitLab: il commento del frammento lo dice | ok |
 | `allow_prefixes = [".github/workflows/", ".github/actions/"]` | decisione 3 del piano | decisione 3: i due prefissi sono quelli di `ALLOWABLE_PREFIXES` in `bin/tollgate_core/fragments.py`, con lo stesso valore | ok |
 
-Nessun pattern esce. `.github/actions/**` non è nel catalogo: averlo aggiunto è una scelta nostra, che la pagina per l'utente porta al punto 1 di «Da decidere tu».
+Nessun pattern esce. `.github/actions/**` non è nel catalogo: averlo aggiunto è una scelta nostra, che la pagina per l'utente porta al punto 1 di «Cosa hai deciso».
 
 File che non sono di CI e che i pattern accendono. Sono costi già scritti nelle decisioni del piano, quindi elencati e non `no`; la pagina per l'utente li porta tra i punti da decidere.
 
@@ -145,7 +145,7 @@ Un solo caso prende due verdetti: `write-all` al primo livello lo rifiuta guard 
 
 ## Parti dichiarate «scelta nostra»
 
-Non hanno una fonte e la skill lo dice nella `Fonte:` di ogni regola. Il verificatore non le ha verificate. Stanno nella pagina per l'utente, nella sezione «Da decidere tu» (punto 24, e i punti 12, 13 e 14 per le tre più pesanti):
+Non hanno una fonte e la skill lo dice nella `Fonte:` di ogni regola. Il verificatore non le ha verificate. Stanno nella pagina per l'utente, nella sezione «Cosa hai deciso» (punto 24, e i punti 12, 13 e 14 per le tre più pesanti):
 
 - R-CI-01: che lo scriva il report.
 - R-CI-02: l'estensione a eventi e parole chiave. Il progetto di B, sezione 3.4, non ha una riga per `ci`: è la regola con l'appoggio più debole.
@@ -167,7 +167,7 @@ Non hanno una fonte e la skill lo dice nella `Fonte:` di ogni regola. Il verific
 - R-CI-21: l'elenco delle azioni.
 - L'introduzione della skill: i criteri per riconoscere nel diff un workflow, un'azione, uno script di CI e un dato non fidato.
 - Il frammento: `.github/actions/**` aggiunto al catalogo, e `**/.gitlab-ci.yml` proposto a qualunque profondità.
-- Le precedenze tra profili (la tabella della decisione 5 del piano): costi che la pagina porta in «Da decidere tu».
+- Le precedenze tra profili (la tabella della decisione 5 del piano): costi che la pagina porta in «Cosa hai deciso».
 
 Fatti scritti nelle regole che nessuna copia conferma. Stanno sotto una «scelta nostra», quindi non sono `no`, ma conviene saperlo:
 
@@ -182,7 +182,7 @@ Tre regole che bloccano chiedono a chi rivede qualcosa che il diff da solo non s
 
 Nessuna regola esce: ciascuna ha almeno una voce `ok`, e i numeri restano. Nessun pattern esce.
 
-Due voci sono uscite. La prima è quella di R-CI-04 sul lockfile delle azioni (la riga `no` della tabella). Con lei è uscita dal testo della regola l'eccezione che reggeva: la regola chiede ora lo SHA anche dove c'è il lockfile, e lo dichiara scelta nostra. L'altra strada, tenere l'eccezione con la condizione dell'adesione, chiedeva di rileggere la pagina di GitHub, perché la scheda non dice come si vede quali workflow aderiscono; la pagina per l'utente la porta al punto 12 di «Da decidere tu». Il lockfile resta nominato in «Dove informarsi».
+Due voci sono uscite. La prima è quella di R-CI-04 sul lockfile delle azioni (la riga `no` della tabella). Con lei è uscita dal testo della regola l'eccezione che reggeva: la regola chiede ora lo SHA anche dove c'è il lockfile, e lo dichiara scelta nostra. L'altra strada, tenere l'eccezione con la condizione dell'adesione, chiedeva di rileggere la pagina di GitHub, perché la scheda non dice come si vede quali workflow aderiscono; la pagina per l'utente la porta al punto 12 di «Cosa hai deciso». Il lockfile resta nominato in «Dove informarsi».
 
 La seconda è la voce di R-CI-13 sulla pagina delle merge request di GitLab (sezione «Run pipelines in the parent project»). Alla prima passata era `ok`: non è uscita per un esito `no`, ma perché il testo nuovo della regola parla solo di GitHub. Al suo posto è entrata la voce sulla pagina degli eventi. Due cose che la regola ha smesso di guardare, da sapere: una merge request di GitLab da un fork, per cui resta solo R-CI-17, che è sul report e non blocca; e un job su `pull_request` in un repository privato dove le opzioni mandano ai fork segreti o token in scrittura, che nessuna regola guarda più. Quelle opzioni dal diff non si vedono.
 
