@@ -48,6 +48,16 @@ NOT_ONLY_GUARD = re.compile(r"\b(GitLab|azione|azioni|job)\b")
 FORBIDDEN = ("actionlint", "act", "gitlab-runner", "glab", "docker", "node", "npm", "npx", "pnpm",
              "yarn", "bun", "bunx", "deno")
 COMMAND_SPAN = re.compile(r"`(" + "|".join(map(re.escape, FORBIDDEN)) + r") [^`]*`")
+# Il nome nudo dopo un verbo che chiede di lanciarlo; «non lancia actionlint» è un divieto.
+RUN_REQUEST = re.compile(r"(?<!\bnon )\b(lancia|lanciare|esegui|eseguire|fai partire)\s+`?("
+                         + "|".join(map(re.escape, FORBIDDEN)) + r")\b", re.I)
+# Le tre regole minime del catalogo 4 che restano a `rules-ci`, ognuna riconosciuta da parole che
+# solo la sua riga ha insieme.
+CATALOG_MINIMUMS = {
+    "permessi espliciti e minimi": (r"\bpermessi\b", r"`permissions`", r"\bjob\b"),
+    "azioni fissate a uno SHA": (r"\bSHA\b", r"`uses:`"),
+    "nessun segreto in una PR da fork": (r"\bfork\b", r"\bsegreti\b"),
+}
 
 # Le decisioni 1, 3, 6, 9, 10 e il Task 4, Step 3a, alla lettera.
 PATTERNS = [".github/workflows/**", ".github/actions/**", "**/.gitlab-ci.yml", "scripts/ci/**"]
@@ -207,8 +217,9 @@ class RulesCiTest(unittest.TestCase):
     def test_no_rule_asks_to_run_forbidden_programs(self):
         """Gli agenti di `ci` non lanciano actionlint, act, gitlab-runner, glab, docker né i
         lanciatori di pacchetti (Global Constraints, decisione 9): nessuna riga di comando di
-        quei programmi nella skill."""
+        quei programmi nella skill, né il loro nome dopo «lancia», «esegui», «fai partire»."""
         self.assertEqual(COMMAND_SPAN.findall(skill_text()), [])
+        self.assertEqual(RUN_REQUEST.findall(skill_text()), [])
 
     def test_overlaps_name_approved_rules(self):
         """Ogni regola su segreti, input non fidato, servizi in linea, immagini fissate o
@@ -246,16 +257,18 @@ class RulesCiTest(unittest.TestCase):
 
     def test_rules_cover_catalog_minimums(self):
         """Le tre regole minime del catalogo 4 che restano a `rules-ci`; la quarta
-        (`pull_request_target` con checkout) resta a guard (decisione 17)."""
-        texts = [text for _rid, _b, text, _s, _j in ci_rules()]
-        self.assertTrue(texts, "nessuna regola R-CI-NN")
-        self.assertTrue([t for t in texts if re.search(r"\bpermessi\b", t)],
-                        "nessuna regola sui permessi")
-        self.assertTrue([t for t in texts if re.search(r"\bSHA\b", t)],
-                        "nessuna regola sulle azioni fissate a uno SHA")
-        self.assertTrue([t for t in texts
-                         if re.search(r"\bfork\b", t) and re.search(r"\bsegreti\b", t)],
-                        "nessuna regola sui segreti nelle PR da fork")
+        (`pull_request_target` con checkout) resta a guard (decisione 17). Ognuna è una regola
+        sola, `[blocca]` e giudicata sul diff."""
+        found = ci_rules()
+        self.assertTrue(found, "nessuna regola R-CI-NN")
+        for minimum, needles in CATALOG_MINIMUMS.items():
+            with self.subTest(minimum=minimum):
+                hits = [(rid, blocca, judged) for rid, blocca, text, _s, judged in found
+                        if all(re.search(n, text) for n in needles)]
+                self.assertEqual(len(hits), 1, f"regole trovate: {[h[0] for h in hits]}")
+                (_rid, blocca, judged), = hits
+                self.assertTrue(blocca, "la regola minima non è [blocca]")
+                self.assertEqual(judged, "diff")
 
     def test_fragment_matches_decisions(self):
         data = fragment()

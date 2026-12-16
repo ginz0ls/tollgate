@@ -1334,6 +1334,8 @@ class ProfileBlocksTest(PluginMixin, unittest.TestCase):
                 declared = tomllib.loads(DEFAULT_TOML + got.text).get("profiles", {})
                 self.assertEqual({a: p["paths"] for a, p in declared.items()},
                                  expected.get(name, {}))
+                if name not in expected:
+                    self.assertEqual(got.text, "")
                 self.assertEqual(len([l for l in got.lines if "proposto con" in l]),
                                  len(expected.get(name, {})), got.lines)
 
