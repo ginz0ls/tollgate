@@ -112,7 +112,7 @@ Otto `ok` e tre `no`. Le tre righe `no` non tolgono nulla dalla skill: l'id esis
 
 Nessun pattern esce. `.github/actions/**` non è nel catalogo: averlo aggiunto è una scelta nostra, che la pagina per l'utente porta al punto 1 di «Cosa hai deciso».
 
-File che non sono di CI e che i pattern accendono. Sono costi già scritti nelle decisioni del piano, quindi elencati e non `no`; la pagina per l'utente li porta tra i punti da decidere.
+File che non sono di CI e che i pattern accendono. Sono costi già scritti nelle decisioni del piano, quindi elencati e non `no`; la pagina per l'utente li porta tra i punti che l'utente ha deciso.
 
 - `.github/workflows/**`: un `README.md` accanto a un workflow (K17), un file in una sottocartella che GitHub non usa come workflow (K32), il lockfile delle azioni (K40), un `.css` (K42). Un `README.md` da solo non fa nascere la proposta (K16).
 - `.github/actions/**`: i file di un'azione che non sono CI, per esempio un `Dockerfile`, un `.tsx` o un `.css` (K7, K26, P36).

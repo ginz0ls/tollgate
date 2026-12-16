@@ -364,9 +364,10 @@ REPORT_SECTIONS = ("Regole e fonti", "Pattern dei percorsi", "Parti dichiarate �
 # nel testo della regola, con la voce di nuovo `ok`; oppure l'eccezione tolta, e la voce con lei.
 REMOVED_SOURCE = ("R-CI-04", "workflow-dependency-lockfiles")
 # Il ramo della condizione scatta quando la regola fa valere il lockfile come fissaggio, con
-# qualunque nome (`actions.lock`, «il lockfile delle azioni»), nella stessa frase: un punto seguito
-# da uno spazio la chiude, quello di `actions.lock` no.
-_SAME_SENTENCE = r"(?:[^.]|\.(?!\s))*?"
+# qualunque nome (`actions.lock`, «il lockfile delle azioni»), nella stessa frase: la chiude un punto
+# seguito da uno spazio e da una maiuscola; quello di `actions.lock` e quello di un'abbreviazione
+# («v. sopra») no.
+_SAME_SENTENCE = r"(?:[^.]|\.(?!\s+[A-ZÀ-Ý]))*?"
 LOCKFILE_EXCEPTION = re.compile(rf"(?:lockfile|actions\.lock){_SAME_SENTENCE}vale come fissat"
                                 rf"|vale come fissat{_SAME_SENTENCE}(?:lockfile|actions\.lock)")
 LOCKFILE_CONDITION = re.compile(r"\baderisc[eo]\b")
@@ -436,6 +437,8 @@ GUARD_LIMIT = "guard non guarda le azioni, `.gitlab-ci.yml` né `scripts/ci/`"
 CI_COMMANDS_TITLE = "I comandi che muovono la CI chiedono il permesso"
 EVERY_COMMAND = re.compile(r"\bogni comando\b(?! di `glab`)", re.I)
 NOT_STOPPED = ("`gh pr comment`", "push")
+# Una promessa più larga del codice su `gh api` (rilievo I2 della revisione del Task 6).
+NOT_A_READ = re.compile(r"che non (sono|è) una lettura", re.I)
 # Il `dod` dato come esempio (decisione 9).
 DOD_EXAMPLE = ('commands = { actionlint = "actionlint" }', 'dod = ["actionlint"]')
 # Le negazioni della decisione 4, da tenere in un blocco scritto a mano.
@@ -726,10 +729,14 @@ class RulesCiPageTest(unittest.TestCase):
         """La sezione sui comandi che muovono la CI non dice che tollgate ferma «ogni comando»
         (tranne `glab`, fermato per intero: decisione 19), e dice che un commento (`gh pr
         comment`) e il push possono far partire un workflow senza chiedere il permesso (rilievo I1
-        della revisione del Task 5)."""
+        della revisione del Task 5). Per `gh api` non promette di fermare ogni chiamata «che non
+        è una lettura»: il codice riconosce solo alcune forme di scrittura (rilievo I2 della
+        revisione del Task 6)."""
         text = normal(section(PAGE, CI_COMMANDS_TITLE))
         self.assertIsNone(EVERY_COMMAND.search(text),
                           "la sezione promette che tollgate ferma ogni comando")
+        self.assertIsNone(NOT_A_READ.search(text),
+                          "la sezione promette di fermare ogni chiamata di `gh api` in scrittura")
         for needle in NOT_STOPPED:
             with self.subTest(needle=needle):
                 self.assertTrue(needle in text, "manca che cosa il permesso non copre")
@@ -840,7 +847,7 @@ class RulesCiPageTest(unittest.TestCase):
         text = PAGE.read_text(encoding="utf-8")
         self.assertFalse("\n## Come rispondere" in text, "resta la sezione «Come rispondere»")
         self.assertFalse("**Rinvio.**" in text, "resta il rinvio")
-        self.assertFalse(re.search(r"finché non (le )?approvi|dopo che avrai approvato", text),
+        self.assertFalse(re.search(r"[Ff]inché non (le )?approvi|[Dd]opo che avrai approvato", text),
                          "la pagina chiede ancora di approvare")
         self.assertFalse(re.search(r"devi decidere|[Ss]e hai poco tempo|se non dici altro",
                                    text), "la pagina chiede ancora di decidere")
@@ -863,8 +870,8 @@ class RulesCiPageTest(unittest.TestCase):
                 self.assertTrue("Costo: " in item, "il punto non ha il suo «Costo:»")
                 found = re.findall(r"^\s+Proposta: (.+)$", item, re.M)
                 self.assertEqual(len(found), 1, "il punto non ha una sola proposta")
-                self.assertTrue(normal(found[0]) == proposal,
-                                "il testo della proposta non è quello approvato")
+                self.assertEqual(normal(found[0]), proposal,
+                                 "il testo della proposta non è quello approvato")
                 self.assertEqual(len(re.findall(r"^\s+Hai approvato la proposta\.$", item,
                                                 re.M)), 1,
                                  "il punto non dice che la proposta è stata approvata")
