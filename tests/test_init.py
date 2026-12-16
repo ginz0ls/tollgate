@@ -1313,7 +1313,9 @@ class ProfileBlocksTest(PluginMixin, unittest.TestCase):
     def test_real_trees_light_no_profile(self):
         """I frammenti veri, con una skill finta approvata ciascuno, non accendono nessun profilo
         sull'albero che i test di init spingono né su quello installato (`bin/` copiato in
-        `.github/tollgate/`)."""
+        `.github/tollgate/`). C3, decisione 5: l'albero «file spinti dalla CLI» ha
+        `.github/workflows/ci.yml`, che accende `ci` con la negazione dei workflow di tollgate;
+        gli altri tre restano senza profilo."""
         real = fragments.load(ROOT)
         if not real:
             self.skipTest("templates/profiles/ non ha ancora frammenti: il test si attiva "
@@ -1325,11 +1327,15 @@ class ProfileBlocksTest(PluginMixin, unittest.TestCase):
         trees = {"push": {*DEFAULT_FILES, "tollgate.toml"}, "file spinti dalla CLI": cli_pushed,
                  "installato": set(installed),
                  "installato + proposta": {*installed, *(f"{FOLDER}/files/{p}" for p in installed)}}
+        expected = {"file spinti dalla CLI": {"ci": [".github/workflows/**", NW]}}
         for name, paths in trees.items():
             with self.subTest(name):
                 got = init.profile_blocks({p: 1 for p in paths}, DEFAULT_TOML, root)
-                self.assertEqual(got.text, "")
-                self.assertFalse([l for l in got.lines if "proposto con" in l], got.lines)
+                declared = tomllib.loads(DEFAULT_TOML + got.text).get("profiles", {})
+                self.assertEqual({a: p["paths"] for a, p in declared.items()},
+                                 expected.get(name, {}))
+                self.assertEqual(len([l for l in got.lines if "proposto con" in l]),
+                                 len(expected.get(name, {})), got.lines)
 
 
 FRAGMENT_XP = """[profile]
@@ -1501,6 +1507,14 @@ class TollgateFilesTest(FragmentRootMixin, unittest.TestCase):
                 if l.startswith("profilo x: proposto")]
         self.assertEqual(line, ['profilo x: proposto con paths = [".github/workflows/**", '
                                 f'"{NW}"]; lo accendono 1 file: .github/workflows/ci.yml'])
+        # Minore n1 del Task 2: il filtro dei candidati scarta il file di tollgate anche quando
+        # il frammento ammette il suo prefisso, così la riga «lo accendono» non lo conta.
+        got = self.blocks(["config/a.yml", ".github/actions/tollgate-x/action.yml"], self.root(
+            fragment='[profile]\npaths = ["**/*.yml"]\n[detect]\n'
+                     'allow_prefixes = [".github/workflows/", ".github/actions/"]\n'))
+        self.assertEqual(self.paths(got), ["**/*.yml", NW])
+        (line,) = [l for l in got.lines if l.startswith("profilo x: proposto")]
+        self.assertTrue(line.endswith("lo accendono 1 file: config/a.yml"), line)
 
     def test_detected_tollgate_file_is_not_proposed(self):
         fragment = FRAGMENT_XW + 'content = ["import x_sdk"]\n'
@@ -1735,10 +1749,14 @@ class FrontendPrecedenceTest(unittest.TestCase):
                    {"web/functions/api.ts": "frontend"})
 
     def test_real_precedence_p36(self):
+        # C3, decisione 5: `ci` vede `.github/actions/` (`allow_prefixes`) e lo propone con la
+        # negazione delle azioni di tollgate; a runtime `.github/actions/a/index.css` va a `ci`
+        # (due segmenti contro nessuno). `.github/tollgate/x.css` resta a `frontend`.
         files = ["src/main.tsx", "src/a.css", ".claude/skills/x/template.tsx",
                  ".github/tollgate/x.css", ".github/actions/a/index.css",
                  "docs/superpowers/tollgate-init/files/x.tsx"]
-        self.check(files, {"frontend": ["**/*.css", "**/*.tsx"]}, {f: "frontend" for f in files})
+        self.check(files, {"frontend": ["**/*.css", "**/*.tsx"], "ci": [".github/actions/**", NA]},
+                   {**{f: "frontend" for f in files}, ".github/actions/a/index.css": "ci"})
 
     def test_real_precedence_p37(self):
         """A parità di segmenti vince il primo blocco dichiarato; in una sola corsa `init` li scrive
@@ -2265,11 +2283,14 @@ class SecurityPrecedenceTest(unittest.TestCase):
                    {"docs/security/policy.md": "security", "docs/security/check.py": "security"})
 
     def test_real_precedence_s25(self):
+        # C3, decisione 5: `.github/workflows/security/a.yml` era senza profilo; ora accende `ci`
+        # (`.github/workflows/**` con la negazione dei workflow di tollgate). `security` non
+        # vede `.github/workflows/`.
         self.check(
             [".github/tollgate/bin/auth/x.py", ".github/workflows/security/a.yml",
              ".claude/auth/x.md", "src/main.py"],
-            {},
-            {".github/tollgate/bin/auth/x.py": None, ".github/workflows/security/a.yml": None,
+            {"ci": [".github/workflows/**", NW]},
+            {".github/tollgate/bin/auth/x.py": None, ".github/workflows/security/a.yml": "ci",
              ".claude/auth/x.md": None, "src/main.py": None})
 
     def test_real_precedence_s26(self):
@@ -2367,9 +2388,11 @@ class SecurityPrecedenceTest(unittest.TestCase):
             detected={"security": ["supabase/functions/login/index.ts"]})
 
     def test_real_precedence_s44(self):
+        # C3, decisione 5: `.github/workflows/security.yml` accende `ci`, non `security`.
         self.check([".github/workflows/security.yml", ".github/security/policy.yml", "src/a.py"],
-                   {"security": [".github/security/**"]},
-                   {".github/security/policy.yml": "security"})
+                   {"security": [".github/security/**"], "ci": [".github/workflows/**", NW]},
+                   {".github/security/policy.yml": "security",
+                    ".github/workflows/security.yml": "ci", "src/a.py": None})
 
     def test_real_precedence_s45(self):
         self.check(["proxy.ts", "app/page.tsx"],
@@ -2580,6 +2603,240 @@ class SecurityPrecedenceTest(unittest.TestCase):
                           detected=detected)
 
 
+WF, AC, SC = ".github/workflows/**", ".github/actions/**", "scripts/ci/**"
+# C3, decisione 5: i blocchi scritti a mano, senza le negazioni dei file di tollgate (K36-K39).
+CI_MANUAL_TOML = (DEFAULT_TOML + f'[profiles.ci]\npaths = ["{WF}", "{AC}"]\n'
+                  '[profiles.infra]\npaths = ["**/*.yml"]\n')
+
+
+class CiPrecedenceTest(unittest.TestCase):
+    """La tabella delle precedenze di `ci` (C3, decisione 5), con i frammenti veri: stessa forma
+    di `FrontendPrecedenceTest` (la `Proposta` di `init` per ogni profilo e il `Runtime` di
+    `vertical_for`, su ogni file del caso). `detected` è ciò che il rilevamento per contenuto
+    trova: lo dà il test (K13, K31). Dove la tabella scrive gli «Attivi», `check_active`
+    controlla `active_profiles` del file con i blocchi proposti. K36-K39 sono blocchi scritti a
+    mano senza negazioni: solo runtime e attivi, che non cambiano con C3. In tabella `NW` è
+    `!.github/workflows/tollgate-*.yml` e `NA` è `!.github/actions/tollgate-*/**`."""
+
+    check = FrontendPrecedenceTest.check
+    check_active = SecurityPrecedenceTest.check_active
+
+    def test_real_precedence_k1(self):
+        self.check([".github/workflows/ci.yml"], {"ci": [WF, NW]},
+                   {".github/workflows/ci.yml": "ci"})
+
+    def test_real_precedence_k2(self):
+        files = [".github/workflows/ci.yml", ".github/workflows/tollgate-guard.yml"]
+        # `vertical_for` ignora le negazioni: il file di tollgate va a `ci`, ma è protetto.
+        self.check(files, {"ci": [WF, NW]}, {f: "ci" for f in files})
+        self.check_active(files, {".github/workflows/tollgate-guard.yml": []})
+
+    def test_real_precedence_k3(self):
+        files = [".github/workflows/tollgate-guard.yml", ".github/workflows/tollgate-run.yml"]
+        self.check(files, {}, {f: None for f in files})
+
+    def test_real_precedence_k4(self):
+        # `.yaml`: non è un file di tollgate, resta del progetto.
+        self.check([".github/workflows/tollgate-extra.yaml"], {"ci": [WF, NW]},
+                   {".github/workflows/tollgate-extra.yaml": "ci"})
+
+    def test_real_precedence_k5(self):
+        self.check([".github/actions/setup/action.yml"], {"ci": [AC, NA]},
+                   {".github/actions/setup/action.yml": "ci"})
+
+    def test_real_precedence_k6(self):
+        self.check([".github/actions/tollgate-x/action.yml"], {},
+                   {".github/actions/tollgate-x/action.yml": None})
+
+    def test_real_precedence_k7(self):
+        # Il `Dockerfile` non accende `infra`: è sotto un prefisso che `infra` non ammette.
+        files = [".github/actions/build/action.yml", ".github/actions/build/Dockerfile"]
+        self.check(files, {"ci": [AC, NA]}, {f: "ci" for f in files})
+        self.check_active(files, {".github/actions/build/Dockerfile": ["ci"]})
+
+    def test_real_precedence_k8(self):
+        self.check([".gitlab-ci.yml"], {"ci": ["/.gitlab-ci.yml"]}, {".gitlab-ci.yml": "ci"})
+
+    def test_real_precedence_k9(self):
+        path = "services/api/.gitlab-ci.yml"
+        self.check([path], {"ci": [path]}, {path: "ci"})
+
+    def test_real_precedence_k10(self):
+        self.check(["scripts/ci/deploy.sh"], {"ci": [SC]}, {"scripts/ci/deploy.sh": "ci"})
+
+    def test_real_precedence_k11(self):
+        self.check(["scripts/build.sh"], {}, {"scripts/build.sh": None})
+
+    def test_real_precedence_k12(self):
+        path = "scripts/ci/routes/x.ts"
+        # Tre segmenti contro due: vince `backend`.
+        self.check([path], {"ci": [SC], "backend": ["scripts/ci/routes/**"]}, {path: "backend"})
+        self.check_active([path], {path: ["backend", "ci"]})
+
+    def test_real_precedence_k13(self):
+        path = "scripts/ci/review.py"
+        detected = {"ai": [path]}
+        self.check([path], {"ci": [SC], "ai": [path]}, {path: "ai"}, detected=detected)
+        self.check_active([path], {path: ["ai", "ci"]}, detected=detected)
+
+    def test_real_precedence_k14(self):
+        path = "scripts/ci/seed.sql"
+        self.check([path], {"ci": [SC], "database": ["**/*.sql"]}, {path: "ci"})
+        self.check_active([path], {path: ["ci", "database"]})
+
+    def test_real_precedence_k15(self):
+        path = "scripts/ci/security/scan.sh"
+        self.check([path], {"ci": [SC], "security": ["scripts/ci/security/**"]},
+                   {path: "security"})
+        self.check_active([path], {path: ["ci", "security"]})
+
+    def test_real_precedence_k16(self):
+        # Un documento non accende le forme a cartella.
+        self.check([".github/workflows/README.md"], {}, {".github/workflows/README.md": None})
+
+    def test_real_precedence_k17(self):
+        files = [".github/workflows/ci.yml", ".github/workflows/README.md"]
+        self.check(files, {"ci": [WF, NW]}, {f: "ci" for f in files})
+
+    def test_real_precedence_k18(self):
+        files = [".github/dependabot.yml", ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/bug.md"]
+        self.check(files, {}, {f: None for f in files})
+
+    def test_real_precedence_k19(self):
+        files = [".github/tollgate/bin/x.py", ".claude/workflows/x.yml",
+                 f"{FOLDER}/files/.github/workflows/ci.yml"]
+        self.check(files, {}, {f: None for f in files})
+
+    def test_real_precedence_k20(self):
+        # `root_path` è ancorato: GitHub non legge i workflow annidati.
+        self.check(["apps/web/.github/workflows/ci.yml"], {},
+                   {"apps/web/.github/workflows/ci.yml": None})
+
+    def test_real_precedence_k21(self):
+        self.check(["infra/ci/pipeline.yml", ".github/workflows/deploy.yml"],
+                   {"infra": ["/infra/**"], "ci": [WF, NW]},
+                   {"infra/ci/pipeline.yml": "infra", ".github/workflows/deploy.yml": "ci"})
+
+    def test_real_precedence_k22(self):
+        files = ["src/ci/x.py", "ci/build.sh", ".gitlab/ci/build.yml"]
+        self.check(files, {}, {f: None for f in files})
+
+    def test_real_precedence_k23(self):
+        # `security` non vede il prefisso `.github/actions/`.
+        self.check([".github/actions/auth/action.yml"], {"ci": [AC, NA]},
+                   {".github/actions/auth/action.yml": "ci"})
+
+    def test_real_precedence_k24(self):
+        self.check([".github/workflows/security.yml", "src/auth/x.ts"],
+                   {"ci": [WF, NW], "security": ["src/auth/**"]},
+                   {".github/workflows/security.yml": "ci", "src/auth/x.ts": "security"})
+
+    def test_real_precedence_k25(self):
+        path = "scripts/ci/middleware.ts"
+        self.check([path], {"ci": [SC], "security": [path]}, {path: "security"})
+        self.check_active([path], {path: ["ci", "security"]})
+
+    def test_real_precedence_k26(self):
+        self.check([".github/actions/ui/index.tsx"], {"ci": [AC, NA]},
+                   {".github/actions/ui/index.tsx": "ci"})
+
+    def test_real_precedence_k27(self):
+        # Un repository che è un'azione: `action.yml` alla radice non è sotto `.github/actions/`.
+        files = ["action.yml", "src/index.js"]
+        self.check(files, {}, {f: None for f in files})
+
+    def test_real_precedence_k28(self):
+        path = "scripts/ci/Dockerfile"
+        self.check([path], {"ci": [SC], "infra": [path]}, {path: "infra"})
+        self.check_active([path], {path: ["ci", "infra"]})
+
+    def test_real_precedence_k29(self):
+        self.check(["scripts/ci/test_build.py"], {"ci": [SC]}, {"scripts/ci/test_build.py": "ci"})
+
+    def test_real_precedence_k30(self):
+        path = "scripts/ci/agents/run.py"
+        self.check([path], {"ci": [SC], "ai": ["scripts/ci/agents/**"]}, {path: "ai"})
+        self.check_active([path], {path: ["ai", "ci"]})
+
+    def test_real_precedence_k31(self):
+        # `keep_paths`: il file trovato da `backend` tiene acceso anche `ci`.
+        path = "scripts/ci/api.ts"
+        detected = {"backend": [path]}
+        self.check([path], {"ci": [SC], "backend": [path]}, {path: "backend"}, detected=detected)
+        self.check_active([path], {path: ["backend", "ci"]}, detected=detected)
+
+    def test_real_precedence_k32(self):
+        files = [".github/workflows/ci.yml", ".github/workflows/sub/notes.yml"]
+        self.check(files, {"ci": [WF, NW]}, {f: "ci" for f in files})
+
+    def test_real_precedence_k33(self):
+        self.check(["supabase/functions/ci/index.ts", "scripts/ci/x.sh"],
+                   {"database": ["/supabase/**"], "ci": [SC]},
+                   {"supabase/functions/ci/index.ts": "database", "scripts/ci/x.sh": "ci"})
+
+    def test_real_precedence_k34(self):
+        path = "scripts/ci/components/Badge.tsx"
+        self.check([path], {"ci": [SC], "frontend": ["scripts/ci/components/**"]},
+                   {path: "frontend"})
+
+    def test_real_precedence_k35(self):
+        self.check(["scripts/ci/x.tsx"], {"ci": [SC], "frontend": ["**/*.tsx"]},
+                   {"scripts/ci/x.tsx": "ci"})
+
+    def manual(self, path, runtime, active):
+        declared = tomllib.loads(CI_MANUAL_TOML)["profiles"]
+        self.assertEqual(profiles.vertical_for(path, declared), runtime, "Runtime")
+        self.assertEqual(sorted(profiles.active_profiles([path], declared, [])), active,
+                         "Attivi")
+
+    def test_real_precedence_k36_manual_blocks(self):
+        # Decisione 4: nessun effetto sul PR di aggiornamento (comandi di `ci` vuoti).
+        self.manual(".github/workflows/tollgate-guard.yml", "ci", ["ci", "infra"])
+
+    def test_real_precedence_k37_manual_blocks(self):
+        self.manual(".github/actions/tollgate-x/action.yml", "ci", ["ci", "infra"])
+
+    def test_real_precedence_k38_manual_blocks(self):
+        self.manual(".github/workflows/deploy.yml", "ci", ["ci", "infra"])
+
+    def test_real_precedence_k39_manual_blocks(self):
+        self.manual("tollgate.toml", None, [])
+
+    def test_real_precedence_k40(self):
+        files = [".github/workflows/ci.yml", ".github/workflows/actions.lock"]
+        self.check(files, {"ci": [WF, NW]}, {f: "ci" for f in files})
+
+    def test_real_precedence_k41(self):
+        # Il percorso esatto del `.gitlab-ci.yml` vince contro la cartella di `infra`.
+        self.check(["infra/main.tf", "infra/.gitlab-ci.yml"],
+                   {"infra": ["/infra/**"], "ci": ["infra/.gitlab-ci.yml"]},
+                   {"infra/main.tf": "infra", "infra/.gitlab-ci.yml": "ci"})
+        self.check_active(["infra/main.tf", "infra/.gitlab-ci.yml"],
+                          {"infra/.gitlab-ci.yml": ["ci", "infra"]})
+
+    def test_real_precedence_k42(self):
+        files = ["src/a.css", ".github/workflows/x.css"]
+        self.check(files, {"frontend": ["**/*.css"], "ci": [WF, NW]},
+                   {"src/a.css": "frontend", ".github/workflows/x.css": "ci"})
+        self.check_active(files, {".github/workflows/x.css": ["ci", "frontend"]})
+
+    def test_real_proposed_block_ignores_tollgate_files(self):
+        """Decisione 5, sotto la tabella: con il blocco proposto su un albero con workflow,
+        azioni e `scripts/ci/`, i file di tollgate (il PR di `init --update`) non accendono
+        nessun profilo, uno per uno e tutti insieme; la proposta ha i percorsi ordinati, poi le
+        negazioni nell'ordine di `TOLLGATE_FILES`."""
+        files = [".github/workflows/ci.yml", ".github/actions/setup/action.yml",
+                 "scripts/ci/x.sh", *TOLLGATE_TREE]
+        got = init.profile_blocks({f: 10 for f in files}, DEFAULT_TOML,
+                                  _real_fragments_root(self))
+        declared = tomllib.loads(DEFAULT_TOML + got.text)["profiles"]
+        self.assertEqual(declared["ci"]["paths"], [AC, WF, SC, NW, NA])
+        for f in TOLLGATE_TREE:
+            with self.subTest(f=f):
+                self.assertEqual(profiles.active_profiles([f], declared, []), [])
+        self.assertEqual(profiles.active_profiles(TOLLGATE_TREE, declared, []), [])
+
+
 class DatabaseAgentsProposeTest(unittest.TestCase):
     """Decisione 10 di B7: `init` propone `final_specialist` solo se `agents/final-database.md`
     esiste nel plugin (`_agent_exists`); con i file veri del plugin c'è."""
@@ -2686,8 +2943,9 @@ class ProfilesProposeTest(PluginMixin, InitCase):
         self.assertEqual(got.code, init.OK, got.lines)
         self.assertFalse([l for l in got.lines if l.startswith("profilo x")], got.lines)
         self.assertNotIn("# profilo x da", "\n".join(got.lines))
-        if (self.folder / "files" / "tollgate.toml").exists():
-            self.assertEqual(self.toml().count("[profiles.x]"), 1)
+        # Minore n3 del Task 2: senza deriva non c'è niente da aggiornare, quindi nessuna copia
+        # di `tollgate.toml` nella cartella della proposta.
+        self.assertFalse((self.folder / "files" / "tollgate.toml").exists(), got.lines)
 
     def test_readme_lists_proposed_profiles(self):
         self.make(UNSET)

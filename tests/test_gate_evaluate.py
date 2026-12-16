@@ -1,14 +1,17 @@
 import dataclasses
 import io
 import sys
+import tomllib
 import unittest
 from unittest import mock
 
 from tests.flowkit import PLAN, plan_text, spec_text
 from tests.gatekit import BRANCH, DEFAULT_IDS, GATE_TOML, ISSUE, GateLab
 from tests.helpers import git
-from tests.hookkit import DEFAULT_FILES
+from tests.hookkit import DEFAULT_FILES, DEFAULT_TOML
+from tests.test_init import _real_fragments_root
 from tollgate_analysis import approvals, profiles as profmod, waivers
+from tollgate_flow import init
 from tollgate_gate import attention, evaluate as evaluate_module
 from tollgate_gate.evaluate import base_path, tollgate_files_changed, tollgate_files_in_work
 from tollgate_gate.model import (BASE_FROM_RUN, LOCAL, CommandResult, Evaluation, IssueFacts,
@@ -1284,6 +1287,16 @@ class TollgateFilesTest(LabCase):
         self.assertEqual(tollgate_files_in_work(changes), ["tollgate.toml"])
         self.assertEqual(tollgate_files_in_work([]), [])
 
+    def test_real_ci_block_is_the_init_proposal(self):
+        # Minore n4 del Task 2 (C3, Task 4): `CI_BLOCK_TOML` è il blocco che `init` propone con il
+        # frammento vero di `ci`, per un workflow e un'azione del progetto.
+        files = [".github/workflows/ci.yml", ".github/actions/x/action.yml"]
+        got = init.profile_blocks({f: 10 for f in files}, DEFAULT_TOML,
+                                  _real_fragments_root(self, areas={"ci"}))
+        proposed = tomllib.loads(DEFAULT_TOML + got.text)["profiles"]["ci"]
+        written = tomllib.loads(CI_BLOCK_TOML)["profiles"]["ci"]
+        self.assertEqual(written["paths"], proposed["paths"])
+        self.assertEqual(written["min_level"], proposed["min_level"])
 
     def test_proposed_block_activates_nothing_on_update_pr(self):
         # C3, decisione 4: con il blocco `ci` che `init` propone (con le negazioni), il PR di

@@ -1,0 +1,58 @@
+# Frammento del profilo `ci`: i workflow di GitHub Actions, le azioni scritte nel progetto, i file
+# `.gitlab-ci.yml` e gli script sotto `scripts/ci/`. `init` lo completa con `rules` e
+# `blocking_rules`, che calcola dalle righe `R-CI-NN` di skills/rules-ci/SKILL.md. Il profilo si
+# propone solo dopo l'approvazione di quella skill (campo `approved`). Il profilo si riconosce dal
+# percorso, non dal contenuto (decisione 6 del piano di C3): nessun `content`. I file di tollgate
+# (`tollgate-*.yml` in `.github/workflows/`, le azioni `tollgate-*` in `.github/actions/`) non
+# fanno mai nascere la proposta, e la proposta porta le loro negazioni in coda. Restano fuori i
+# workflow annidati (GitHub non li legge), i file che `.gitlab-ci.yml` include da altre cartelle,
+# `ci/` alla radice, `.circleci/`, `Jenkinsfile`, `azure-pipelines.yml`,
+# `bitbucket-pipelines.yml`, gli altri file di `.github/` e un `action.yml` alla radice di un
+# repository che è un'azione: si aggiungono a mano a `[profiles.ci] paths`.
+
+[profile]
+kind = "vertical"
+# Un cambio alla CI decide cosa gira con il token e i segreti del repository: il lavoro sale a L2
+# (catalogo 2, riga `ci`).
+min_level = "L2"
+paths = [
+  # I workflow stanno in `.github/workflows` alla radice, con estensione `.yml` o `.yaml`; le
+  # sottocartelle non sono lette
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). Il
+  # pattern è del catalogo 2, riga `ci`; `init` vede la cartella grazie ad `allow_prefixes`.
+  ".github/workflows/**",
+  # Le azioni del progetto (`action.yml` o `action.yaml`), nella cartella che GitHub consiglia
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax): non sono
+  # nel catalogo, entrano perché girano nello stesso job del workflow che le chiama, con lo stesso
+  # token (decisione 1 del piano di C3).
+  ".github/actions/**",
+  # Il file della pipeline di GitLab, alla radice per impostazione predefinita
+  # (https://docs.gitlab.com/ci/pipelines/settings/); il pattern è del catalogo 2, riga `ci`. A
+  # qualunque profondità: `init` scrive il percorso esatto trovato (decisione 1 del piano di C3).
+  "**/.gitlab-ci.yml",
+  # Gli script della CI sotto `scripts/ci/` alla radice (catalogo 2, riga `ci`): è una
+  # convenzione di alcuni progetti, non un percorso fissato da GitHub o da GitLab.
+  "scripts/ci/**",
+]
+# Vuoti di proposito: `rules-ci` la precaricano gli agenti dell'area; actionlint (catalogo 2.3)
+# non c'è dappertutto e un `dod` scritto da `init` fallirebbe dove manca: l'utente lo aggiunge a
+# mano (decisione 9 del piano di C3).
+skills = []
+reviewer_skills = []
+commands = {}
+dod = []
+agent = "tollgate:implementer-ci"
+reviewer = "tollgate:reviewer-ci"
+# Lo specialista della revisione finale è lo stesso di `security` (catalogo 2.1), e la lista di
+# controllo che `finalreview` mette nel suo brief e in quello del revisore generale.
+final_specialist = "tollgate:final-security"
+checklist = "workflow e CI: cosa ottiene dal cambio chi apre una PR, un'issue o un commento; permessi in scrittura solo nel job che li usa; azioni di terzi fissate a uno SHA; nessun dato non fidato dentro run; nessun passo di verifica spento o reso facoltativo"
+
+[detect]
+# `init` scarta `.github/workflows/` e `.github/actions/` per tutti i frammenti; questo li vede
+# (decisione 3 del piano di C3). `.claude/`, `.github/tollgate/` e la cartella della proposta
+# restano fuori anche per lui.
+allow_prefixes = [".github/workflows/", ".github/actions/"]
+# Un file sotto `scripts/ci/` trovato per contenuto da un altro profilo (`backend`, `ai`) tiene
+# acceso anche `ci` (decisione 6 del piano di C3).
+keep_paths = true

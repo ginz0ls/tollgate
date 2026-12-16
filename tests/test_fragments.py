@@ -355,6 +355,20 @@ class RealFragmentsTest(unittest.TestCase):
         self.assertEqual(found["security"].exclude, ("supabase/",))
         self.assertTrue(found["security"].keep_paths)
         self.assertEqual(found["security"].patterns[1], fragments.Pattern("name", "middleware.*"))
+        # C3: `ci` si riconosce dal percorso (decisione 6), vede i due prefissi di GitHub
+        # (decisione 3) e tiene i suoi percorsi anche per i file trovati da altri (decisione 6).
+        self.assertIn("ci", found)
+        self.assertEqual(found["ci"].profile["agent"], "tollgate:implementer-ci")
+        self.assertEqual(found["ci"].profile["final_specialist"], "tollgate:final-security")
+        self.assertFalse(found["ci"].detect)
+        self.assertEqual(found["ci"].exclude, ())
+        self.assertTrue(found["ci"].keep_paths)
+        self.assertEqual(found["ci"].allow_prefixes, fragments.ALLOWABLE_PREFIXES)
+        self.assertEqual(found["ci"].patterns[0],
+                         fragments.Pattern("root_path", ".github/workflows"))
+        for area in ("ai", "infra", "backend", "frontend", "database", "security"):
+            with self.subTest(area=area):
+                self.assertEqual(found[area].allow_prefixes, ())
         for area in ("ai", "infra", "backend", "frontend", "database"):
             with self.subTest(area=area):
                 self.assertFalse(found[area].keep_paths)
