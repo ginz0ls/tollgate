@@ -77,8 +77,8 @@ Seconda passata (verificatore Fable, sola lettura, 16/12/2026, sulle modifiche f
 | R-CI-19 | `ci-cd-and-automation` di agent-skills 0.6.9 (MIT), sezione «Red Flags» (i fallimenti della CI ignorati o messi a tacere) | `agent-skills/ci-cd-and-automation/SKILL.md`, riga 373: «CI failures ignored or silenced» | ok |
 | R-CI-20 | catalogo 2.3 (riga `ci`: validazione dei workflow, per esempio actionlint) | catalogo, riga 98: «validazione dei workflow (per esempio `actionlint`)» | ok |
 | R-CI-20 | https://github.com/rhysd/actionlint/blob/v1.7.12/docs/usage.md (sezione «Exit status»: 0 senza problemi, 1 con problemi) | `gitlab-actionlint-checkout/actionlint-usage.md`, riga 12: «`0`: il comando è andato a buon fine e non ha trovato problemi» (riga 13 per `1`) | ok |
-| R-CI-20 | spec del nucleo, sezione 8.5 (gli effetti esterni sono negati finché l'utente non li approva) | spec del nucleo, righe 1137-1138: «1. veto, con un identificativo;» seguito da «2. `/tollgate:approve effect <id>`» (riga 1075: `gh` in scrittura tra gli effetti) | ok |
-| R-CI-21 | spec del nucleo, sezione 8.5 (gli effetti esterni sono negati finché l'utente non li approva) | spec del nucleo, righe 1137-1138: «1. veto, con un identificativo;» seguito da «2. `/tollgate:approve effect <id>`» (riga 1075: `gh` in scrittura tra gli effetti) | ok |
+| R-CI-20 | spec del nucleo, sezione 8.5 (gli effetti esterni sono negati finché l'utente non li approva) | spec del nucleo, righe 1138-1139: «1. veto, con un identificativo;» seguito da «2. `/tollgate:approve effect <id>`» (riga 1075: `gh` in scrittura tra gli effetti) | ok |
+| R-CI-21 | spec del nucleo, sezione 8.5 (gli effetti esterni sono negati finché l'utente non li approva) | spec del nucleo, righe 1138-1139: «1. veto, con un identificativo;» seguito da «2. `/tollgate:approve effect <id>`» (riga 1075: `gh` in scrittura tra gli effetti) | ok |
 
 ## Sovrapposizioni
 
