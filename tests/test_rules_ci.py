@@ -1,5 +1,6 @@
 """La skill `rules-ci` (C3, Task 4): la bozza delle regole del profilo `ci`, ognuna con la sua
-fonte, e il frammento `templates/profiles/ci.toml`. `rules()` è quella di `test_rules_ai`."""
+fonte, e il frammento `templates/profiles/ci.toml`; il rapporto delle fonti e la pagina per
+l'utente (Task 5). `rules()` è quella di `test_rules_ai`."""
 import getpass
 import re
 import socket
@@ -8,11 +9,15 @@ import unittest
 
 from tests.helpers import ROOT, git
 from tests.test_rules_ai import JUDGED, frontmatter, rules
+from tests.test_rules_security import NUMBERS, as_number, choice_points, normal, voci
 from tollgate_analysis import research
 from tollgate_core import fragments
 
 SKILL = ROOT / "skills" / "rules-ci" / "SKILL.md"
 FRAGMENT = ROOT / "templates" / "profiles" / "ci.toml"
+PAGE = ROOT / "docs" / "profili" / "ci.md"
+SOURCES = ROOT / "docs" / "profili" / "verifiche" / "ci-fonti.md"
+ID = re.compile(r"R-CI-\d{2}")
 AREA = "ci"
 # La forma delle `description` delle altre skill di area.
 DESCRIPTION_END = "le caricano in automatico gli agenti dell'area ci, non serve invocarla."
@@ -48,8 +53,10 @@ NOT_ONLY_GUARD = re.compile(r"\b(GitLab|azione|azioni|job)\b")
 FORBIDDEN = ("actionlint", "act", "gitlab-runner", "glab", "docker", "node", "npm", "npx", "pnpm",
              "yarn", "bun", "bunx", "deno")
 COMMAND_SPAN = re.compile(r"`(" + "|".join(map(re.escape, FORBIDDEN)) + r") [^`]*`")
-# Il nome nudo dopo un verbo che chiede di lanciarlo; «non lancia actionlint» è un divieto.
-RUN_REQUEST = re.compile(r"(?<!\bnon )\b(lancia|lanciare|esegui|eseguire|fai partire)\s+`?("
+# Il nome nudo dopo un verbo che chiede di lanciarlo (anche in terza persona: le regole sono
+# scritte così); «non lancia actionlint» è un divieto.
+RUN_REQUEST = re.compile(r"(?<!\bnon )\b(lancia|lanciare|lanciano|esegui|eseguire|esegue|"
+                         r"eseguono|avvia|avviare|fai partire)\s+`?("
                          + "|".join(map(re.escape, FORBIDDEN)) + r")\b", re.I)
 # Le tre regole minime del catalogo 4 che restano a `rules-ci`, ognuna riconosciuta da parole che
 # solo la sua riga ha insieme.
@@ -217,7 +224,8 @@ class RulesCiTest(unittest.TestCase):
     def test_no_rule_asks_to_run_forbidden_programs(self):
         """Gli agenti di `ci` non lanciano actionlint, act, gitlab-runner, glab, docker né i
         lanciatori di pacchetti (Global Constraints, decisione 9): nessuna riga di comando di
-        quei programmi nella skill, né il loro nome dopo «lancia», «esegui», «fai partire»."""
+        quei programmi nella skill, né il loro nome dopo «lancia», «esegue», «avvia», «fai
+        partire» e le altre forme di `RUN_REQUEST`."""
         self.assertEqual(COMMAND_SPAN.findall(skill_text()), [])
         self.assertEqual(RUN_REQUEST.findall(skill_text()), [])
 
@@ -334,6 +342,495 @@ class RulesCiTest(unittest.TestCase):
         stanno in stringhe dei test o sotto `spikes/c3/flow/`."""
         self.assertEqual(git(ROOT, "ls-files", ".github/workflows").split("\n"),
                          [".github/workflows/ci.yml"])
+
+
+# Le sezioni del rapporto delle fonti (Interfaces del Task 5): `ci` non ha marcatori di contenuto.
+REPORT_SECTIONS = ("Regole e fonti", "Pattern dei percorsi", "Parti dichiarate «scelta nostra»",
+                   "Regole tolte dalla verifica")
+# La voce con esito `no` alla prima verifica (Step 1, `task-5-fonti.md`): il lockfile di R-CI-04,
+# che la regola faceva valere come fissaggio anche per un workflow che non aderisce al lockfile.
+# Due correzioni ammesse (decisione del controller): la condizione «se il workflow … aderisce»
+# nel testo della regola, con la voce di nuovo `ok`; oppure l'eccezione tolta, e la voce con lei.
+REMOVED_SOURCE = ("R-CI-04", "workflow-dependency-lockfiles")
+LOCKFILE = "actions.lock"
+LOCKFILE_CONDITION = re.compile(r"\baderisc[eo]\b")
+# Un id di una regola approvata di un'altra area.
+APPROVED_ID = re.compile(r"R-(?!CI-)[A-Z]+-\d{2}")
+# Le celle «Fonte» del rapporto che non sono di terzi: il progetto, il catalogo, la spec, il piano.
+OUR_SOURCES = ("progetto di", "catalogo", "spec del nucleo", "decisione")
+# I termini che la pagina spiega in grassetto: gli otto del piano (Step 2) e quelli delle pagine
+# approvate che la pagina usa.
+TERMS = ("**Workflow**", "**Azione**", "**Job**", "**Permessi del token**", "**SHA**", "**Fork**",
+         "**Deroga**", "**Specialista finale**", "**Profilo**", "**Livello L2**",
+         "**Percorso esatto**", "**`dod`**")
+# I casi della tabella delle precedenze (decisione 5) che «Da decidere tu» nomina (Step 3). Un
+# intervallo come «K12-K15» vale per ogni caso che contiene.
+CHOICE_CASES = ("K7", "K9", "K12", "K13", "K14", "K15", "K25", "K26", "K28", "K30", "K31", "K34",
+                "K35", "K41", "K42", "P36")
+# Gli altri punti di «Da decidere tu» (Step 3 e decisioni del controller), cercati punto per punto
+# come in `test_rules_security`: un punto vale se il suo titolo in grassetto ha tutte le parole
+# della seconda colonna e il punto intero tutte quelle della terza.
+CHOICE_POINTS = (
+    ("`.github/actions/**` aggiunto al catalogo (decisione 1)", ("`.github/actions/**`",),
+     ("catalogo",)),
+    ("`.gitlab-ci.yml` proposto anche annidato (K9, K41)", ("`.gitlab-ci.yml`",), ("annidat",)),
+    ("la regola minima su `pull_request_target` lasciata a guard (decisione 17)",
+     ("`pull_request_target`",), ("guard", "checkout")),
+    ("i file di CI fuori della decisione 1 e come aggiungerli", (),
+     ("`.circleci/`", "`Jenkinsfile`", "`bitbucket-pipelines.yml`", "`[profiles.ci] paths`")),
+    ("un `.sql` sotto `scripts/ci/` resta a `ci` (K14)", (), ("K14", "`.sql`", "`scripts/ci/")),
+    ("un `.css` sotto `.github/actions/` passa da `frontend` a `ci` (P36)", (),
+     ("P36", "`.css`", "`frontend`", "punto 13")),
+    ("`scripts/ci/**` e `.gitlab-ci.yml` fuori dalla deroga `ci` (decisione 8)", ("deroga",),
+     ("`scripts/ci/", "`.gitlab-ci.yml`", "`ci_globs`")),
+    ("`reviewer-ci` senza `rules-security` (decisione 11)", ("`reviewer-ci`",),
+     ("`rules-security`",)),
+    ("`dod` vuoto (decisione 9)", ("`dod`",), ()),
+    ("R-CI-13: l'avvio a mano e il divieto di ogni segreto (minore p1)", ("R-CI-13",),
+     ("avvio a mano",)),
+)
+# Il punto che nomina le regole con «scelta nostra» nella `Fonte:`, e i fatti che nessuna copia
+# conferma e che stanno sotto una «scelta nostra» (decisione del controller).
+OUR_CHOICES_TITLE = "scelta nostra"
+OUR_CHOICES_FACTS = ("`container:`", "`services:`", "`when: manual`", "pipefail")
+# Il punto su `.github/actions/**`: la scelta che cambia, il punto 5 della pagina approvata di
+# `infra` (decisione 1).
+INFRA_CHOICE = ("`infra`", "punto 5", "Hai deciso di tenere così")
+# Le sovrapposizioni con lo stesso tema e un difetto diverso (verifica delle fonti, righe `no`):
+# la pagina lo dice nella colonna della differenza.
+DIFFERENT_DEFECT = ("R-CI-13", "R-CI-17")
+# Il rinvio (decisione 16): cosa va su `main` e cosa resta sul ramo.
+RINVIO_NEEDLES = ("`main`", "`c3-profilo-ci`", "`c3-parziale`", "i Task 1, 2 e 3", "0.4.0",
+                  "deroga", "non vanno su `main`")
+# I rifiuti di guard della decisione 7, nell'ordine: un elemento di elenco ciascuno.
+GUARD_REFUSALS = (
+    ("`permissions` di primo livello mancante", ("`permissions`", "primo livello")),
+    ("`write-all`", ("`write-all`",)),
+    ("`statuses` o `checks` in scrittura", ("`statuses`", "`checks`")),
+    ("`pull_request_target`", ("`pull_request_target`",)),
+    ("`workflow_run`", ("`workflow_run`",)),
+    ("ancore, alias, tag e tabulazioni", ("ancore", "alias", "tag", "tabulazioni")),
+)
+GUARD_LIMIT = "guard non guarda le azioni, `.gitlab-ci.yml` né `scripts/ci/`"
+# Il `dod` dato come esempio (decisione 9).
+DOD_EXAMPLE = ('commands = { actionlint = "actionlint" }', 'dod = ["actionlint"]')
+# Le negazioni della decisione 4, da tenere in un blocco scritto a mano.
+NEGATIONS = ("`!.github/workflows/tollgate-*.yml`", "`!.github/actions/tollgate-*/**`")
+PIPE = re.compile(r"(?<!\\)\|")
+
+
+def table(text: str) -> tuple[list[str], list[list[str]]]:
+    r"""L'intestazione e le righe di dati delle tabelle di `text`. Come `table_rows` di
+    `test_rules_base`, ma una barra scritta `\|` dentro una cella (`|| true`, `curl | bash`) non
+    divide la cella e torna `|`."""
+    rows = []
+    for line in text.split("\n"):
+        if line.startswith("|") and not re.match(r"^\|[\s:|-]+\|$", line):
+            cells = PIPE.split(line.strip())[1:-1]
+            rows.append([c.strip().replace("\\|", "|") for c in cells])
+    return (rows[0], rows[1:]) if rows else ([], [])
+
+
+def table_rows(text: str) -> list[list[str]]:
+    return table(text)[1]
+
+
+def cases_named(text: str) -> set[str]:
+    """I casi «K<N>» e «P<N>» nominati nel testo, con gli intervalli «K12-K15» espansi."""
+    found = set(re.findall(r"\b[KP]\d+\b", text))
+    for prefix, first, last in re.findall(r"\b([KP])(\d+)\s*[-–]\s*\1(\d+)\b", text):
+        found.update(f"{prefix}{n}" for n in range(int(first), int(last) + 1))
+    return found
+
+
+class RulesCiPageTest(unittest.TestCase):
+    """Il rapporto delle fonti e la pagina per l'utente (C3, Task 5), sul modello di
+    `RulesSecurityPageTest` nella forma di prima dell'approvazione: «Da decidere tu», «Come
+    rispondere» e il rinvio valgono finché la skill non ha `approved`. Si cercano gli id e i nomi,
+    non le frasi; conteggi ed elenchi vengono dalla skill e dal frammento."""
+
+    def skill_ids(self) -> list[str]:
+        return [r[0] for r in ci_rules()]
+
+    def skip_if_approved(self):
+        if "approved" in frontmatter(skill_text()):
+            self.skipTest("la skill è approvata: la pagina non è più una proposta")
+
+    def section(self, title: str) -> str:
+        text = SOURCES.read_text(encoding="utf-8")
+        self.assertTrue(f"\n## {title}\n" in text, "manca una sezione del rapporto")
+        return text.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0]
+
+    def page_section(self, title: str) -> str:
+        text = PAGE.read_text(encoding="utf-8")
+        self.assertTrue(f"\n## {title}\n" in text, "manca una sezione della pagina")
+        return text.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0]
+
+    def page_text(self) -> str:
+        return normal(PAGE.read_text(encoding="utf-8"))
+
+    def rule_rows(self) -> list[dict[str, str]]:
+        """Le righe della tabella delle regole (sezione «Le regole»), per nome di colonna."""
+        header, rows = table(self.page_section("Le regole"))
+        for column in ("N.", "In parole semplici", "Blocca?", "Si giudica su", "Da dove viene"):
+            self.assertIn(column, header, "manca una colonna della tabella delle regole")
+        found = [dict(zip(header, cells)) for cells in rows if ID.search(cells[0])]
+        self.assertTrue(found, "la tabella delle regole è vuota")
+        return found
+
+    def test_sources_report_covers_every_rule(self):
+        """Il rapporto ha le sue quattro sezioni. Per ogni voce di una `Fonte:` (tolte le parti
+        nostre, con le voci unite da « e » prese come distinte) la tabella «Regole e fonti» ha
+        una riga `ok` di quella regola la cui cella «Fonte» la contiene; ogni regola con «scelta
+        nostra» nella `Fonte:` sta tra le parti dichiarate «scelta nostra»."""
+        text = SOURCES.read_text(encoding="utf-8")
+        for title in REPORT_SECTIONS:
+            with self.subTest(section=title):
+                self.assertTrue(f"\n## {title}\n" in text, "manca una sezione del rapporto")
+        rows = table_rows(self.section("Regole e fonti"))
+        self.assertTrue(rows, "la tabella «Regole e fonti» è vuota")
+        named = set()
+        for cells in rows:
+            self.assertIn(cells[-1], ("ok", "no"), "l'esito è `ok` o `no`, senza altro testo")
+            named.update(ID.findall(cells[0]))
+        self.assertEqual(named - set(self.skill_ids()), set())
+        found_rules = ci_rules()
+        self.assertTrue(found_rules, "nessuna regola R-CI-NN")
+        for rid, _b, _t, source, _j in found_rules:
+            found = voci(source)
+            self.assertTrue(found, rid)
+            for voce in found:
+                with self.subTest(rule=rid, voce=voce[:50]):
+                    self.assertTrue(
+                        any(c[0] == rid and c[-1] == "ok" and voce in normal(c[1])
+                            for c in rows),
+                        "nessuna riga `ok` del rapporto per questa voce")
+        ours = self.section("Parti dichiarate «scelta nostra»")
+        for rid, _b, _t, source, _j in found_rules:
+            if "scelta nostra" in source:
+                with self.subTest(rule=rid):
+                    self.assertTrue(rid in ours, "manca tra le parti dichiarate «scelta nostra»")
+
+    def test_removed_sources_are_not_in_the_skill(self):
+        """Il rapporto ha la sola riga `no` della prima verifica, quella del lockfile di R-CI-04,
+        e la regola ha ancora una riga `ok`. Se R-CI-04 parla ancora del lockfile, lo fa con la
+        condizione dell'adesione e la voce del lockfile ha di nuovo una riga `ok`; altrimenti la
+        `Fonte:` non porta più la voce uscita."""
+        found = {r[0]: r for r in ci_rules()}
+        rows = table_rows(self.section("Regole e fonti"))
+        removed = [c for c in rows if c[-1] == "no"]
+        rid, words = REMOVED_SOURCE
+        self.assertEqual([c[0] for c in removed], [rid])
+        self.assertTrue(rid in found, "R-CI-04 non è più nella skill")
+        (cells,) = removed
+        self.assertTrue(words in cells[1], "la riga `no` non è la voce del lockfile")
+        self.assertTrue(any(c[0] == rid and c[-1] == "ok" for c in rows),
+                        "la regola non ha più una fonte ok")
+        _rid, _b, text, source, _j = found[rid]
+        if LOCKFILE in text:
+            self.assertTrue(LOCKFILE_CONDITION.search(text),
+                            "il lockfile vale come fissaggio senza la condizione dell'adesione")
+            self.assertTrue(any(c[0] == rid and c[-1] == "ok" and words in c[1] for c in rows),
+                            "la voce del lockfile non ha una riga `ok` dopo la correzione")
+        else:
+            self.assertFalse(normal(cells[1]) in normal(source),
+                             "la skill porta ancora la voce uscita")
+
+    def test_path_patterns_verified(self):
+        """Ogni pattern del frammento ha una riga `ok`, e nessuna riga `ok` è di un pattern che
+        il frammento non ha più. Una riga `ok` in più verifica `allow_prefixes`, con i due
+        prefissi del frammento."""
+        rows = table_rows(self.section("Pattern dei percorsi"))
+        self.assertTrue(rows, "la tabella «Pattern dei percorsi» è vuota")
+        ok, prefixes = set(), []
+        for cells in rows:
+            m = re.fullmatch(r"`(.+)`", cells[0])
+            self.assertIsNotNone(m, cells[0])
+            self.assertIn(cells[-1], ("ok", "no"))
+            if m.group(1).startswith("allow_prefixes"):
+                prefixes.append(cells)
+            elif cells[-1] == "ok":
+                ok.add(m.group(1))
+        paths = set(fragment()["profile"]["paths"])
+        self.assertTrue(paths)
+        self.assertEqual(paths - ok, set())
+        self.assertEqual(ok - paths, set(), "il rapporto verifica un pattern che non c'è più")
+        self.assertEqual(len(prefixes), 1, "manca la riga di `allow_prefixes`")
+        self.assertEqual(prefixes[0][-1], "ok")
+        for prefix in fragment()["detect"]["allow_prefixes"]:
+            with self.subTest(prefix=prefix):
+                self.assertTrue(f'"{prefix}"' in prefixes[0][0], "manca un prefisso")
+
+    def test_no_long_quotations(self):
+        """La skill non porta citazioni tra «» di più di dodici parole. Nel rapporto e nella
+        pagina ogni citazione tra «» sta su una riga e non supera trenta parole. La pagina non
+        riporta nessuna citazione di più di dieci parole che il rapporto prende da una fonte di
+        terzi (una riga la cui cella «Fonte» non è il progetto, il catalogo, la spec o il
+        piano)."""
+        for line in skill_text().split("\n"):
+            for quoted in re.findall(r"«([^»]*)»", line):
+                with self.subTest(file="SKILL.md", quoted=quoted[:40]):
+                    self.assertLessEqual(len(quoted.split()), 12)
+        for path in (SOURCES, PAGE):
+            found = re.findall(r"«([^»]*)»", path.read_text(encoding="utf-8"))
+            self.assertTrue(found, "nessuna citazione tra «»")
+            for quoted in found:
+                with self.subTest(file=path.name, quoted=quoted[:40]):
+                    self.assertNotIn("\n", quoted)
+                    self.assertLessEqual(len(quoted.split()), 30)
+        third = []
+        for title in ("Regole e fonti", "Pattern dei percorsi"):
+            for cells in table_rows(self.section(title)):
+                if len(cells) > 3 and not cells[1].startswith(OUR_SOURCES):
+                    third.extend(q for q in re.findall(r"«([^»]*)»", "|".join(cells[2:-1]))
+                                 if len(q.split()) > 10)
+        self.assertTrue(third, "nessuna citazione lunga di terzi nel rapporto")
+        page = self.page_text().lower()
+        for quoted in third:
+            with self.subTest(quoted=quoted[:40]):
+                self.assertFalse(normal(quoted).lower() in page,
+                                 "la pagina riporta una citazione di una fonte di terzi")
+
+    def test_page_lists_every_rule(self):
+        """La tabella di «Le regole» ha una riga per regola, nell'ordine, e la cella «N.» è
+        «<numero> (R-CI-<numero>)». La riga della regola 3 dice che vale su tutto il workflow
+        aggiunto o cambiato (minore m6 del Task 4)."""
+        rows = self.rule_rows()
+        ids = [ID.search(row["N."]).group(0) for row in rows]
+        self.assertEqual(ids, self.skill_ids())
+        for row in rows:
+            with self.subTest(cell=row["N."]):
+                m = re.fullmatch(r"(\d+) \(R-CI-(\d{2})\)", row["N."])
+                self.assertIsNotNone(m)
+                self.assertEqual(int(m.group(1)), int(m.group(2)))
+        (third,) = [row for row in rows if "R-CI-03" in row["N."]]
+        self.assertTrue("tutto il workflow" in third["In parole semplici"],
+                        "la regola 3 non dice che vale su tutto il workflow")
+
+    def test_page_blocca_matches_skill(self):
+        blocca = {r[0]: r[1] for r in ci_rules()}
+        self.assertTrue(blocca, "nessuna regola R-CI-NN")
+        seen = {}
+        for row in self.rule_rows():
+            self.assertIn(row["Blocca?"].lower(), ("sì", "no"))
+            seen[ID.search(row["N."]).group(0)] = row["Blocca?"].lower() == "sì"
+        self.assertEqual(seen, blocca)
+
+    def test_page_judged_on_matches_skill(self):
+        words = {"diff": "il diff", "report": "il report", "nota": "la nota"}
+        expected = {r[0]: words[r[4]] for r in ci_rules()}
+        self.assertTrue(expected, "nessuna regola R-CI-NN")
+        seen = {ID.search(row["N."]).group(0): row["Si giudica su"] for row in self.rule_rows()}
+        self.assertEqual(seen, expected)
+
+    def test_page_explains_what_changes(self):
+        """Come si accende («Quando si accende»); nella sezione «Cosa cambia nei tuoi
+        progetti»: L2 e lo specialista `final-security`; la deroga `ci` sui workflow e sulle
+        azioni, con `/tollgate:approve waiver` e `ci_globs`; guard; `dod` vuoto con l'esempio di
+        actionlint, `allow_no_tests` e `unverified-tests`; i file di tollgate fuori dalle
+        proposte e le negazioni da tenere in un blocco scritto a mano; i comandi della CI che
+        chiedono il permesso; gli agenti nello stesso ramo dopo l'approvazione; `init --update`
+        e la versione 0.4.0. La pagina non dice che il gate elenca le azioni cambiate (D9)."""
+        self.assertTrue(re.search(r"`/tollgate:init`[^.]*propone[^.]*\btu copi\b",
+                                  normal(self.page_section("Quando si accende"))),
+                        "manca «init propone, tu copi» in «Quando si accende»")
+        text = normal(self.page_section("Cosa cambia nei tuoi progetti"))
+        checks = (
+            (r"lavoro[^.]*\bL2\b[^.]*spec[^.]*piano", "manca il passaggio a L2 con spec e piano"),
+            (r"specialista finale[^.]*\bL2\b|\bL2\b[^.]*specialista finale",
+             "manca lo specialista finale in L2"),
+            (r"deroga[^.]*azion|azion[^.]*deroga", "manca la deroga `ci` sulle azioni"),
+            (r"deroga[^.]*workflow|workflow[^.]*deroga", "manca la deroga `ci` sui workflow"),
+            (r"\bguard\b", "manca guard"),
+            (r"blocco[^.]*a mano|a mano[^.]*blocco", "manca il blocco scritto a mano"),
+            (r"stesso ramo", "manca «gli agenti arrivano nello stesso ramo»"),
+        )
+        for pattern, message in checks:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(re.search(pattern, text), message)
+        needles = (
+            "`min_level = \"L2\"`", "`level_below_minimum`", "`final-security`",
+            "`/tollgate:finish`", "`/tollgate:approve waiver`", "`ci_globs`", "`dod`",
+            *DOD_EXAMPLE, "actionlint", "`allow_no_tests`", "`unverified-tests`", *NEGATIONS,
+            "`gh run rerun`", "`glab`", "`/tollgate:approve effect`", "`implementer-ci`",
+            "`reviewer-ci`", "`/tollgate:init --update`", "0.4.0")
+        for needle in needles:
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in text, "manca un testo atteso in «Cosa cambia»")
+        self.assertIsNone(re.search(r"\bgate\b[^.]*\belenc[aho]+\b[^.]*\bazion",
+                                    self.page_text()),
+                          "la pagina dice che il gate elenca le azioni cambiate (D9)")
+
+    def test_page_does_not_promise_more_than_guard(self):
+        """La sezione «Cosa fa già guard» ha sei elementi di elenco, uno per rifiuto della
+        decisione 7 e nel suo ordine; la pagina dice che guard non guarda le azioni,
+        `.gitlab-ci.yml` né `scripts/ci/`."""
+        text = PAGE.read_text(encoding="utf-8")
+        m = re.search(r"^#{2,3} Cosa fa già guard\n(.*?)(?=^#|\Z)", text, re.M | re.S)
+        self.assertIsNotNone(m, "manca la sezione «Cosa fa già guard»")
+        items = [normal(i) for i in re.split(r"^- ", m.group(1), flags=re.M)[1:]]
+        self.assertEqual(len(items), len(GUARD_REFUSALS), "gli elementi non sono sei")
+        for item, (refusal, needles) in zip(items, GUARD_REFUSALS):
+            with self.subTest(refusal=refusal):
+                self.assertTrue(all(n in item for n in needles), "l'elemento non è il rifiuto")
+        self.assertTrue(GUARD_LIMIT in self.page_text(), "manca che cosa guard non guarda")
+
+    def test_page_lists_overlaps(self):
+        """«Regole che si sovrappongono» ha una riga per ogni sovrapposizione della skill (righe
+        «Si sovrappone a:», decisione 12): la regola di `ci`, l'id approvato e la differenza.
+        Nessuna riga in più. Le righe di R-CI-13 e R-CI-17, e solo quelle, dicono che il difetto
+        è diverso (verifica delle fonti, sovrapposizioni `no`)."""
+        expected = {(rid, other) for rid, named in overlaps(skill_text()).items()
+                    for other in named}
+        self.assertTrue(expected, "la skill non ha righe «Si sovrappone a:»")
+        rows = table_rows(self.page_section("Regole che si sovrappongono"))
+        self.assertTrue(rows, "la tabella delle sovrapposizioni è vuota")
+        seen = []
+        for cells in rows:
+            with self.subTest(row=cells[0][:30]):
+                self.assertEqual(len(cells), 3, "la riga non ha tre colonne")
+                ours, approved = ID.findall(cells[0]), APPROVED_ID.findall(cells[1])
+                self.assertEqual(len(ours), 1, "la prima colonna ha una sola regola di ci")
+                self.assertEqual(len(approved), 1, "la seconda colonna ha un solo id approvato")
+                self.assertTrue(cells[2].strip(), "manca la differenza")
+                self.assertEqual("difetto diverso" in cells[2], ours[0] in DIFFERENT_DEFECT,
+                                 "«difetto diverso» solo, e sempre, per R-CI-13 e R-CI-17")
+                seen.append((ours[0], approved[0]))
+        self.assertEqual(len(seen), len(set(seen)), "una sovrapposizione ripetuta")
+        self.assertEqual(set(seen), expected)
+
+    def test_page_brings_the_open_choices_to_the_user(self):
+        """Vale solo prima dell'approvazione: «Da decidere tu» nomina i casi della tabella delle
+        precedenze, ogni punto aperto dello Step 3 e delle decisioni del controller, una domanda
+        per ogni regola che si sovrappone (decisione 12), e ogni regola con «scelta nostra» nella
+        `Fonte:` con i fatti che nessuna copia conferma."""
+        self.skip_if_approved()
+        raw = self.page_section("Da decidere tu")
+        section = normal(raw)
+        missing = sorted(set(CHOICE_CASES) - cases_named(section), key=lambda s: int(s[1:]))
+        with self.subTest(point="casi della tabella delle precedenze"):
+            self.assertEqual(missing, [], "mancano dei casi della tabella tra i punti")
+        points = choice_points(raw)
+        self.assertTrue(points, "la sezione non ha punti «<n>. **…**»")
+        for point, in_title, in_point in CHOICE_POINTS:
+            with self.subTest(point=point):
+                self.assertTrue(
+                    any(all(w in title for w in in_title) and all(w in body for w in in_point)
+                        for title, body in points),
+                    f"manca il punto «{point}»")
+        for rid in sorted(overlaps(skill_text())):
+            with self.subTest(overlap=rid):
+                self.assertTrue(any(rid in title for title, _body in points),
+                                "manca la domanda sulla regola che si sovrappone")
+        ours = [r[0] for r in ci_rules() if "scelta nostra" in r[3]]
+        self.assertTrue(ours, "nessuna regola con «scelta nostra»")
+        bodies = [body for title, body in points if OUR_CHOICES_TITLE in title]
+        self.assertEqual(len(bodies), 1, "manca il punto «I temi «scelta nostra»»")
+        for needle in [*ours, *OUR_CHOICES_FACTS]:
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in bodies[0], "manca nel punto «scelta nostra»")
+
+    def test_page_names_the_infra_choice(self):
+        """Vale solo prima dell'approvazione: in «Da decidere tu» il punto su
+        `.github/actions/**` nomina il punto 5 della pagina approvata di `infra` («Hai deciso
+        di tenere così»), che con l'approvazione cambia (decisione 1)."""
+        self.skip_if_approved()
+        points = [body for title, body in choice_points(self.page_section("Da decidere tu"))
+                  if "`.github/actions/**`" in title]
+        self.assertTrue(points, "manca il punto su `.github/actions/**`")
+        for needle in INFRA_CHOICE:
+            with self.subTest(needle=needle):
+                self.assertTrue(any(needle in body for body in points),
+                                "il punto non nomina la scelta della pagina di `infra`")
+
+    def test_page_choices_count_matches_list(self):
+        """Vale solo prima dell'approvazione: il numero scritto in «Su N punti» e quello
+        dell'introduzione («su quali N punti») sono quelli dei punti, e ogni punto ha il suo
+        costo e la sua proposta."""
+        self.skip_if_approved()
+        section = self.page_section("Da decidere tu")
+        items = re.split(r"^(?=\d+\. \*\*)", section, flags=re.M)[1:]
+        count = len(items)
+        self.assertGreaterEqual(count, len(CHOICE_POINTS), "i punti dello Step 3 sono di più")
+        words = {n: w for w, n in NUMBERS.items() if w != "uno"}
+        if count not in words:
+            self.fail(f"{count} punti: il dizionario dei numeri arriva a quaranta")
+        self.assertTrue(f"Su {words[count]} punti" in normal(section), "manca «Su N punti»")
+        for item in items:
+            number = item.split(".", 1)[0]
+            with self.subTest(point=number):
+                self.assertTrue("Costo: " in item, "il punto non ha il suo «Costo:»")
+                self.assertEqual(len(re.findall(r"^\s+Proposta: ", item, re.M)), 1,
+                                 "il punto non ha la sua proposta")
+        intro = self.page_text().split("## Cosa sono", 1)[0]
+        points = re.search(r"su quali (\w+) punti\b", intro)
+        self.assertIsNotNone(points, "manca «su quali N punti» nell'introduzione")
+        self.assertEqual(as_number(points.group(1)), count)
+
+    def test_page_counts_match_skill(self):
+        """I numeri della pagina (in lettere o in cifre) per le regole e per quelle che
+        bloccano sono quelli della skill: in «Cosa sono» e, prima dell'approvazione, nel punto
+        di «Da decidere tu» che li porta all'utente."""
+        found = ci_rules()
+        self.assertTrue(found, "nessuna regola R-CI-NN")
+        total, blocking = len(found), sum(1 for r in found if r[1])
+        section = normal(self.page_section("Cosa sono"))
+        m = re.search(r"\bSono (\w+) regole in più", section)
+        self.assertIsNotNone(m, "manca «Sono N regole in più»")
+        self.assertEqual(as_number(m.group(1)), total)
+        m = re.search(r"\b(\w+) di queste bloccano", section)
+        self.assertIsNotNone(m, "manca «N di queste bloccano»")
+        self.assertEqual(as_number(m.group(1)), blocking)
+        if "approved" in frontmatter(skill_text()):
+            return
+        choices = normal(self.page_section("Da decidere tu"))
+        m = re.search(r"\b(\w+) regole, di cui (\w+) bloccano", choices)
+        self.assertIsNotNone(m, "manca «N regole, di cui M bloccano» in «Da decidere tu»")
+        self.assertEqual((as_number(m.group(1)), as_number(m.group(2))), (total, blocking))
+
+    def test_page_explains_the_terms(self):
+        text = PAGE.read_text(encoding="utf-8")
+        for needle in TERMS:
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in text, "manca un termine spiegato")
+
+    def test_page_has_no_private_data(self):
+        """Né percorsi della home, né il nome utente o l'host di chi lancia il test (come parola
+        intera, se lunghi almeno 4 caratteri e non generici), né forme di token o di chiave, nella
+        pagina e nel rapporto. Il valore non si stampa mai: le asserzioni guardano `is None`, non
+        l'oggetto `Match`."""
+        secrets = []
+        try:
+            secrets.append(getpass.getuser())
+        except (OSError, KeyError):
+            pass
+        secrets.append(socket.gethostname())
+        tokens = re.compile("sk-" + "ant|gh" + "p_|github" + "_pat_|gh" + "s_|eyJ[A-Za-z0-9_-]{10,}"
+                            "|-----" + "BEGIN")
+        for path in (PAGE, SOURCES):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(file=path.name):
+                self.assertFalse("/home/" in text, "un percorso della home compare nel testo")
+                for secret in secrets:
+                    if len(secret) >= 4 and secret.lower() not in GENERIC_NAMES:
+                        self.assertTrue(
+                            re.search(rf"\b{re.escape(secret)}\b", text, re.I) is None,
+                            "il nome utente o l'host compare nel testo")
+                self.assertTrue(tokens.search(text) is None,
+                                "una forma di token o di chiave compare nel testo")
+
+    def test_page_rinvio_says_what_stays_on_the_branch(self):
+        """Prima dell'approvazione la pagina offre il rinvio (decisione 16): su `main` vanno
+        solo i Task 1, 2 e 3 (con la versione 0.4.0 e la deroga sulle azioni), dal ramo
+        `c3-parziale`; il resto resta sul ramo `c3-profilo-ci`."""
+        self.skip_if_approved()
+        section = self.page_section("Come rispondere")
+        found = re.findall(r"^\*\*Rinvio\.\*\*[^\n]*", section, re.M)
+        self.assertEqual(len(found), 1, "manca il paragrafo «**Rinvio.**» in «Come rispondere»")
+        rinvio = normal(found[0])
+        for needle in RINVIO_NEEDLES:
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in rinvio, "manca un testo atteso nel rinvio")
 
 
 if __name__ == "__main__":

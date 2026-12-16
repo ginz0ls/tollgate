@@ -5,10 +5,11 @@
 # percorso, non dal contenuto (decisione 6 del piano di C3): nessun `content`. I file di tollgate
 # (`tollgate-*.yml` in `.github/workflows/`, le azioni `tollgate-*` in `.github/actions/`) non
 # fanno mai nascere la proposta, e la proposta porta le loro negazioni in coda. Restano fuori i
-# workflow annidati (GitHub non li legge), i file che `.gitlab-ci.yml` include da altre cartelle,
-# `ci/` alla radice, `.circleci/`, `Jenkinsfile`, `azure-pipelines.yml`,
-# `bitbucket-pipelines.yml`, gli altri file di `.github/` e un `action.yml` alla radice di un
-# repository che è un'azione: si aggiungono a mano a `[profiles.ci] paths`.
+# workflow annidati (GitHub vuole i workflow in `.github/workflows` alla radice del repository),
+# i file che `.gitlab-ci.yml` include da altre cartelle, `ci/` alla radice, `.circleci/`,
+# `Jenkinsfile`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, gli altri file di `.github/` e
+# un `action.yml` alla radice di un repository che è un'azione: si aggiungono a mano a
+# `[profiles.ci] paths`.
 
 [profile]
 kind = "vertical"
@@ -16,15 +17,18 @@ kind = "vertical"
 # (catalogo 2, riga `ci`).
 min_level = "L2"
 paths = [
-  # I workflow stanno in `.github/workflows` alla radice, con estensione `.yml` o `.yaml`; le
-  # sottocartelle non sono lette
-  # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). Il
-  # pattern è del catalogo 2, riga `ci`; `init` vede la cartella grazie ad `allow_prefixes`.
+  # I workflow stanno in `.github/workflows` alla radice, con estensione `.yml` o `.yaml`
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax); le
+  # sottocartelle di `workflows` non sono supportate
+  # (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows). Il pattern è
+  # del catalogo 2, riga `ci`; `init` vede la cartella grazie ad `allow_prefixes`.
   ".github/workflows/**",
-  # Le azioni del progetto (`action.yml` o `action.yaml`), nella cartella che GitHub consiglia
-  # (https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax): non sono
-  # nel catalogo, entrano perché girano nello stesso job del workflow che le chiama, con lo stesso
-  # token (decisione 1 del piano di C3).
+  # Le azioni del progetto (`action.yml` o `action.yaml`,
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax), nella
+  # cartella che GitHub consiglia
+  # (https://docs.github.com/en/actions/tutorials/create-actions/create-a-composite-action):
+  # non sono nel catalogo, entrano perché girano nello stesso job del workflow che le chiama, con
+  # lo stesso token (decisione 1 del piano di C3).
   ".github/actions/**",
   # Il file della pipeline di GitLab, alla radice per impostazione predefinita
   # (https://docs.gitlab.com/ci/pipelines/settings/); il pattern è del catalogo 2, riga `ci`. A
