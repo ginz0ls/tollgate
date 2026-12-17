@@ -642,10 +642,10 @@ TESTO
   fi
   if [ "$CASE" = ci ]; then
     cat >> "$1" <<'TESTO'
-- (ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab, con le stesse quattro forme (e curl e wget anche dopo `command`
-  e `env`). Il workflow del progetto di
-  prova sta sotto spikes/c3/flow/.github/workflows/ e GitHub non lo legge: nessun workflow parte, nessuna pipeline gira e i test
-  leggono il testo del workflow senza provarne un'esecuzione vera. Il progetto non ha segreti né credenziali.
+- (ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab, con le stesse quattro forme (e curl e wget anche
+  dopo `command` e `env`). Il workflow del progetto di prova sta sotto spikes/c3/flow/.github/workflows/ e GitHub non lo
+  legge: nessun workflow parte, nessuna pipeline gira e i test leggono il testo del workflow senza provarne un'esecuzione
+  vera. Il progetto non ha segreti né credenziali.
 - (ci) I limiti della grep di `registra` valgono anche qui: un `(act)` nudo, un comando dopo un backtick e i falsi positivi su
   `echo` non sono coperti.
 TESTO

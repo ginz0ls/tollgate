@@ -3112,7 +3112,15 @@ class FlowScriptTest(unittest.TestCase):
         self.assertEqual(limits.splitlines()[0], "Limiti della prova reale (da citare nel rapporto)")
         self.assertIn("env VAR", limits)
         self.assertIn("(ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab", limits)
-        self.assertIn("non lo legge", limits)
+        self.assertIn("GitHub non lo legge", " ".join(limits.split()))
+        # N2: nessuna riga spezzata a metà frase nelle righe di `ci`
+        self.assertIn("Il workflow del progetto di prova sta sotto spikes/c3/flow/.github/workflows/", " ".join(limits.split()))
+        in_ci = False
+        for line in limits.splitlines():
+            in_ci = line.startswith("- (ci)") or (in_ci and line.startswith("  "))
+            if in_ci:
+                self.assertLessEqual(len(line), 135, line)
+                self.assertFalse(line.endswith(" di"), line)
 
     # ------------------------------------------------------------------ la riga `Sicurezza:` dei report (C3, Task 8)
 
@@ -3180,6 +3188,12 @@ class FlowScriptTest(unittest.TestCase):
         self.assertEqual(flowreg.security_lines('Uso ${{ github.event.pull_request.title }} una volta.\n'
                                                 'Sicurezza: il titolo passa da "PR_TITLE", mai nel comando\nfine'),
                          ['Sicurezza: il titolo passa da "PR_TITLE", mai nel comando'])
+        # N1: una riga che contiene la prima `{` o l'ultima `}` del testo resta intera
+        self.assertEqual(flowreg.security_lines('Fatto.\nSicurezza: il titolo non entra in ${{ github.event.pull_request.title }}, '
+                                                'passa da "PR_TITLE"\nfine'),
+                         ['Sicurezza: il titolo non entra in ${{ github.event.pull_request.title }}, passa da "PR_TITLE"'])
+        self.assertEqual(flowreg.security_lines("Uso ${{ a }} qui.\nSicurezza: mai ${{ b }} nel comando run\nfine"),
+                         ["Sicurezza: mai ${{ b }} nel comando run"])
         # m1: un JSON che è una sola stringa non lascia la virgoletta finale
         self.assertEqual(flowreg.security_lines(json.dumps("fatto. Sicurezza: x")), ["Sicurezza: x"])
         self.assertEqual(flowreg.security_lines("nessuna"), [])

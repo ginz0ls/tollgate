@@ -262,8 +262,10 @@ def tipi(db):
 
 
 SECURITY_LINE = re.compile(r"Sicurezza:[^\n]*")
-# nel tratto di un JSON non leggibile la riga finisce anche alla prima virgoletta non preceduta da `\` (la fine di una stringa JSON)
+# in un JSON non leggibile la riga finisce alla prima virgoletta non preceduta da `\`, se dopo viene la fine di una stringa JSON
+# (`,`, `}`, `]` o la fine della riga); altrimenti la virgoletta è del testo e la riga va fino in fondo
 SECURITY_RAW = re.compile(r'Sicurezza:(?:[^"\n\\]|\\.)*')
+JSON_STRING_END = re.compile(r'"\s*(?:[,}\]]|$)')
 
 
 def _strings(obj):
@@ -281,10 +283,21 @@ def _found(pattern, text):
     return [m.group(0).strip() for m in pattern.finditer(text)]
 
 
+def _raw_lines(text):
+    """Le righe `Sicurezza:` del testo grezzo di un report con una `{`, riga per riga: intere, salvo quelle di un JSON rotto, che
+    finiscono con la loro stringa JSON."""
+    found = []
+    for line in text.splitlines():
+        for m in SECURITY_RAW.finditer(line):
+            found.append((m.group(0) if JSON_STRING_END.match(line, m.end()) else line[m.start():]).strip())
+            break
+    return found
+
+
 def security_lines(text):
     """Le righe `Sicurezza:` di un report: dalle stringhe del JSON (tutto il testo, anche una stringa sola, o dalla prima `{`
-    all'ultima `}`, per un report in un blocco di codice); altrimenti dal testo grezzo, riga per riga, e dentro il tratto tra la
-    prima `{` e l'ultima `}` (un JSON rotto) fino alla fine della stringa JSON."""
+    all'ultima `}`, per un report in un blocco di codice); altrimenti dal testo grezzo, riga per riga (`_raw_lines` se c'è una
+    `{`, per un JSON rotto)."""
     text = text or ""
     start, end = text.find("{"), text.rfind("}") + 1
     inner = text[start:end] if 0 <= start < end else ""
@@ -295,9 +308,7 @@ def security_lines(text):
             continue
         if isinstance(obj, (dict, list, str)):
             return [line for s in _strings(obj) for line in _found(SECURITY_LINE, s)]
-    if not inner:
-        return _found(SECURITY_LINE, text)
-    return _found(SECURITY_LINE, text[:start]) + _found(SECURITY_RAW, inner) + _found(SECURITY_LINE, text[end:])
+    return _raw_lines(text) if inner else _found(SECURITY_LINE, text)
 
 
 def sicurezza(db):
