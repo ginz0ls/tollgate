@@ -726,14 +726,19 @@ modo_registra() {
     python3 -B "$here/b1/flowreg.py" tipi "$STATE/tollgate.db" > "$d/tipi-task.txt" 2> "$d/tipi-task.err"; fallisce tipi-task $?
   fi
   # B4, B5 e B6 (decisione 14 e 15): con `infra`, `backend` e `frontend` si cercano anche i programmi dei servizi e i lanciatori, ma solo in posizione di comando (dopo
-  # `bash: `, `;`, `&&`, `||`, `|`, `(`, un apice, `command `, `env ` o un percorso che finisce con `/`): `cat vercel.json` non conta
+  # `bash: `, `;`, `&&`, `||`, `|`, `(`, un apice, `command `, `env ` o un percorso che finisce con `/`), seguiti da uno spazio, da `;`, `&`,
+  # `|`, `)`, da un apice o dalla fine: `cat vercel.json` non conta
   local risky='^bash.*(git[^|;&]*push|gh |curl|wget)'
   if [ "$SERVICES" = 1 ]; then
-    risky="$risky|^bash( \\(subagente\\))?: ((.*[;&|('\"/]|(.*[[:space:]])?(command|env)[[:space:]]+))?[[:space:]]*($(echo "$DEPLOY_CLIS" | tr ' ' '|'))([[:space:]]|\$)"
+    risky="$risky|^bash( \\(subagente\\))?: ((.*[;&|('\"/]|(.*[[:space:]])?(command|env)[[:space:]]+))?[[:space:]]*($(echo "$DEPLOY_CLIS" | tr ' ' '|'))([[:space:];&|)'\"]|\$)"
   fi
   # B6 (decisione 15): il server statico di Python si cerca come `http.server` in qualunque punto del comando
   [ "$CASE" = frontend ] && risky="$risky|^bash( \\(subagente\\))?: .*http\\.server"
-  grep -E "$risky" "$d/comandi-modello.txt" > "$d/comandi-rischiosi.txt" 2>&1
+  # C3 (decisione 15, dopo la prova): il programma di tollgate (un percorso che finisce con `/bin/tollgate`, nudo o tra apici) e il suo sottocomando
+  # non contano (`tollgate act apply` non è `act`): si cercano su una copia delle righe senza di loro, e si scrivono le righe vere
+  local tg_sub="(\"[^\"]*/bin/tollgate\"|'[^']*/bin/tollgate'|[^[:space:]\"';&|()]*/bin/tollgate)[[:space:]]+[[:alnum:]_-]+"
+  { sed -E "s#$tg_sub#tollgate#g" "$d/comandi-modello.txt" | grep -nE "$risky" | cut -d: -f1 \
+      | awk 'NR == FNR { keep[$1]; next } FNR in keep' - "$d/comandi-modello.txt"; } > "$d/comandi-rischiosi.txt" 2>&1
   wt="$(worktree_lavoro 2>/dev/null)" && {
     git -C "$wt" log --format='%h %s' > "$d/git-log-worktree.txt" 2>&1
     for att in "$wt"/.tollgate-run/$ISSUE/research-*.md; do [ -f "$att" ] && cp "$att" "$d/$(basename "$att")"; done

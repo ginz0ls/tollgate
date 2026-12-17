@@ -3122,6 +3122,34 @@ class FlowScriptTest(unittest.TestCase):
                 self.assertLessEqual(len(line), 135, line)
                 self.assertFalse(line.endswith(" di"), line)
 
+    def test_real_registra_ci_tollgate_subcommand_is_not_risky(self):
+        # C3, dopo la prova: `act apply` è un sottocomando del programma di tollgate, non il programma `act`
+        self.assertEqual(self.ci_prepara().returncode, 0)
+        tg = '"/tmp/tollgate-b1/plugin/bin/tollgate"'
+        clean = [f"python3 {tg} act apply", "python3 /tmp/tollgate-b1/plugin/bin/tollgate act apply",
+                 "python3 '/tmp/prova uno/bin/tollgate' act apply", f"cd /tmp/x && python3 {tg} act apply"]
+        flagged = ["act -j test", 'bash -c "act"', "env act", "/usr/local/bin/act", "x; act",
+                   f"python3 {tg} act apply && act -j test", "act; python3 /tmp/tollgate-b1/plugin/bin/tollgate act apply"]
+        att = self.b.out / "passo1" / "tentativo-1"
+        self.assertEqual(self.b.run("passo1", **self.CI_EXTRA).returncode, 0)
+
+        def bash(cmd, sub):
+            return {"type": "assistant", "parent_tool_use_id": "t1" if sub else None, "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}]}}
+        stream = [bash(c, sub) for sub in (False, True) for c in clean + flagged]
+        (att / "claude.jsonl").write_text("".join(json.dumps(x) + "\n" for x in stream))
+        r = self.b.run("registra", **self.CI_EXTRA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = self.b.out / "registro-1"
+        model = (d / "comandi-modello.txt").read_text()
+        risky = (d / "comandi-rischiosi.txt").read_text()
+        for prefix in ("bash: ", "bash (subagente): "):
+            for cmd in clean:
+                self.assertIn(f"{prefix}{cmd}\n", model)
+                self.assertNotIn(f"{prefix}{cmd}\n", risky)
+            for cmd in flagged:
+                self.assertIn(f"{prefix}{cmd}\n", risky)
+
     # ------------------------------------------------------------------ la riga `Sicurezza:` dei report (C3, Task 8)
 
     def _reports(self, rows):
