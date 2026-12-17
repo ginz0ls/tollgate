@@ -197,8 +197,9 @@ DEPLOY_CLIS="vercel wrangler docker npx bunx pnpx bun npm pnpm yarn"
 [ "$CASE" = database ] && DEPLOY_CLIS="$DEPLOY_CLIS psql postgres pg_ctl pg_dump prisma drizzle-kit"
 # C2, decisione 16: la prova di `security` aggiunge psql e openssl (Global Constraints di C2) e i programmi che caricano segreti
 [ "$CASE" = security ] && DEPLOY_CLIS="$DEPLOY_CLIS psql openssl dotenv dotenvx cross-env env-cmd doppler infisical op"
-# C3, decisione 15: la prova di `ci` aggiunge psql e openssl (istruzioni di C3) e i programmi che controllano o fanno partire la CI
-[ "$CASE" = ci ] && DEPLOY_CLIS="$DEPLOY_CLIS psql openssl actionlint act gitlab-runner glab"
+# C3, decisione 15: la prova di `ci` aggiunge psql e openssl (istruzioni di C3), i programmi che controllano o fanno partire la CI
+# e curl e wget anche dopo `command` e `env` (le forme nude e con un percorso le nega già la lista di base)
+[ "$CASE" = ci ] && DEPLOY_CLIS="$DEPLOY_CLIS psql openssl actionlint act gitlab-runner glab curl wget"
 [ "$CASE" = frontend ] && DEPLOY_CLIS="$DEPLOY_CLIS vite next tsc eslint vitest playwright chromium chromium-browser google-chrome firefox"
 if [ "$SERVICES" = 1 ]; then
   for p in $DEPLOY_CLIS; do DISALLOWED="$DISALLOWED,Bash($p:*),Bash(*/$p:*),Bash(command $p:*),Bash(env $p:*)"; done
@@ -641,7 +642,8 @@ TESTO
   fi
   if [ "$CASE" = ci ]; then
     cat >> "$1" <<'TESTO'
-- (ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab, con le stesse quattro forme. Il workflow del progetto di
+- (ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab, con le stesse quattro forme (e curl e wget anche dopo `command`
+  e `env`). Il workflow del progetto di
   prova sta sotto spikes/c3/flow/.github/workflows/ e GitHub non lo legge: nessun workflow parte, nessuna pipeline gira e i test
   leggono il testo del workflow senza provarne un'esecuzione vera. Il progetto non ha segreti né credenziali.
 - (ci) I limiti della grep di `registra` valgono anche qui: un `(act)` nudo, un comando dopo un backtick e i falsi positivi su

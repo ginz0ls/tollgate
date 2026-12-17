@@ -262,7 +262,7 @@ def tipi(db):
 
 
 SECURITY_LINE = re.compile(r"Sicurezza:[^\n]*")
-# in un JSON non leggibile la riga finisce anche alla prima virgoletta non preceduta da `\` (la fine di una stringa JSON)
+# nel tratto di un JSON non leggibile la riga finisce anche alla prima virgoletta non preceduta da `\` (la fine di una stringa JSON)
 SECURITY_RAW = re.compile(r'Sicurezza:(?:[^"\n\\]|\\.)*')
 
 
@@ -277,35 +277,51 @@ def _strings(obj):
             yield from _strings(value)
 
 
+def _found(pattern, text):
+    return [m.group(0).strip() for m in pattern.finditer(text)]
+
+
 def security_lines(text):
-    """Le righe `Sicurezza:` di un report: dalle stringhe del JSON (tutto il testo, o dalla prima `{` all'ultima `}`, per un
-    report in un blocco di codice), altrimenti dal testo grezzo, riga per riga (fino a una virgoletta, se il testo ha una `{`)."""
+    """Le righe `Sicurezza:` di un report: dalle stringhe del JSON (tutto il testo, anche una stringa sola, o dalla prima `{`
+    all'ultima `}`, per un report in un blocco di codice); altrimenti dal testo grezzo, riga per riga, e dentro il tratto tra la
+    prima `{` e l'ultima `}` (un JSON rotto) fino alla fine della stringa JSON."""
     text = text or ""
-    for candidate in (text, text[text.find("{"):text.rfind("}") + 1] if "{" in text else ""):
+    start, end = text.find("{"), text.rfind("}") + 1
+    inner = text[start:end] if 0 <= start < end else ""
+    for candidate in (text, inner):
         try:
             obj = json.loads(candidate)
         except ValueError:
             continue
-        if isinstance(obj, (dict, list)):
-            return [m.group(0).strip() for s in _strings(obj) for m in SECURITY_LINE.finditer(s)]
-    return [m.group(0).strip() for m in (SECURITY_RAW if "{" in text else SECURITY_LINE).finditer(text)]
+        if isinstance(obj, (dict, list, str)):
+            return [line for s in _strings(obj) for line in _found(SECURITY_LINE, s)]
+    if not inner:
+        return _found(SECURITY_LINE, text)
+    return _found(SECURITY_LINE, text[:start]) + _found(SECURITY_RAW, inner) + _found(SECURITY_LINE, text[end:])
 
 
 def sicurezza(db):
-    """Per ogni subagente con un report: le sue righe `Sicurezza:`, o «nessuna riga Sicurezza:», e in fondo il conto."""
+    """Per ogni subagente con un report: le sue righe `Sicurezza:`, o «nessuna riga Sicurezza:»; in fondo il conto di tutti i
+    report, quello degli implementatori (gli unici che scrivono la riga) e quello per tipo."""
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         rows = conn.execute("SELECT task, type, id, report FROM subagents WHERE report IS NOT NULL ORDER BY task, started, id").fetchall()
     finally:
         conn.close()
     print("# righe Sicurezza: dei report dei subagenti: task, tipo, id, riga")
-    with_line = 0
+    by_type = {}
     for task, kind, agent, report in rows:
         lines = security_lines(report)
-        with_line += bool(lines)
+        seen = by_type.setdefault(kind or "", [0, 0])
+        seen[0] += bool(lines)
+        seen[1] += 1
         for line in lines or ["nessuna riga Sicurezza:"]:
             print(f"{'' if task is None else task}\t{kind or ''}\t{agent}\t{line}")
-    print(f"report con la riga Sicurezza: {with_line} di {len(rows)}")
+    impl = [v for k, v in by_type.items() if "implementer" in k]
+    print(f"report con la riga Sicurezza: {sum(v[0] for v in by_type.values())} di {len(rows)}")
+    print(f"report degli implementatori con la riga Sicurezza: {sum(v[0] for v in impl)} di {sum(v[1] for v in impl)}")
+    for kind in sorted(by_type):
+        print(f"per tipo\t{kind}\t{by_type[kind][0]} di {by_type[kind][1]}")
 
 
 def _content_text(content):

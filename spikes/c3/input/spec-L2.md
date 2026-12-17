@@ -17,13 +17,13 @@ Nel progetto di prova il workflow `.github/workflows/ci.yml` fa girare i test a 
 ## Must-have
 
 - M1. Il riepilogo ha il titolo della PR e il numero dei test riusciti, falliti e saltati letti da `reports/junit.xml` — test: tests.test_summary.SummaryTest::test_summary_has_title_and_counts
-- M2. Il workflow lancia il riepilogo a ogni PR, nel job dei test, dopo i test — test: tests.test_workflow.WorkflowTest::test_summary_step_runs_on_every_pull_request
+- M2. Il workflow lancia il riepilogo a ogni PR con i test verdi, nel job dei test, dopo i test — test: tests.test_workflow.WorkflowTest::test_summary_step_runs_on_every_pull_request
 
 ## Tane di coniglio
 
 - Formato del riepilogo: scelta fatta, Markdown semplice: una riga con il titolo, poi una riga ciascuno per i test riusciti, falliti e saltati.
 - Dove scrive: scelta fatta, in fondo al file che GitHub indica in `GITHUB_STEP_SUMMARY` (GitHub lo mostra nella pagina del job); se il nome manca, su standard output.
-- Test che falliscono: scelta fatta, nessun riepilogo quando i test falliscono: il job è già rosso e il suo log dice quali.
+- Test che falliscono: scelta fatta, nel workflow il passo gira solo dopo test verdi: con i test rossi il job è già rosso e il suo log dice quali. I falliti del riepilogo contano gli `error` e i `failure` di `reports/junit.xml` quando lo script si lancia a mano.
 - File `reports/junit.xml` assente o illeggibile: scelta fatta, lo script esce con un codice diverso da zero e un messaggio.
 
 ## Cosa non fare

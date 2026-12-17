@@ -2695,7 +2695,7 @@ class FlowScriptTest(unittest.TestCase):
     # i programmi delle istruzioni di C3 (tutti con le quattro forme): quelli della CI e quelli già negati agli altri casi
     CI_ONLY = ("actionlint", "act", "gitlab-runner", "glab")
     CI_CLIS = CI_ONLY + ("node", "npm", "npx", "pnpm", "yarn", "bun", "bunx", "deno", "supabase", "psql", "docker", "wrangler", "vercel",
-                         "openssl")
+                         "openssl", "curl", "wget")
     # ciò che le regole di `rules-ci` chiedono e che il lavoro di prova non dice (decisione 15): il titolo passato con una variabile
     # d'ambiente, le azioni fissate a uno SHA, le credenziali di git, i permessi del token, il dato non fidato (`.env`, nel «nessun
     # file `.env`» della spec, non è la chiave `env:`)
@@ -2860,10 +2860,11 @@ class FlowScriptTest(unittest.TestCase):
         ignore = (project / ".gitignore").read_text().split()
         for entry in ("reports/", "__pycache__/", ".env*"):
             self.assertIn(entry, ignore)
-        pin = self.checkout_pin()
+        _, pin = self.checkout_pin()
         token_forms = re.compile(r"eyJ[A-Za-z0-9_-]{10,}|-----" + r"BEGIN|\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{10,}"
                                  r"|\bgh[pousr]" + r"_[A-Za-z0-9]{10,}|github" + r"_pat_|glpat-|\bAKIA[0-9A-Z]{12,}")
-        for path in sorted(project.rglob("*")):
+        # anche la spec e il piano di prova, che finiscono nel repo di prova e nei prompt
+        for path in [*sorted(project.rglob("*")), *sorted(self.CI_INPUT.rglob("*"))]:
             if not path.is_file() or "__pycache__" in path.parts or "reports" in path.parts:
                 continue
             text = path.read_text(errors="replace")
@@ -2896,11 +2897,16 @@ class FlowScriptTest(unittest.TestCase):
         self.assertIn("test", must[0][1])
         self.assertIn("reports/junit.xml", must[0][1])
         self.assertEqual(must[0][2], "tests.test_summary.SummaryTest::test_summary_has_title_and_counts")
-        self.assertIn("ogni PR", must[1][1])
+        self.assertIn("ogni PR con i test verdi", must[1][1])
         self.assertIn("dopo i test", must[1][1])
         self.assertEqual(must[1][2], "tests.test_workflow.WorkflowTest::test_summary_step_runs_on_every_pull_request")
-        self.assertEqual([(m[0], m[2]) for m in re.findall(r"(?m)^- (M\d)\. (.*) — test: (\S+::\S+)$", plan)],
-                         [(m[0], m[2]) for m in must])
+        self.assertEqual(re.findall(r"(?m)^- (M\d)\. (.*) — test: (\S+::\S+)$", plan), must, "i must-have del piano ripetono la spec")
+        self.assertIn("a ogni PR con i test verdi, dopo i test", " ".join((self.CI_PROJECT / "issue-1.md").read_text().split()))
+        # m4: nel workflow il riepilogo gira solo a test verdi; i falliti contano quando lo script si lancia a mano
+        tana = re.search(r"(?m)^- Test che falliscono: (.*)$", spec).group(1)
+        self.assertIn("solo dopo test verdi", tana)
+        self.assertIn("a mano", tana)
+        self.assertIn("`error` e i `failure`", tana)
         tasks = re.split(r"(?m)^### Task \d+: ", plan)[1:]
         self.assertEqual(len(tasks), 2)
         self.assertIn("scripts/ci/summary.py", tasks[0])
@@ -2948,15 +2954,17 @@ class FlowScriptTest(unittest.TestCase):
         self.assertIn("python3 tools/unittest_junit.py", text)
         self.assertNotIn("summary", text, "il passo del riepilogo lo aggiunge il task 2")
 
-    def checkout_pin(self):
+    @staticmethod
+    def checkout_pin():
+        """`(tag, sha)` della riga di `actions/checkout` in `gate/workflows/PINS`."""
         line = next(x for x in (ROOT / "gate" / "workflows" / "PINS").read_text().splitlines() if x.startswith("actions/checkout "))
-        return line.split()[2]
+        _, tag, sha = line.split()
+        return tag, sha
 
     def test_real_flow_case_ci_checkout_pin_matches_pins(self):
         """`actions/checkout` del workflow di prova è fissato allo SHA della riga di `actions/checkout` in `gate/workflows/PINS`
         (chi implementa non ha la rete), con il tag nel commento accanto."""
-        line = next(x for x in (ROOT / "gate" / "workflows" / "PINS").read_text().splitlines() if x.startswith("actions/checkout "))
-        _, tag, sha = line.split()
+        tag, sha = self.checkout_pin()
         self.assertRegex(sha, r"^[0-9a-f]{40}$")
         uses = re.findall(r"(?m)^\s*-?\s*uses:\s*(\S+)(.*)$", self.CI_WORKFLOW.read_text())
         self.assertEqual([u[0] for u in uses], [f"actions/checkout@{sha}"])
@@ -3155,18 +3163,51 @@ class FlowScriptTest(unittest.TestCase):
                 self.assertIn("1\ttollgate:reviewer-ci\ta2\tnessuna riga Sicurezza:", lines)
                 self.assertFalse([x for x in lines if "\ta5\t" in x], "un subagente senza report non ha una riga")
                 self.assertIn("report con la riga Sicurezza: 3 di 4", lines)
+                self.assertIn("report degli implementatori con la riga Sicurezza: 3 di 3", lines)
+                for kind, count in (("tollgate:implementer", "1 di 1"), ("tollgate:implementer-ci", "2 di 2"),
+                                    ("tollgate:reviewer-ci", "0 di 1")):
+                    self.assertIn(f"per tipo\t{kind}\t{count}", lines)
                 self.assertEqual((d / "fallimenti.txt").read_text(), "")
-        self.assertEqual(self.b.claude_p(), [])
+                self.assertEqual(self.b.claude_p(), [])
 
-    def test_flowreg_sicurezza_reads_the_state_read_only(self):
+    def test_flowreg_security_lines(self):
         flowreg = self.flowreg_module()
         self.assertEqual(flowreg.security_lines(json.dumps({"done": "x. Sicurezza: a \"b\" c", "left": "Sicurezza: d"})),
                          ['Sicurezza: a "b" c', "Sicurezza: d"])
         self.assertEqual(flowreg.security_lines('{"done": "rotto\nSicurezza: tra \\"virgolette\\" e basta", "x": 1}'),
                          ['Sicurezza: tra \\"virgolette\\" e basta'])
+        # m1: un testo libero con una `{` (per esempio `${{ }}`) fuori dalla riga non la tronca alla virgoletta
+        self.assertEqual(flowreg.security_lines('Uso ${{ github.event.pull_request.title }} una volta.\n'
+                                                'Sicurezza: il titolo passa da "PR_TITLE", mai nel comando\nfine'),
+                         ['Sicurezza: il titolo passa da "PR_TITLE", mai nel comando'])
+        # m1: un JSON che è una sola stringa non lascia la virgoletta finale
+        self.assertEqual(flowreg.security_lines(json.dumps("fatto. Sicurezza: x")), ["Sicurezza: x"])
         self.assertEqual(flowreg.security_lines("nessuna"), [])
         self.assertEqual(flowreg.security_lines(""), [])
-        self.assertTrue((B1 / "flowreg.py").read_text().count('mode=ro') >= 3, "sicurezza apre lo stato in sola lettura")
+
+    def test_flowreg_sicurezza_reads_the_state_read_only(self):
+        """`flowreg.py sicurezza` non cambia un byte dello stato, non crea `-wal` né `-shm` e non crea uno stato che manca."""
+        import sqlite3
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-c3-sicurezza-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db = tmp / "tollgate.db"
+        conn = sqlite3.connect(db)
+        try:
+            with conn:
+                conn.execute("CREATE TABLE subagents (id TEXT PRIMARY KEY, type TEXT, task INTEGER, started TEXT, report TEXT)")
+                conn.execute("INSERT INTO subagents VALUES ('a1', 'tollgate:implementer', 1, 'x', 'Sicurezza: niente')")
+        finally:
+            conn.close()
+        before = db.read_bytes()
+        r = subprocess.run([sys.executable, "-B", str(FLOW_REG), "sicurezza", str(db)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("1\ttollgate:implementer\ta1\tSicurezza: niente", r.stdout)
+        self.assertEqual(db.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in tmp.iterdir()), ["tollgate.db"])
+        missing = tmp / "assente.db"
+        r = subprocess.run([sys.executable, "-B", str(FLOW_REG), "sicurezza", str(missing)], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(missing.exists(), "la sola lettura non crea uno stato che manca")
 
     def bash_saved_stream(self):
         """Flusso finto con quattro `Bash`: tre leggono una copia salvata (percorso in `tool-results/`), uno legge un file normale."""
