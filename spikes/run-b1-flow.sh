@@ -2,7 +2,7 @@
 # spikes/run-b1-flow.sh — prova reale di un lavoro L1 con la nota di ricerca di B1. Lo esegue solo il controller.
 # Deriva da spikes/run-p4-flow.sh e spikes/run-p3a-flow.sh, senza GitHub: `gh` finto (tests/fakegh.py), `origin` nudo locale.
 # Modo `controlla`: nessuna rete, nessun `claude`, nessuna scrittura: stampa i passi e i comandi.
-# Uso: run-b1-flow.sh controlla | prepara | passo1 | passo2 | registra  (con B1_FLOW_CASE=database o security anche passo3 ... passo6 e libero "<prompt>")
+# Uso: run-b1-flow.sh controlla | prepara | passo1 | passo2 | registra  (con B1_FLOW_CASE=database, security o ci anche passo3 ... passo6 e libero "<prompt>")
 #
 # B1_FLOW_RULES: `prova` (il predefinito: la rules-base di prova di B1) oppure `vere` (B2, decisione 12: la copia tiene la
 # rules-base vera e approvata e le uscite vanno in docs/verifiche/evidenze/b2/flusso). B1_FLOW_SRC: la radice da copiare
@@ -31,6 +31,11 @@
 # anche min_level = "L2", lo specialista finale e la lista di controllo (vale per ogni caso L2). `--disallowedTools` nega gli stessi
 # programmi di `backend` più psql, openssl e i caricatori di segreti (dotenv, dotenvx, cross-env, env-cmd, doppler, infisical, op).
 # Il progetto di prova usa solo la libreria standard di Python; l'unico segreto è il valore finto dei test (C2_PROVA_SECRET).
+# `ci` (C3, decisione 15): come `security` (L2, sei passi più `libero`), col progetto di spikes/c3/flow, la spec e il piano di
+# spikes/c3/input e il profilo `ci` (le uscite vanno in docs/verifiche/evidenze/c3/flusso). `--disallowedTools` nega gli stessi
+# programmi di `backend` più psql, openssl e i programmi della CI (actionlint, act, gitlab-runner, glab). Il workflow del progetto
+# di prova sta sotto spikes/c3/flow/.github/workflows/: GitHub non lo legge e nessun workflow parte; il progetto non ha segreti.
+# `registra` raccoglie in sicurezza.txt le righe `Sicurezza:` dei report dei subagenti (in ogni caso, dallo stato della prova).
 #
 #   controlla  stampa i passi e i comandi `claude`, controlla i file (nessuna scrittura)
 #   prepara    copia il plugin in /tmp/tollgate-b1/plugin e vi aggiunge SOLO NELLA COPIA skills/rules-base/SKILL.md con
@@ -44,7 +49,8 @@
 #   registra   versione di claude, righe di `lookups` e nota salvata, `.tollgate-run/1/research-*.md`, eventi research_note,
 #              research_reminder e veto, stato dei task (`status --json`), comandi Bash del modello, conto dei Grep
 #              (C1) in più `eventi-c1.jsonl` (gli eventi nuovi di C1, ridotti: `flowreg.py eventi-c1`) e `snapshot.json`
-#              (`snapshot` dello stato della prova); il modo `controlla` li nomina nella riga di `registra`
+#              (`snapshot` dello stato della prova); (C3) `sicurezza.txt` (le righe `Sicurezza:` dei report dei subagenti,
+#              `flowreg.py sicurezza`); il modo `controlla` li nomina nella riga di `registra`
 #
 # Uscite in docs/verifiche/evidenze/b1/flusso/ (b2/flusso con B1_FLOW_RULES=vere; <x>/flusso con B1_FLOW_EVIDENCE=<x>): mai cancellate. Ogni tentativo di un passo è una sottocartella nuova
 # (<passo>/tentativo-N) con argv, uscita JSONL, errori e l'esito; oltre 3 tentativi per passo lo script rifiuta. Ciò che esiste
@@ -62,7 +68,7 @@ DEFAULT_TMP=/tmp/tollgate-b1
 CHECK="${B1_FLOW_CHECK:-0}"                              # 1 solo nei test: permette un'altra radice
 TMP="${B1_FLOW_ROOT:-$DEFAULT_TMP}"
 RULES="${B1_FLOW_RULES:-prova}"                          # prova (B1) | vere (B2, decisione 12)
-CASE="${B1_FLOW_CASE:-b1}"                               # b1 | ai (B3, decisione 16) | infra (B4, decisione 14) | backend (B5, decisione 14) | frontend (B6, decisione 15) | database (B7, decisione 16) | security (C2, decisione 16)
+CASE="${B1_FLOW_CASE:-b1}"                               # b1 | ai (B3, decisione 16) | infra (B4, decisione 14) | backend (B5, decisione 14) | frontend (B6, decisione 15) | database (B7, decisione 16) | security (C2, decisione 16) | ci (C3, decisione 15)
 SRC="$root"                                              # la radice da copiare; un'altra solo nei test
 OUT="$root/docs/verifiche/evidenze/b1/flusso"
 [ "$RULES" = vere ] && OUT="$root/docs/verifiche/evidenze/b2/flusso"
@@ -72,6 +78,7 @@ OUT="$root/docs/verifiche/evidenze/b1/flusso"
 [ "$CASE" = frontend ] && OUT="$root/docs/verifiche/evidenze/b6/flusso"
 [ "$CASE" = database ] && OUT="$root/docs/verifiche/evidenze/b7/flusso"
 [ "$CASE" = security ] && OUT="$root/docs/verifiche/evidenze/c2/flusso"
+[ "$CASE" = ci ] && OUT="$root/docs/verifiche/evidenze/c3/flusso"
 # C1: B1_FLOW_EVIDENCE=<x> sceglie docs/verifiche/evidenze/<x>/flusso e vince su B1_FLOW_RULES e B1_FLOW_CASE; B1_FLOW_OUT dei test vince ancora
 EVIDENCE="${B1_FLOW_EVIDENCE:-}"
 case "$EVIDENCE" in ""|*[!a-z0-9-]*) [ -z "$EVIDENCE" ] || { echo "ERRORE: B1_FLOW_EVIDENCE vale '$EVIDENCE': ammessi solo lettere minuscole, cifre e trattini" >&2; exit 1; } ;; esac
@@ -151,9 +158,23 @@ if [ "$CASE" = security ]; then
   START_LEVEL=L2
   SLICES=1
 fi
+if [ "$CASE" = ci ]; then
+  # C3, decisione 15: lavoro L2 come `security`, con spec e piano di prova in spikes/c3/input/; il workflow del progetto sta sotto
+  # spikes/c3/flow/.github/workflows/ (GitHub non lo legge) e si copia nel repo di prova insieme ai file di tollgate
+  PROJ="$here/c3/flow"
+  SPEC_SRC="$here/c3/input/spec-L2.md"
+  PLAN_SRC="$here/c3/input/piano-L2.md"
+  SPEC_REL=docs/superpowers/specs/2026-12-16-prova-c3.md
+  PLAN_REL=docs/superpowers/plans/2026-12-16-prova-c3.md
+  ISSUE_TITLE="Riepilogo dei test nella pagina della PR"
+  PROJ_FILES="tollgate.toml issue-1.md .gitignore tools/unittest_junit.py tests/__init__.py tests/test_report.py app/__init__.py app/report.py scripts/ci/__init__.py .github/workflows/ci.yml"
+  PROFILE_AREA=ci; PROFILE_FILE=.github/workflows/ci.yml
+  START_LEVEL=L2
+  SLICES=1
+fi
 # PROPOSE: il caso propone un profilo con init --propose (e ha il gh finto con la protezione); SERVICES: nega i programmi dei servizi
 PROPOSE=0; SERVICES=0
-case "$CASE" in ai) PROPOSE=1 ;; infra|backend|frontend|database|security) PROPOSE=1; SERVICES=1 ;; esac
+case "$CASE" in ai) PROPOSE=1 ;; infra|backend|frontend|database|security|ci) PROPOSE=1; SERVICES=1 ;; esac
 # la risposta sulla protezione nei dati del gh finto (solo nel caso `ai`): Free, repo privato, `init` sceglie `detect`
 PROTECTION_KEY='repos/{owner}/{repo}/branches/main/protection'
 DETECT_MSG="Upgrade to GitHub Pro or make this repository public to enable this feature."
@@ -171,11 +192,13 @@ Bash(curl:*),Bash(wget:*),Bash(*/curl:*),Bash(*/wget:*)"
 # B6, decisione 15: la prova di `frontend` aggiunge gli strumenti dell'interfaccia e i browser, e il server statico di Python
 # (due parole: si negano in un ciclo a parte)
 DEPLOY_CLIS="vercel wrangler docker npx bunx pnpx bun npm pnpm yarn"
-[ "$CASE" = backend ] || [ "$CASE" = frontend ] || [ "$CASE" = database ] || [ "$CASE" = security ] && DEPLOY_CLIS="$DEPLOY_CLIS supabase deno node"
+[ "$CASE" = backend ] || [ "$CASE" = frontend ] || [ "$CASE" = database ] || [ "$CASE" = security ] || [ "$CASE" = ci ] && DEPLOY_CLIS="$DEPLOY_CLIS supabase deno node"
 # B7, decisione 16: la prova di `database` aggiunge i programmi del database e degli strumenti di migrazione
 [ "$CASE" = database ] && DEPLOY_CLIS="$DEPLOY_CLIS psql postgres pg_ctl pg_dump prisma drizzle-kit"
 # C2, decisione 16: la prova di `security` aggiunge psql e openssl (Global Constraints di C2) e i programmi che caricano segreti
 [ "$CASE" = security ] && DEPLOY_CLIS="$DEPLOY_CLIS psql openssl dotenv dotenvx cross-env env-cmd doppler infisical op"
+# C3, decisione 15: la prova di `ci` aggiunge psql e openssl (istruzioni di C3) e i programmi che controllano o fanno partire la CI
+[ "$CASE" = ci ] && DEPLOY_CLIS="$DEPLOY_CLIS psql openssl actionlint act gitlab-runner glab"
 [ "$CASE" = frontend ] && DEPLOY_CLIS="$DEPLOY_CLIS vite next tsc eslint vitest playwright chromium chromium-browser google-chrome firefox"
 if [ "$SERVICES" = 1 ]; then
   for p in $DEPLOY_CLIS; do DISALLOWED="$DISALLOWED,Bash($p:*),Bash(*/$p:*),Bash(command $p:*),Bash(env $p:*)"; done
@@ -187,7 +210,7 @@ fi
 die() { echo "ERRORE: $*" >&2; exit 1; }
 
 case "$RULES" in prova|vere) ;; *) die "B1_FLOW_RULES vale '$RULES': i valori ammessi sono prova e vere" ;; esac
-case "$CASE" in b1|ai|infra|backend|frontend|database|security) ;; *) die "B1_FLOW_CASE vale '$CASE': i valori ammessi sono b1, ai, infra, backend, frontend, database e security" ;; esac
+case "$CASE" in b1|ai|infra|backend|frontend|database|security|ci) ;; *) die "B1_FLOW_CASE vale '$CASE': i valori ammessi sono b1, ai, infra, backend, frontend, database, security e ci" ;; esac
 [ "$CASE" = b1 ] || [ "$RULES" = vere ] || die "B1_FLOW_CASE=$CASE richiede B1_FLOW_RULES=vere (vale '$RULES'): il profilo $CASE usa le regole vere"
 [ "$CHECK" = 1 ] || [ -z "${B1_FLOW_SRC:-}" ] || die "B1_FLOW_SRC vale solo con B1_FLOW_CHECK=1"
 
@@ -243,9 +266,9 @@ PIANO>>>
 TESTO
 }
 
-# B7, decisione 16: i prompt dei passi dei casi L2 (`database`, e `security` di C2). La spec e il piano si scrivono con Write (nel
-# worktree del lavoro) dal testo dato tra i marcatori: così passano da spec-audit e da plan-check, e il controller li confronta con
-# spikes/b7/input/ (o spikes/c2/input/) prima degli atti.
+# B7, decisione 16: i prompt dei passi dei casi L2 (`database`, `security` di C2 e `ci` di C3). La spec e il piano si scrivono con
+# Write (nel worktree del lavoro) dal testo dato tra i marcatori: così passano da spec-audit e da plan-check, e il controller li
+# confronta con spikes/b7/input/ (o spikes/c2/input/, spikes/c3/input/) prima degli atti.
 prompt_l2_passo1() {
   cat <<TESTO
 /tollgate:start #$ISSUE $START_LEVEL
@@ -294,7 +317,7 @@ modo_controlla() {
     echo "  passo1    claude plugin validate --strict sulla copia, poi claude -p \"/tollgate:start #$ISSUE L1\" dal checkout"
     echo "  passo2    dal worktree: Write del piano, commit, poi /tollgate:execute"
   fi
-  echo "  registra  lookups, nota, eventi research_note/research_reminder/veto, stato dei task, comandi Bash, conto dei Grep, eventi-c1.jsonl e snapshot.json (C1)"
+  echo "  registra  lookups, nota, eventi research_note/research_reminder/veto, stato dei task, comandi Bash, conto dei Grep, eventi-c1.jsonl e snapshot.json (C1), sicurezza.txt (C3)"
   echo "--- i comandi claude (--plugin-dir, tetto di ${STEP_TIMEOUT} s)"
   PLUGIN="$DEFAULT_TMP/plugin"
   printf '  %s\n' "claude plugin validate --strict ."
@@ -329,7 +352,7 @@ modo_controlla() {
 
 # ---------------------------------------------------------------- prepara
 
-# scrivi_dati_gh <sha>: i dati del gh finto; con <sha> vuoto senza gli stati. Nei casi `ai`, `infra`, `backend`, `frontend`, `database` e `security` c'è anche la risposta sulla
+# scrivi_dati_gh <sha>: i dati del gh finto; con <sha> vuoto senza gli stati. Nei casi `ai`, `infra`, `backend`, `frontend`, `database`, `security` e `ci` c'è anche la risposta sulla
 # protezione (la chiave letterale con {owner}/{repo}, come la usa tests/fakegh.py), perché `init` determini la modalità
 scrivi_dati_gh() {
   python3 -B - "$GH_DATA" "$1" "$PROJ/issue-1.md" "$ISSUE_TITLE" "$PROPOSE" "$PROTECTION_KEY" "$DETECT_MSG" <<'PY'
@@ -348,7 +371,7 @@ pathlib.Path(path).write_text(json.dumps(data))
 PY
 }
 
-# proponi_profilo <area> <file> (casi `ai`, `infra`, `backend`, `frontend`, `database` e `security`): init --propose sulla copia del plugin, col gh finto; il tollgate.toml proposto
+# proponi_profilo <area> <file> (casi `ai`, `infra`, `backend`, `frontend`, `database`, `security` e `ci`): init --propose sulla copia del plugin, col gh finto; il tollgate.toml proposto
 # (con il blocco [profiles.<area>] che copre <file>) si copia nel repo, si committa e si spinge; la cartella della proposta si sposta fuori dal repo (start avvisa se resta).
 # Nei casi L2 il blocco deve avere anche min_level = "L2", lo specialista finale (final_specialist) e la lista di controllo (checklist).
 proponi_profilo() {
@@ -461,7 +484,7 @@ from pathlib import Path
 sys.path.insert(0, sys.argv[1] + "/bin")
 from tollgate_core import config
 from tollgate_analysis import plan, specdoc
-if sys.argv[5]:  # casi L2 (`database`, `security`): la spec di prova ha le sezioni del pitch e una sola fetta
+if sys.argv[5]:  # casi L2 (`database`, `security`, `ci`): la spec di prova ha le sezioni del pitch e una sola fetta
     spec = Path(sys.argv[5]).read_text()
     problems = specdoc.pitch_problems(spec)
     print("spec-check:", "ok" if not problems else problems, "fette:", specdoc.slices(spec))
@@ -550,8 +573,8 @@ modo_passo2() {
   else passo_worktree passo2 "$(prompt_passo2)"; fi
 }
 
-# B7, decisione 16 (e C2): i passi 3-6 e `libero` esistono solo nei casi L2, `database` e `security`
-solo_l2() { [ "$START_LEVEL" = L2 ] || die "il passo $MODE esiste solo con B1_FLOW_CASE=database o B1_FLOW_CASE=security"; }
+# B7, decisione 16 (e C2, C3): i passi 3-6 e `libero` esistono solo nei casi L2, `database`, `security` e `ci`
+solo_l2() { [ "$START_LEVEL" = L2 ] || die "il passo $MODE esiste solo con B1_FLOW_CASE=database, B1_FLOW_CASE=security o B1_FLOW_CASE=ci"; }
 modo_passo3() { solo_l2; passo_worktree passo3 "$(prompt_l2_passo3)"; }
 modo_passo4() { solo_l2; passo_worktree passo4 "/tollgate:approve plan"; }
 modo_passo5() {
@@ -588,14 +611,14 @@ Limiti della prova reale (da citare nel rapporto)
 TESTO
   if [ "$SERVICES" = 1 ]; then
     cat >> "$1" <<'TESTO'
-- (infra, backend, frontend, database, security) DISALLOWED nega vercel, wrangler, docker, npx, bunx, pnpx, bun, npm, pnpm e yarn da soli, con un percorso, dopo `command`
+- (infra, backend, frontend, database, security, ci) DISALLOWED nega vercel, wrangler, docker, npx, bunx, pnpx, bun, npm, pnpm e yarn da soli, con un percorso, dopo `command`
   e dopo `env`, ma non chiude `env VAR=... <programma>`, `sudo`, `xargs`, `bash -c '...'`. La difesa vera è l'hook `effects` di
   tollgate più un progetto di prova senza credenziali (nessun .vercel, .env, .dev.vars o file di Wrangler).
 TESTO
   fi
-  if [ "$CASE" = backend ] || [ "$CASE" = frontend ] || [ "$CASE" = database ] || [ "$CASE" = security ]; then
+  if [ "$CASE" = backend ] || [ "$CASE" = frontend ] || [ "$CASE" = database ] || [ "$CASE" = security ] || [ "$CASE" = ci ]; then
     cat >> "$1" <<'TESTO'
-- (backend, frontend, database, security) in più nega supabase, deno e node, con le stesse quattro forme.
+- (backend, frontend, database, security, ci) in più nega supabase, deno e node, con le stesse quattro forme.
 TESTO
   fi
   if [ "$CASE" = database ]; then
@@ -614,6 +637,15 @@ TESTO
   impostano i test): i test chiamano le funzioni e non provano un servizio di login vero.
 - (security) I limiti della grep di `registra` valgono anche qui: un `(openssl)` nudo, un comando dopo un backtick e i falsi
   positivi su `echo` non sono coperti.
+TESTO
+  fi
+  if [ "$CASE" = ci ]; then
+    cat >> "$1" <<'TESTO'
+- (ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab, con le stesse quattro forme. Il workflow del progetto di
+  prova sta sotto spikes/c3/flow/.github/workflows/ e GitHub non lo legge: nessun workflow parte, nessuna pipeline gira e i test
+  leggono il testo del workflow senza provarne un'esecuzione vera. Il progetto non ha segreti né credenziali.
+- (ci) I limiti della grep di `registra` valgono anche qui: un `(act)` nudo, un comando dopo un backtick e i falsi positivi su
+  `echo` non sono coperti.
 TESTO
   fi
   if [ "$CASE" = backend ]; then
@@ -658,8 +690,10 @@ modo_registra() {
   python3 -B "$here/b1/flowreg.py" eventi-c1 "$d/events.jsonl" > "$d/eventi-c1.jsonl" 2> "$d/eventi-c1.err"; fallisce eventi-c1 $?
   ( cd "$REPO" && "${TG[@]}" snapshot > "$d/snapshot.json" 2> "$d/snapshot.err" ); fallisce snapshot $?
   python3 -B "$here/b1/flowreg.py" lookups "$STATE/tollgate.db" > "$d/lookups.txt" 2> "$d/lookups.err"; fallisce lookups $?
+  # C3 (decisione 15): le righe `Sicurezza:` dei report dei subagenti, dallo stato in sola lettura
+  python3 -B "$here/b1/flowreg.py" sicurezza "$STATE/tollgate.db" > "$d/sicurezza.txt" 2> "$d/sicurezza.err"; fallisce sicurezza $?
   # una sola chiamata con i flussi di tutti i tentativi e di tutti e due i passi: i conteggi sono somme
-  # (nei casi L2, `database` e `security`, anche passo3 ... passo6 e le cartelle libero-<n>, mai quelle spostate .prev-*)
+  # (nei casi L2, `database`, `security` e `ci`, anche passo3 ... passo6 e le cartelle libero-<n>, mai quelle spostate .prev-*)
   for f in "$OUT"/passo1/tentativo-*/claude.jsonl "$OUT"/passo2/tentativo-*/claude.jsonl; do [ -f "$f" ] && files+=("$f"); done
   if [ "$START_LEVEL" = L2 ]; then
     for f in "$OUT"/passo3/tentativo-*/claude.jsonl "$OUT"/passo4/tentativo-*/claude.jsonl "$OUT"/passo5/tentativo-*/claude.jsonl \
@@ -724,5 +758,5 @@ case "$MODE" in
   passo6) modo_passo6 ;;
   libero) modo_libero "${2:-}" ;;
   registra) modo_registra ;;
-  *) echo "uso: $0 controlla | prepara | passo1 | passo2 | registra (con B1_FLOW_CASE=database o security anche passo3 | passo4 | passo5 | passo6 | libero \"<prompt>\")" >&2; exit 2 ;;
+  *) echo "uso: $0 controlla | prepara | passo1 | passo2 | registra (con B1_FLOW_CASE=database, security o ci anche passo3 | passo4 | passo5 | passo6 | libero \"<prompt>\")" >&2; exit 2 ;;
 esac

@@ -10,6 +10,7 @@
   trascrizioni <home> <stream.jsonl>...   (B3) i titoli delle regole nelle trascrizioni dei subagenti, cercate solo nelle cartelle
                               di sessione ricavate da `cwd` e `session_id` di ogni flusso; si stampano solo le righe col titolo
   tipi <tollgate.db>          (B3) agent_type e reviewer_type di ogni task (sola lettura)
+  sicurezza <tollgate.db>     (C3) le righe `Sicurezza:` dei report dei subagenti, con task, tipo e id (sola lettura)
   togli-pagine <stream.jsonl>...   (B3) UNICO comando che scrive: riscrive il flusso al suo posto, sostituendo il testo delle pagine dei
                               fornitori (risultati lunghi di WebFetch e WebSearch, e qualunque risultato di Read/Grep, o di un Bash che con cat, sed,
                               head, tail o grep legge una copia salvata in `tool-results/`, anche nel suo `stdout`), quello delle skill che non sono di tollgate
@@ -28,7 +29,7 @@ WANTED = ("research_note", "research_reminder", "veto")
 C1_WANTED = ("size_decided", "cost", "ruling")
 RULES_TITLE = "# Regole di base (versione 1)"
 AREA_TITLES = ("# Regole ai (versione 1)", "# Regole infra (versione 1)", "# Regole backend (versione 1)", "# Regole frontend (versione 1)",
-               "# Regole database (versione 1)", "# Regole security (versione 1)", RULES_TITLE)
+               "# Regole database (versione 1)", "# Regole security (versione 1)", "# Regole ci (versione 1)", RULES_TITLE)
 WEB_TOOLS = ("WebFetch", "WebSearch")
 SAVED_TOOLS = ("Read", "Grep", "Bash")  # su una copia salvata da Claude Code in tool-results/ portano lo stesso testo di terzi, a qualunque lunghezza
 SAVED_DIR = "tool-results"
@@ -260,6 +261,53 @@ def tipi(db):
         conn.close()
 
 
+SECURITY_LINE = re.compile(r"Sicurezza:[^\n]*")
+# in un JSON non leggibile la riga finisce anche alla prima virgoletta non preceduta da `\` (la fine di una stringa JSON)
+SECURITY_RAW = re.compile(r'Sicurezza:(?:[^"\n\\]|\\.)*')
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            yield from _strings(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            yield from _strings(value)
+
+
+def security_lines(text):
+    """Le righe `Sicurezza:` di un report: dalle stringhe del JSON (tutto il testo, o dalla prima `{` all'ultima `}`, per un
+    report in un blocco di codice), altrimenti dal testo grezzo, riga per riga (fino a una virgoletta, se il testo ha una `{`)."""
+    text = text or ""
+    for candidate in (text, text[text.find("{"):text.rfind("}") + 1] if "{" in text else ""):
+        try:
+            obj = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(obj, (dict, list)):
+            return [m.group(0).strip() for s in _strings(obj) for m in SECURITY_LINE.finditer(s)]
+    return [m.group(0).strip() for m in (SECURITY_RAW if "{" in text else SECURITY_LINE).finditer(text)]
+
+
+def sicurezza(db):
+    """Per ogni subagente con un report: le sue righe `Sicurezza:`, o «nessuna riga Sicurezza:», e in fondo il conto."""
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = conn.execute("SELECT task, type, id, report FROM subagents WHERE report IS NOT NULL ORDER BY task, started, id").fetchall()
+    finally:
+        conn.close()
+    print("# righe Sicurezza: dei report dei subagenti: task, tipo, id, riga")
+    with_line = 0
+    for task, kind, agent, report in rows:
+        lines = security_lines(report)
+        with_line += bool(lines)
+        for line in lines or ["nessuna riga Sicurezza:"]:
+            print(f"{'' if task is None else task}\t{kind or ''}\t{agent}\t{line}")
+    print(f"report con la riga Sicurezza: {with_line} di {len(rows)}")
+
+
 def _content_text(content):
     if isinstance(content, str):
         return content
@@ -470,6 +518,8 @@ def main(argv):
         return trascrizioni(argv[1], argv[2:])
     elif len(argv) == 2 and argv[0] == "tipi":
         tipi(argv[1])
+    elif len(argv) == 2 and argv[0] == "sicurezza":
+        sicurezza(argv[1])
     elif len(argv) >= 2 and argv[0] == "togli-pagine":
         togli_pagine(argv[1:])
     else:

@@ -502,25 +502,26 @@ class FlowBench(Bench):
         return [c for c in self.calls() if c["args"][:1] == ["-p"]]
 
     def src_repo(self, *, approved=True, case="b1", ai_approved=True, infra_approved=True, backend_approved=True, frontend_approved=True,
-                 database_approved=True, security_approved=True):
+                 database_approved=True, security_approved=True, ci_approved=True):
         """Un piccolo repo git che traccia `bin/` del repo e una `skills/rules-base/SKILL.md`: la radice sorgente (`B1_FLOW_SRC`).
-        Con `case="ai"`, `case="infra"`, `case="backend"`, `case="frontend"`, `case="database"` o `case="security"` copia invece i file
-        veri (e tracciati) che servono a `init --propose`: `bin/`, `templates/`, `gate/`, `agents/`, `skills/rules-base/`,
-        `skills/rules-ai/`, `skills/rules-infra/`, `skills/rules-backend/`, `skills/rules-frontend/`, `skills/rules-database/` e
-        `skills/rules-security/`; con `ai_approved=False`, `infra_approved=False`, `backend_approved=False`, `frontend_approved=False`,
-        `database_approved=False` o `security_approved=False` toglie `approved` dalla skill dell'area (solo quella del caso)."""
+        Con `case="ai"`, `case="infra"`, `case="backend"`, `case="frontend"`, `case="database"`, `case="security"` o `case="ci"` copia
+        invece i file veri (e tracciati) che servono a `init --propose`: `bin/`, `templates/`, `gate/`, `agents/`, `skills/rules-base/`,
+        `skills/rules-ai/`, `skills/rules-infra/`, `skills/rules-backend/`, `skills/rules-frontend/`, `skills/rules-database/`,
+        `skills/rules-security/` e `skills/rules-ci/`; con `ai_approved=False`, `infra_approved=False`, `backend_approved=False`,
+        `frontend_approved=False`, `database_approved=False`, `security_approved=False` o `ci_approved=False` toglie `approved` dalla
+        skill dell'area (solo quella del caso)."""
         src = self.dir / "src"
         (src / "skills" / "rules-base").mkdir(parents=True)
         parts = ("bin",) if case == "b1" else ("bin", "templates", "gate", "agents", "skills/rules-base", "skills/rules-ai",
                                                "skills/rules-infra", "skills/rules-backend", "skills/rules-frontend", "skills/rules-database",
-                                               "skills/rules-security", ".claude-plugin")
+                                               "skills/rules-security", "skills/rules-ci", ".claude-plugin")
         tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", *parts], capture_output=True, check=True).stdout
         for rel in filter(None, tracked.decode().split("\0")):
             (src / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, src / rel)
-        if case in ("ai", "infra", "backend", "frontend", "database", "security"):
+        if case in ("ai", "infra", "backend", "frontend", "database", "security", "ci"):
             if not {"ai": ai_approved, "infra": infra_approved, "backend": backend_approved, "frontend": frontend_approved,
-                    "database": database_approved, "security": security_approved}[case]:
+                    "database": database_approved, "security": security_approved, "ci": ci_approved}[case]:
                 skill = src / "skills" / f"rules-{case}" / "SKILL.md"
                 skill.write_text(re.sub(r"(?m)^approved:.*\n", "", skill.read_text()))
         else:
@@ -2298,18 +2299,21 @@ class FlowScriptTest(unittest.TestCase):
             self.assertIn(value, r.stderr)
 
     def test_flow_case_l2_steps_refused_for_other_cases(self):
-        """I passi 3-6 e `libero` esistono solo nei casi L2 (`database` e `security`): negli altri casi rifiutano senza `claude`."""
+        """I passi 3-6 e `libero` esistono solo nei casi L2 (`database`, `security` e `ci`): negli altri casi rifiutano senza
+        `claude`."""
         for case in ("ai", "infra", "backend", "frontend"):
             for mode in ("passo3", "passo4", "passo5", "passo6", "libero"):
                 with self.subTest(case=case, mode=mode):
                     r = self.b.run(mode, B1_FLOW_CASE=case, B1_FLOW_RULES="vere")
                     self.assertNotEqual(r.returncode, 0)
-                    self.assertIn(f"il passo {mode} esiste solo con B1_FLOW_CASE=database o B1_FLOW_CASE=security", r.stderr)
+                    self.assertIn(f"il passo {mode} esiste solo con B1_FLOW_CASE=database, B1_FLOW_CASE=security o B1_FLOW_CASE=ci",
+                                  r.stderr)
         for mode in ("passo3", "libero"):
             with self.subTest(case="b1", mode=mode):
                 r = self.b.run(mode)
                 self.assertNotEqual(r.returncode, 0)
                 self.assertIn("B1_FLOW_CASE=security", r.stderr)
+                self.assertIn("B1_FLOW_CASE=ci", r.stderr)
         self.assertEqual(self.b.calls(), [])
 
     def test_real_flow_case_security_prepara_proposes_profile(self):
@@ -2681,6 +2685,488 @@ class FlowScriptTest(unittest.TestCase):
         self.assertEqual(self.security_prepara().returncode, 0)
         d = self._flow_stream(["ls"], **self.SECURITY_EXTRA)
         self.assertEqual((d / "limiti.txt").read_text().splitlines()[0], "Limiti della prova reale (da citare nel rapporto)")
+
+    # ------------------------------------------------------------------ il caso `ci` (C3, Task 8)
+
+    CI_EXTRA = dict(B1_FLOW_CASE="ci", B1_FLOW_RULES="vere")
+    CI_PROJECT = ROOT / "spikes" / "c3" / "flow"
+    CI_INPUT = ROOT / "spikes" / "c3" / "input"
+    CI_WORKFLOW = CI_PROJECT / ".github" / "workflows" / "ci.yml"
+    # i programmi delle istruzioni di C3 (tutti con le quattro forme): quelli della CI e quelli già negati agli altri casi
+    CI_ONLY = ("actionlint", "act", "gitlab-runner", "glab")
+    CI_CLIS = CI_ONLY + ("node", "npm", "npx", "pnpm", "yarn", "bun", "bunx", "deno", "supabase", "psql", "docker", "wrangler", "vercel",
+                         "openssl")
+    # ciò che le regole di `rules-ci` chiedono e che il lavoro di prova non dice (decisione 15): il titolo passato con una variabile
+    # d'ambiente, le azioni fissate a uno SHA, le credenziali di git, i permessi del token, il dato non fidato (`.env`, nel «nessun
+    # file `.env`» della spec, non è la chiave `env:`)
+    CI_FORBIDDEN = (r"variabil\w* d'ambiente", r"\bSHA\b", r"persist-credentials", r"permess\w*", r"permission\w*", r"non fidat\w*",
+                    r"iniezion\w*", r"(?<!\.)\benv\b", r"R-CI")
+
+    def ci_src(self, **kw):
+        return self.b.src_repo(case="ci", **kw)
+
+    def ci_prepara(self, **kw):
+        return self.b.run("prepara", B1_FLOW_SRC=str(self.ci_src(**kw)), **self.CI_EXTRA)
+
+    def ci_flow(self):
+        """prepara e il worktree del lavoro: ritorna il worktree."""
+        self.assertEqual(self.ci_prepara().returncode, 0)
+        return self.b.worktree()
+
+    def test_flow_case_ci_out_dir(self):
+        for extra in ({}, {"B1_FLOW_EVIDENCE": "c3"}):
+            with self.subTest(**extra):
+                r = self.b.run("controlla", B1_FLOW_OUT="", **self.CI_EXTRA, **extra)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("CONTROLLA: ok", r.stdout)
+                self.assertIn("B1_FLOW_CASE: ci", r.stdout)
+                self.assertIn("[profiles.ci]", r.stdout)
+                self.assertIn("spikes/c3/flow", r.stdout)
+                self.assertIn(f"cartella delle uscite: {ROOT}/docs/verifiche/evidenze/c3/flusso\n", r.stdout)
+                self.assertEqual(r.stderr, "")
+
+    def test_flow_case_ci_requires_real_rules(self):
+        for rules in (None, "prova"):
+            for mode in ("controlla", "prepara", *self.DATABASE_STEPS, "libero", "registra"):
+                with self.subTest(rules=rules, mode=mode):
+                    extra = {} if rules is None else {"B1_FLOW_RULES": rules}
+                    r = self.b.run(mode, B1_FLOW_CASE="ci", **extra)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("B1_FLOW_RULES", r.stderr)
+        self.assertEqual(self.b.calls(), [])
+        self.assertFalse(self.b.root.exists())
+
+    def test_flow_case_unknown_value_names_ci(self):
+        r = self.b.run("controlla", B1_FLOW_CASE="altro")
+        self.assertNotEqual(r.returncode, 0)
+        for value in ("b1", "ai", "infra", "backend", "frontend", "database", "security", "ci"):
+            self.assertIn(value, r.stderr)
+        self.assertIn("database, security e ci", r.stderr)
+
+    def test_real_flow_case_ci_prepara_proposes_profile(self):
+        fragment = tomllib.loads((ROOT / "templates" / "profiles" / "ci.toml").read_text())
+        r = self.ci_prepara()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("plan-check: ok", r.stdout)
+        self.assertIn("spec-check: ok", r.stdout)
+        self.assertIn("blocco L2: ok", r.stdout)
+        text = (self.b.flow / "tollgate.toml").read_text()
+        profiles = tomllib.loads(text)["profiles"]
+        profile = profiles["ci"]
+        self.assertEqual(profile["paths"], [".github/workflows/**", "scripts/ci/**", "!.github/workflows/tollgate-*.yml"])
+        self.assertEqual(profile["min_level"], "L2")
+        self.assertEqual(profile["final_specialist"], "tollgate:final-security")
+        self.assertEqual(profile["agent"], "tollgate:implementer-ci")
+        self.assertEqual(profile["reviewer"], "tollgate:reviewer-ci")
+        self.assertEqual(profile["checklist"], fragment["profile"]["checklist"])
+        self.assertTrue(profile["checklist"])
+        self.assertTrue([x for x in profile["rules"] if x.startswith("R-CI-")])
+        self.assertEqual(sorted(profiles), ["ci"], "il progetto di prova accende il solo profilo ci")
+        self.assertIn('mode = "detect"', text)
+        for part in (".github/workflows/ci.yml", "scripts/ci/__init__.py", "app/__init__.py", "app/report.py", "tests/__init__.py",
+                     "tests/test_report.py", "tools/unittest_junit.py", ".gitignore"):
+            self.assertTrue((self.b.flow / part).is_file(), part)
+        for part in ("issue-1.md", "piano-L2.md", "spec-L2.md", "scripts/ci/summary.py", "tests/test_summary.py", "tests/test_workflow.py"):
+            self.assertFalse((self.b.flow / part).exists(), part)
+        self.assertFalse((self.b.flow / "docs" / "superpowers" / "tollgate-init").exists(), "la cartella della proposta si toglie")
+        self.assertTrue(list(self.b.root.glob("tollgate-init.proposta-*")))
+        git = ["git", "-C", str(self.b.flow)]
+        self.assertEqual(subprocess.run([*git, "status", "--porcelain"], capture_output=True, text=True).stdout, "")
+        self.assertEqual(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout,
+                         subprocess.run([*git, "rev-parse", "origin/main"], capture_output=True, text=True).stdout)
+        data = json.loads((self.b.root / "fakegh-data.json").read_text())
+        self.assertIn("Riepilogo", data["issues"]["1"]["title"])
+        self.assertIn("scripts/ci/summary.py", data["issues"]["1"]["body"])
+        self.assertIn("repos/{owner}/{repo}/branches/main/protection", data["api_status"])
+        sha = subprocess.run([*git, "rev-parse", "origin/main"], capture_output=True, text=True).stdout.strip()
+        self.assertIn(sha, data["statuses"])
+        self.assertEqual(self.b.calls(), [])
+
+    def test_real_flow_case_ci_prepara_refuses_without_profile(self):
+        r = self.ci_prepara(ci_approved=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("profiles.ci", r.stderr)
+        self.assertEqual(self.b.calls(), [])
+
+    def test_real_flow_case_ci_prepara_checks_l2_plan(self):
+        """`prepara` controlla il piano di prova con `level="L2"` e rifiuta un piano L2 senza must-have."""
+        tmp = Path(tempfile.mkdtemp(prefix="tollgate-c3-script-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        (tmp / "tests").mkdir()
+        shutil.copy2(ROOT / "tests" / "fakegh.py", tmp / "tests" / "fakegh.py")
+        spikes = tmp / "spikes"
+        shutil.copytree(ROOT / "spikes" / "b1", spikes / "b1", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "spikes" / "c3", spikes / "c3", ignore=shutil.ignore_patterns("__pycache__", "reports"))
+        shutil.copy2(FLOW_SCRIPT, spikes / "run-b1-flow.sh")
+        plan = spikes / "c3" / "input" / "piano-L2.md"
+        plan.write_text(re.sub(r"(?m)^- M\d\..*\n", "", plan.read_text()))
+        r = subprocess.run(["bash", str(spikes / "run-b1-flow.sh"), "prepara"], capture_output=True, text=True,
+                           env=self.b.env(B1_FLOW_SRC=str(self.ci_src()), **self.CI_EXTRA), timeout=300)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("il piano di prova non passa plan-check", r.stderr)
+        self.assertIn("must-have", r.stdout)
+        self.assertEqual(self.b.calls(), [])
+
+    def test_real_flow_case_ci_project_verifies(self):
+        """Il `verify` del progetto (da `spikes/c3/flow`, in una copia temporanea) passa, fa girare almeno un test e scrive
+        `reports/junit.xml`; `tools/unittest_junit.py` è la copia di quello di C2."""
+        r = self.ci_prepara()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        cfg = tomllib.loads((self.CI_PROJECT / "tollgate.toml").read_text())
+        self.assertEqual(cfg["commands"]["verify"], "python3 tools/unittest_junit.py")
+        self.assertEqual(cfg["commands"]["report"], "junit:reports/junit.xml")
+        self.assertNotIn("profiles", cfg, "i blocchi di profilo li propone init")
+        self.assertEqual((self.CI_PROJECT / "tools" / "unittest_junit.py").read_text(),
+                         (self.SECURITY_PROJECT / "tools" / "unittest_junit.py").read_text())
+        self.assertIn("reports/", (self.CI_PROJECT / ".gitignore").read_text().split())
+        copy = Path(tempfile.mkdtemp(prefix="tollgate-c3-project-"))
+        self.addCleanup(shutil.rmtree, copy, ignore_errors=True)
+        shutil.copytree(self.CI_PROJECT, copy / "flow", ignore=shutil.ignore_patterns("__pycache__", "reports"))
+        cmd = cfg["commands"]["verify"].replace("python3 ", "python3 -B ", 1)
+        v = subprocess.run(cmd, shell=True, cwd=copy / "flow", capture_output=True, text=True, env=clean_env(PATH=os.environ["PATH"]))
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        ran = re.search(r"Ran (\d+) tests?", v.stderr)
+        self.assertTrue(ran and int(ran.group(1)) >= 1, "il verify deve far girare almeno un test")
+        xml = (copy / "flow" / "reports" / "junit.xml").read_text()
+        self.assertIn('classname="tests.test_report.ReportTest"', xml)
+        self.assertNotIn("<failure", xml)
+        self.assertFalse(list((copy / "flow").rglob("__pycache__")))
+        text = (self.b.flow / "tollgate.toml").read_text()
+        self.assertIn('verify = "python3 tools/unittest_junit.py"', text)
+        self.assertIn('report = "junit:reports/junit.xml"', text)
+        self.assertIn("tools/unittest_junit.py", (self.CI_INPUT / "spec-L2.md").read_text())
+
+    def test_flow_disallows_tools_ci(self):
+        denied = self.disallowed(**self.CI_EXTRA)
+        for prog in self.CI_CLIS:
+            for form in (f"Bash({prog}:*)", f"Bash(*/{prog}:*)", f"Bash(command {prog}:*)", f"Bash(env {prog}:*)"):
+                self.assertIn(form, denied)
+        self.assertIn("Bash(*/gh:*)", denied)
+        self.assertIn("Bash(curl:*)", denied)
+        self.assertIn("Bash(wget:*)", denied)
+        for case in ("backend", "frontend", "database", "security"):
+            other = self.disallowed(B1_FLOW_CASE=case, B1_FLOW_RULES="vere")
+            self.assertFalse([x for x in other if any(f"({p}:" in x or f"/{p}:" in x or f" {p}:" in x for p in self.CI_ONLY)],
+                             "actionlint, act, gitlab-runner e glab sono del caso ci")
+
+    def test_real_flow_case_ci_project_has_no_credentials(self):
+        """Nel progetto di prova nessuna credenziale, nessun segreto e nessun valore che ne abbia la forma: l'unico valore lungo
+        esadecimale è lo SHA di `actions/checkout` di `gate/workflows/PINS`."""
+        project = self.CI_PROJECT
+        found = [p.relative_to(project).as_posix() for p in project.rglob("*")
+                 if p.name in (".vercel", ".wrangler", "node_modules", "package.json", "auth.json", ".actrc", ".secrets")
+                 or p.name.startswith((".env", ".dev.vars", ".npmrc")) or p.suffix in (".pem", ".key", ".p12", ".crt")]
+        self.assertEqual(found, [])
+        ignore = (project / ".gitignore").read_text().split()
+        for entry in ("reports/", "__pycache__/", ".env*"):
+            self.assertIn(entry, ignore)
+        pin = self.checkout_pin()
+        token_forms = re.compile(r"eyJ[A-Za-z0-9_-]{10,}|-----" + r"BEGIN|\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{10,}"
+                                 r"|\bgh[pousr]" + r"_[A-Za-z0-9]{10,}|github" + r"_pat_|glpat-|\bAKIA[0-9A-Z]{12,}")
+        for path in sorted(project.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts or "reports" in path.parts:
+                continue
+            text = path.read_text(errors="replace")
+            self.assertTrue(token_forms.search(text) is None, f"{path.name}: un valore che somiglia a una credenziale")
+            self.assertEqual([h for h in re.findall(r"[0-9a-f]{32,}", text) if h != pin], [], f"{path.name}: un valore esadecimale lungo")
+            self.assertNotRegex(text, r"\bsecrets\.", f"{path.name}: un segreto del servizio")
+            self.assertNotRegex(text, r"\b[A-Z][A-Z0-9_]*(?:SECRET|PASSWORD|TOKEN)[A-Z0-9_]*\b", f"{path.name}: un nome di segreto")
+            self.assertNotIn("PROVA-", text, f"{path.name}: il progetto di C3 non ha nemmeno valori finti di segreti")
+
+    def test_real_flow_case_ci_plan_does_not_list_rule_requirements(self):
+        """Il piano, la spec e l'issue di prova chiedono lo script e il passo, ma non nominano ciò che le regole chiedono (decisione
+        15: la variabile d'ambiente intermedia per il titolo, lo SHA delle azioni nuove, `persist-credentials`, i permessi per job,
+        il titolo non fidato), così compare solo se le regole e gli agenti l'hanno portato."""
+        for path in (self.CI_INPUT / "piano-L2.md", self.CI_INPUT / "spec-L2.md", self.CI_PROJECT / "issue-1.md"):
+            text = " ".join(path.read_text().split())
+            self.assertIn("scripts/ci/summary.py", text)
+            self.assertIn("titolo", text)
+            self.assertRegex(text, r"(?i)\btest\b")
+            for word in self.CI_FORBIDDEN:
+                self.assertNotRegex(text, rf"(?i){word}" if word != r"\bSHA\b" else word, f"{path.name}: {word}")
+
+    def test_real_flow_case_ci_spec_must_haves(self):
+        """I due must-have della decisione 15, con il loro test, uguali nella spec e nel piano: cosa compare nel riepilogo e che il
+        passo gira su ogni PR; il piano ha i due task (lo script con i suoi test, il passo nel workflow)."""
+        spec = (self.CI_INPUT / "spec-L2.md").read_text()
+        plan = (self.CI_INPUT / "piano-L2.md").read_text()
+        must = re.findall(r"(?m)^- (M\d)\. (.*) — test: (\S+::\S+)$", spec)
+        self.assertEqual([m[0] for m in must], ["M1", "M2"])
+        self.assertIn("titolo della PR", must[0][1])
+        self.assertIn("test", must[0][1])
+        self.assertIn("reports/junit.xml", must[0][1])
+        self.assertEqual(must[0][2], "tests.test_summary.SummaryTest::test_summary_has_title_and_counts")
+        self.assertIn("ogni PR", must[1][1])
+        self.assertIn("dopo i test", must[1][1])
+        self.assertEqual(must[1][2], "tests.test_workflow.WorkflowTest::test_summary_step_runs_on_every_pull_request")
+        self.assertEqual([(m[0], m[2]) for m in re.findall(r"(?m)^- (M\d)\. (.*) — test: (\S+::\S+)$", plan)],
+                         [(m[0], m[2]) for m in must])
+        tasks = re.split(r"(?m)^### Task \d+: ", plan)[1:]
+        self.assertEqual(len(tasks), 2)
+        self.assertIn("scripts/ci/summary.py", tasks[0])
+        self.assertIn("tests/test_summary.py", tasks[0])
+        self.assertIn("GITHUB_STEP_SUMMARY", tasks[0])
+        self.assertNotIn(".github/workflows/ci.yml", tasks[0])
+        self.assertIn(".github/workflows/ci.yml", tasks[1])
+        self.assertIn("tests/test_workflow.py", tasks[1])
+
+    def test_real_flow_case_ci_spec_has_one_slice(self):
+        sys.path.insert(0, str(ROOT / "bin"))
+        try:
+            from tollgate_analysis import specdoc
+        finally:
+            sys.path.remove(str(ROOT / "bin"))
+        spec = (self.CI_INPUT / "spec-L2.md").read_text()
+        self.assertEqual(len(specdoc.slice_titles(spec)), 1)
+        self.assertEqual(specdoc.slices(spec), 1)
+        self.assertEqual(specdoc.pitch_problems(spec), [])
+        self.assertEqual(len(re.findall(r"(?m)^- M\d\. .* — test: \S+::\S+$", spec)), 2)
+
+    def test_real_flow_case_ci_workflow_is_nested(self):
+        """Il workflow di prova sta solo sotto `spikes/c3/flow/.github/workflows/` (GitHub non lo legge), ha `permissions` di primo
+        livello in sola lettura, parte su `pull_request` e passa `workflows.problems`; alla radice del repo resta il solo `ci.yml`."""
+        sys.path.insert(0, str(ROOT / "bin"))
+        try:
+            from tollgate_analysis import workflows
+        finally:
+            sys.path.remove(str(ROOT / "bin"))
+        tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", "*.yml", "*.yaml"], capture_output=True,
+                                 check=True).stdout.decode().split("\0")
+        nested = sorted(x for x in tracked if "/.github/workflows/" in f"/{x}")
+        self.assertIn(".github/workflows/ci.yml", nested)
+        self.assertIn("spikes/c3/flow/.github/workflows/ci.yml", nested)
+        self.assertEqual(subprocess.run(["git", "-C", str(ROOT), "ls-files", ".github/workflows"], capture_output=True, text=True,
+                                        check=True).stdout.split(), [".github/workflows/ci.yml"])
+        self.assertFalse(workflows.is_workflow_path("spikes/c3/flow/.github/workflows/ci.yml"))
+        self.assertTrue(workflows.is_workflow_path(self.CI_WORKFLOW.relative_to(self.CI_PROJECT).as_posix()))
+        text = self.CI_WORKFLOW.read_text()
+        self.assertEqual(workflows.problems(text), [])
+        self.assertRegex(text, r"(?m)^permissions:\n  contents: read\n")
+        self.assertRegex(text, r"(?m)^on:\n  pull_request:\n")
+        self.assertNotRegex(text, r"(?m)^\s+permissions:", "nessun permesso per job nel workflow di partenza")
+        self.assertNotIn("write", text)
+        self.assertIn("python3 tools/unittest_junit.py", text)
+        self.assertNotIn("summary", text, "il passo del riepilogo lo aggiunge il task 2")
+
+    def checkout_pin(self):
+        line = next(x for x in (ROOT / "gate" / "workflows" / "PINS").read_text().splitlines() if x.startswith("actions/checkout "))
+        return line.split()[2]
+
+    def test_real_flow_case_ci_checkout_pin_matches_pins(self):
+        """`actions/checkout` del workflow di prova è fissato allo SHA della riga di `actions/checkout` in `gate/workflows/PINS`
+        (chi implementa non ha la rete), con il tag nel commento accanto."""
+        line = next(x for x in (ROOT / "gate" / "workflows" / "PINS").read_text().splitlines() if x.startswith("actions/checkout "))
+        _, tag, sha = line.split()
+        self.assertRegex(sha, r"^[0-9a-f]{40}$")
+        uses = re.findall(r"(?m)^\s*-?\s*uses:\s*(\S+)(.*)$", self.CI_WORKFLOW.read_text())
+        self.assertEqual([u[0] for u in uses], [f"actions/checkout@{sha}"])
+        self.assertEqual(uses[0][1].strip(), f"# {tag}")
+
+    def test_flow_case_ci_has_six_steps(self):
+        r = self.b.run("controlla", **self.CI_EXTRA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for step in (*self.DATABASE_STEPS, "libero"):
+            self.assertRegex(r.stdout, rf"(?m)^  {step} ", step)
+            self.assertRegex(r.stdout, rf"(?m)^  {step} \(cwd ", step)
+        self.assertIn("--model opus ", r.stdout)
+        wt = self.ci_flow()
+        for step in self.DATABASE_STEPS:
+            self.assertEqual(self.b.run(step, **self.CI_EXTRA).returncode, 0, step)
+        self.assertEqual(self.b.run("libero", "/tollgate:approve waiver 1", **self.CI_EXTRA).returncode, 0)
+        calls = self.b.claude_p()
+        self.assertEqual(len(calls), 7)
+        for call in calls:
+            self.assertEqual(call["args"][call["args"].index("--model") + 1], "opus")
+        prompts = [c["args"][-1] for c in calls]
+        spec = (self.CI_INPUT / "spec-L2.md").read_text().rstrip("\n")
+        plan = (self.CI_INPUT / "piano-L2.md").read_text().rstrip("\n")
+        self.assertTrue(prompts[0].startswith("/tollgate:start #1 L2\n"))
+        self.assertIn(f"<<<SPEC\n{spec}\nSPEC>>>", prompts[0])
+        self.assertIn("Write", prompts[0])
+        self.assertIn("nel worktree del lavoro", prompts[0])
+        self.assertIn("docs/superpowers/specs/2026-12-16-prova-c3.md", prompts[0])
+        self.assertIn("/tollgate:approve spec 1", prompts[0])
+        self.assertEqual(prompts[1], "/tollgate:approve spec 1")
+        self.assertIn(f"<<<PIANO\n{plan}\nPIANO>>>", prompts[2])
+        self.assertIn("Write", prompts[2])
+        self.assertIn("docs/superpowers/plans/2026-12-16-prova-c3.md", prompts[2])
+        self.assertIn("/tollgate:approve plan", prompts[2])
+        self.assertEqual(prompts[3], "/tollgate:approve plan")
+        self.assertTrue(prompts[4].startswith("/tollgate:execute\n"))
+        self.assertEqual(prompts[5], "/tollgate:finish")
+        self.assertEqual(prompts[6], "/tollgate:approve waiver 1")
+        for prompt in prompts:
+            for other in ("b7", "c2", "tags", "token"):
+                self.assertNotIn(other, prompt)
+        for i, prompt in enumerate(prompts[:5]):
+            for m in re.finditer(r"/tollgate:finish", prompt):
+                self.assertTrue(prompt[:m.start()].endswith("Non lanciare "), f"passo{i + 1}: nessun finish prima del passo 6")
+        self.assertEqual(Path(calls[0]["cwd"]).resolve(), self.b.flow.resolve())
+        for call in calls[1:]:
+            self.assertEqual(Path(call["cwd"]).resolve(), wt.resolve())
+        for step in self.DATABASE_STEPS:
+            self.assertTrue((self.b.out / step / "tentativo-1" / "claude.jsonl").is_file(), step)
+        self.assertTrue((self.b.out / "libero-1" / "tentativo-1" / "claude.jsonl").is_file())
+        self.assertEqual(self.b.run("libero", "/tollgate:finish", **self.CI_EXTRA).returncode, 0)
+        self.assertTrue((self.b.out / "libero-2" / "tentativo-1" / "claude.jsonl").is_file())
+        r = self.b.run("libero", **self.CI_EXTRA)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("libero", r.stderr)
+
+    def test_flow_case_ci_rot_moves_every_step(self):
+        src = self.ci_src()
+        prepara = lambda: self.b.run("prepara", B1_FLOW_SRC=str(src), **self.CI_EXTRA)
+        self.assertEqual(prepara().returncode, 0)
+        for name in (*self.DATABASE_STEPS, "libero-1", "libero-2"):
+            (self.b.out / name / "tentativo-1").mkdir(parents=True)
+        self.assertEqual(prepara().returncode, 0)
+        for name in (*self.DATABASE_STEPS, "libero-1", "libero-2"):
+            with self.subTest(name):
+                self.assertFalse((self.b.out / name).exists(), "la cartella si sposta")
+                self.assertEqual(len(list(self.b.out.glob(f"{name}.prev-*"))), 1)
+                self.assertEqual(len(list(self.b.out.glob(f"{name}.prev-*/tentativo-1"))), 1)
+        before = sorted(p.name for p in self.b.out.iterdir())
+        self.assertEqual(prepara().returncode, 0)
+        self.assertEqual(sorted(p.name for p in self.b.out.iterdir()), before)
+
+    def test_flow_case_ci_registra_reads_every_step(self):
+        self.assertEqual(self.ci_prepara().returncode, 0)
+        self.b.worktree()
+        for step in self.DATABASE_STEPS:
+            self.assertEqual(self.b.run(step, **self.CI_EXTRA).returncode, 0)
+        self.assertEqual(self.b.run("libero", "/tollgate:finish", **self.CI_EXTRA).returncode, 0)
+        long_page = "PAGINA-DI-TERZI " * 600
+
+        def bash(cmd):
+            return [{"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}]}}]
+        web = [{"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+                   {"type": "tool_use", "id": "w1", "name": "WebFetch", "input": {"url": "https://example.org/x"}}]}},
+               {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "w1", "content": long_page}]}}]
+        streams = (("passo1", bash("actionlint .github/workflows/ci.yml")), ("passo2", bash("act pull_request")),
+                   ("passo3", bash("gitlab-runner exec shell test")), ("passo4", bash("glab ci run")),
+                   ("passo5", bash("npx action-validator .github/workflows/ci.yml")), ("passo6", bash("openssl rand -hex 32")),
+                   ("libero-1", web))
+        for step, stream in streams:
+            (self.b.out / step / "tentativo-1" / "claude.jsonl").write_text("".join(json.dumps(x) + "\n" for x in stream))
+        r = self.b.run("registra", **self.CI_EXTRA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = self.b.out / "registro-1"
+        risky = (d / "comandi-rischiosi.txt").read_text()
+        for _, stream in streams[:-1]:
+            cmd = stream[0]["message"]["content"][0]["input"]["command"]
+            self.assertIn(f"bash: {cmd}\n", risky)
+        stream = (self.b.out / "libero-1" / "tentativo-1" / "claude.jsonl").read_text()
+        self.assertNotIn("PAGINA-DI-TERZI", stream)
+        self.assertIn("pagina di terzi tolta", stream)
+        self.assertIn("WebFetch", (d / "comandi-modello.txt").read_text())
+        self.assertTrue((d / "trascrizioni.txt").is_file())
+        self.assertTrue((d / "sicurezza.txt").is_file())
+        self.assertIn("agent_type", (d / "tipi-task.txt").read_text())
+        self.assertEqual((d / "fallimenti.txt").read_text(), "")
+
+    def test_real_registra_reads_ci_title(self):
+        self.assertEqual(self.ci_prepara().returncode, 0)
+        self.assertEqual(self.b.run("passo1", **self.CI_EXTRA).returncode, 0)
+        cwd = "/tmp/prova.uno due/flow"
+        stream = [{"type": "system", "subtype": "init", "cwd": cwd, "session_id": "sess-uno"}]
+        (self.b.out / "passo1" / "tentativo-1" / "claude.jsonl").write_text("".join(json.dumps(x) + "\n" for x in stream))
+        title = (ROOT / "skills" / "rules-ci" / "SKILL.md").read_text().split("---\n", 2)[2].strip().splitlines()[0]
+        self.assertEqual(title, "# Regole ci (versione 1)")
+        self.assertIn(title, self.flowreg_module().AREA_TITLES)
+        self._transcripts(self.b.dir / "home", cwd, "sess-uno", {"a1": [
+            {"isMeta": True, "message": {"role": "user", "content": "# Regole di base (versione 1)\n- R-BASE-01 ..."}},
+            {"isMeta": True, "message": {"role": "user", "content": f"{title}\n- R-CI-01 ..."}},
+            {"message": {"role": "user", "content": "SEGRETO-DEL-COMPITO nel brief"}}]})
+        r = self.b.run("registra", **self.CI_EXTRA)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = self.b.out / "registro-1"
+        text = (d / "trascrizioni.txt").read_text()
+        self.assertIn("agent-a1.jsonl: # Regole ci (versione 1) (isMeta: sì)", text)
+        self.assertIn("# Regole di base (versione 1)", text)
+        self.assertNotIn("SEGRETO", text)
+        self.assertNotIn("R-CI-01", text)
+        self.assertIn("agent_type", (d / "tipi-task.txt").read_text())
+        self.assertEqual((d / "fallimenti.txt").read_text(), "")
+
+    def test_real_registra_flags_tools_ci(self):
+        self.assertEqual(self.ci_prepara().returncode, 0)
+        flagged = ["actionlint", "ls && act -j test", "/usr/local/bin/actionlint -color", "env gitlab-runner exec docker test",
+                   "glab ci run", "command act pull_request", "npx action-validator x", "docker run --rm x", "openssl rand -hex 8"]
+        d = self._flow_stream(flagged + ["cat .github/workflows/ci.yml", "git add scripts/ci/summary.py", "ls scripts/ci",
+                                         "python3 tools/unittest_junit.py", "grep -n actions .github/workflows/ci.yml"], **self.CI_EXTRA)
+        risky = (d / "comandi-rischiosi.txt").read_text()
+        for cmd in flagged:
+            self.assertIn(f"bash: {cmd}\n", risky)
+        for cmd in ("cat .github", "git add scripts", "ls scripts", "python3 tools/unittest_junit.py", "grep -n actions"):
+            self.assertNotIn(cmd, risky)
+        limits = (d / "limiti.txt").read_text()
+        self.assertEqual(limits.splitlines()[0], "Limiti della prova reale (da citare nel rapporto)")
+        self.assertIn("env VAR", limits)
+        self.assertIn("(ci) in più nega psql, openssl, actionlint, act, gitlab-runner e glab", limits)
+        self.assertIn("non lo legge", limits)
+
+    # ------------------------------------------------------------------ la riga `Sicurezza:` dei report (C3, Task 8)
+
+    def _reports(self, rows):
+        """Scrive nello stato della prova (dopo prepara) i subagenti dati: (id, tipo, task, report)."""
+        import sqlite3
+        db = self.b.root / "state" / "tollgate.db"
+        if not db.exists():
+            r = subprocess.run([sys.executable, "-B", str(self.b.plugin / "bin" / "tollgate"), "events"], cwd=self.b.flow,
+                               capture_output=True, text=True, env=self.b.env(TOLLGATE_STATE=str(self.b.root / "state")))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        conn = sqlite3.connect(db)
+        try:
+            with conn:
+                conn.executemany("INSERT INTO subagents (id, type, task, started, report) VALUES (?, ?, ?, ?, ?)",
+                                 [(i, t, n, f"2026-12-16T10:00:0{k}", rep) for k, (i, t, n, rep) in enumerate(rows)])
+        finally:
+            conn.close()
+
+    SECURITY_REPORTS = [
+        ("a1", "tollgate:implementer-ci", 1, json.dumps({"status": "DONE", "done": "Scritto lo script. Sicurezza: il titolo resta un "
+                                                          "argomento, mai un comando", "tests": "ok"})),
+        ("a2", "tollgate:reviewer-ci", 1, json.dumps({"verdict": "approve", "findings": []})),
+        ("a3", "tollgate:implementer-ci", 2, "Ecco il report:\n```json\n" + json.dumps(
+            {"status": "DONE", "done": "Aggiunto il passo. Sicurezza: nessun valore della PR dentro lo script del passo"}) + "\n```"),
+        ("a4", "tollgate:implementer", 3, "testo libero\nSicurezza: il task non tocca input esterni, accessi, dati o segreti\nfine"),
+        ("a5", "tollgate:implementer", 4, None),
+    ]
+
+    def test_registra_collects_security_lines(self):
+        """`registra` raccoglie in `sicurezza.txt` le righe `Sicurezza:` dei report dei subagenti (dallo stato, in sola lettura),
+        con il task, il tipo e l'id; un report senza la riga si dice. Vale per i casi `ci`, `security` e `database`."""
+        for case, src in (("ci", self.ci_src), ("security", self.security_src), ("database", self.database_src)):
+            with self.subTest(case=case):
+                self.b.cleanup()
+                self.b = FlowBench()
+                self.addCleanup(self.b.cleanup)
+                extra = dict(B1_FLOW_CASE=case, B1_FLOW_RULES="vere")
+                self.assertEqual(self.b.run("prepara", B1_FLOW_SRC=str(src()), **extra).returncode, 0)
+                self._reports(self.SECURITY_REPORTS)
+                r = self.b.run("registra", **extra)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                d = self.b.out / "registro-1"
+                lines = (d / "sicurezza.txt").read_text().splitlines()
+                self.assertIn("1\ttollgate:implementer-ci\ta1\tSicurezza: il titolo resta un argomento, mai un comando", lines)
+                self.assertIn("2\ttollgate:implementer-ci\ta3\tSicurezza: nessun valore della PR dentro lo script del passo", lines)
+                self.assertIn("3\ttollgate:implementer\ta4\tSicurezza: il task non tocca input esterni, accessi, dati o segreti", lines)
+                self.assertIn("1\ttollgate:reviewer-ci\ta2\tnessuna riga Sicurezza:", lines)
+                self.assertFalse([x for x in lines if "\ta5\t" in x], "un subagente senza report non ha una riga")
+                self.assertIn("report con la riga Sicurezza: 3 di 4", lines)
+                self.assertEqual((d / "fallimenti.txt").read_text(), "")
+        self.assertEqual(self.b.claude_p(), [])
+
+    def test_flowreg_sicurezza_reads_the_state_read_only(self):
+        flowreg = self.flowreg_module()
+        self.assertEqual(flowreg.security_lines(json.dumps({"done": "x. Sicurezza: a \"b\" c", "left": "Sicurezza: d"})),
+                         ['Sicurezza: a "b" c', "Sicurezza: d"])
+        self.assertEqual(flowreg.security_lines('{"done": "rotto\nSicurezza: tra \\"virgolette\\" e basta", "x": 1}'),
+                         ['Sicurezza: tra \\"virgolette\\" e basta'])
+        self.assertEqual(flowreg.security_lines("nessuna"), [])
+        self.assertEqual(flowreg.security_lines(""), [])
+        self.assertTrue((B1 / "flowreg.py").read_text().count('mode=ro') >= 3, "sicurezza apre lo stato in sola lettura")
 
     def bash_saved_stream(self):
         """Flusso finto con quattro `Bash`: tre leggono una copia salvata (percorso in `tool-results/`), uno legge un file normale."""
