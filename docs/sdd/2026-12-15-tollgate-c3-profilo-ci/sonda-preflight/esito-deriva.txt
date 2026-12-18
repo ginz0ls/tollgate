@@ -1,0 +1,22 @@
+== 1. prima proposta su un workflow
+   testo proposto: '\n# profilo ci da templates/profiles/ci.toml\n[profiles.ci]\npa'
+   riga: profilo ci: proposto con paths = [".github/workflows/**", "!.github/workflows/tollgate-*.yml"]; lo accendono 1 file: .github/workflows/ci.yml
+   il tollgate.toml con le negazioni si carica: paths = ['.github/workflows/**', '!.github/workflows/tollgate-*.yml']
+== 2. seconda corsa sul blocco proposto (attesa: nessuna riga, nessun testo)
+   testo proposto: (vuoto)
+== 3. seconda corsa con un'azione nuova nell'albero
+   testo proposto: (vuoto)
+   riga: profilo ci: [profiles.ci] paths: aggiungi ".github/actions/**" (1 file)
+   riga: profilo ci: [profiles.ci] paths: aggiungi in coda a paths: "!.github/actions/tollgate-*/**"
+   blocco a mano senza negazione: ['paths = [".github/workflows/**"]']
+== 4. blocco senza la negazione (attesa: riga «aggiungi in coda»)
+   testo proposto: (vuoto)
+   riga: profilo ci: [profiles.ci] paths: aggiungi in coda a paths: "!.github/workflows/tollgate-*.yml"
+   blocco con scripts/ci: ['paths = ["scripts/ci/**"]']
+== 5. blocco scripts/ci e workflow nuovo
+   testo proposto: (vuoto)
+   riga: profilo ci: [profiles.ci] paths: aggiungi ".github/workflows/**" (1 file)
+   riga: profilo ci: [profiles.ci] paths: aggiungi in coda a paths: "!.github/workflows/tollgate-*.yml"
+== 6. solo file di tollgate, nessun blocco
+   testo proposto: (vuoto)
+   riga: profilo ci: nessun file del repo corrisponde ai suoi percorsi: non proposto

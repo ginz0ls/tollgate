@@ -1,0 +1,23 @@
+# Frammento CANDIDATO della sonda pre-flight di C3 (non è il frammento del Task 4).
+# Pattern della decisione 1, nell'ordine del Task 4 Step 1 (test_fragment_matches_decisions).
+[profile]
+kind = "vertical"
+min_level = "L2"
+paths = [
+  ".github/workflows/**",
+  ".github/actions/**",
+  "**/.gitlab-ci.yml",
+  "scripts/ci/**",
+]
+skills = []
+reviewer_skills = []
+commands = {}
+dod = []
+agent = "tollgate:implementer-ci"
+reviewer = "tollgate:reviewer-ci"
+final_specialist = "tollgate:final-security"
+checklist = "workflow e CI: cosa ottiene dal cambio chi apre una PR, un'issue o un commento; permessi in scrittura solo nel job che li usa; azioni di terzi fissate a uno SHA; nessun dato non fidato dentro run; nessun passo di verifica spento o reso facoltativo"
+
+[detect]
+allow_prefixes = [".github/workflows/", ".github/actions/"]
+keep_paths = true

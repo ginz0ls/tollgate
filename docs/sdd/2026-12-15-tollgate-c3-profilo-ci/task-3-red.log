@@ -1,0 +1,427 @@
+F..........................................F...................................................................................................F...................F...................................FFFFFFFFFFFFFFFFFFF........................................FFFFFFFFFFFFFFFFF...............................................................FFF........................
+======================================================================
+FAIL: test_actions_change_needs_ci_waiver (tests.test_testguard.DefaultCiGlobsTest.test_actions_change_needs_ci_waiver)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_testguard.py", line 103, in test_actions_change_needs_ci_waiver
+    self.assertEqual(self.kinds_with(toml, [".github/actions/setup/action.yml"]),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     [("ci_changed", ".github/actions/setup/action.yml", "ci")])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [('ci_changed', '.github/actions/setup/action.yml', 'ci')]
+
+Second list contains 1 additional elements.
+First extra element 0:
+('ci_changed', '.github/actions/setup/action.yml', 'ci')
+
+- []
++ [('ci_changed', '.github/actions/setup/action.yml', 'ci')]
+
+======================================================================
+FAIL: test_ci_globs_default_has_actions (tests.test_config.LoadTextTest.test_ci_globs_default_has_actions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_config.py", line 32, in test_ci_globs_default_has_actions
+    self.assertEqual(DEFAULTS["test_guard"]["ci_globs"],
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     [".github/workflows/**", ".github/actions/**"])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['.github/workflows/**'] != ['.github/workflows/**', '.github/actions/**']
+
+Second list contains 1 additional elements.
+First extra element 1:
+'.github/actions/**'
+
+- ['.github/workflows/**']
++ ['.github/workflows/**', '.github/actions/**']
+
+======================================================================
+FAIL: test_version_is_0_4_0 (tests.test_manifest.ManifestTest.test_version_is_0_4_0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_manifest.py", line 100, in test_version_is_0_4_0
+    self.assertEqual((VERSION, p["version"]), ("0.4.0", "0.4.0"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('0.3.0', '0.3.0') != ('0.4.0', '0.4.0')
+
+First differing element 0:
+'0.3.0'
+'0.4.0'
+
+- ('0.3.0', '0.3.0')
+?     ^        ^
+
++ ('0.4.0', '0.4.0')
+?     ^        ^
+
+
+======================================================================
+FAIL: test_version_in_docs_matches (tests.test_docs.DocsTest.test_version_in_docs_matches)
+C5 e C3, decisione 13, e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_docs.py", line 505, in test_version_in_docs_matches
+    self.assertEqual(VERSION, "0.4.0")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: '0.3.0' != '0.4.0'
+- 0.3.0
+?   ^
++ 0.4.0
+?   ^
+
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh run rerun 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r run rerun 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh run cancel 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r run cancel 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh run delete 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r run delete 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh workflow enable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r workflow enable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh workflow disable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r workflow disable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh variable set X --body PROVA-123')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r variable set X --body PROVA-123')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh variable delete X')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r variable delete X')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh cache delete K')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_gh_ci_commands_are_writes (tests.test_bash.EffectsTest.test_gh_ci_commands_are_writes) (cmd='gh -R o/r cache delete K')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 187, in test_gh_ci_commands_are_writes
+    self.assertEqual(self.eff(cmd), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_glab_is_external (tests.test_bash.EffectsTest.test_glab_is_external) (text='glab ci run')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 196, in test_glab_is_external
+    self.assertEqual(self.eff(text), "effetto esterno: glab")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'effetto esterno: glab'
+
+======================================================================
+FAIL: test_glab_is_external (tests.test_bash.EffectsTest.test_glab_is_external) (text='glab ci list')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 196, in test_glab_is_external
+    self.assertEqual(self.eff(text), "effetto esterno: glab")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'effetto esterno: glab'
+
+======================================================================
+FAIL: test_glab_is_external (tests.test_bash.EffectsTest.test_glab_is_external) (text='glab variable set X 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 196, in test_glab_is_external
+    self.assertEqual(self.eff(text), "effetto esterno: glab")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'effetto esterno: glab'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh run rerun 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r run rerun 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh run cancel 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r run cancel 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh run delete 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r run delete 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh workflow enable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r workflow enable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh workflow disable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r workflow disable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh variable set X --body PROVA-123')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r variable set X --body PROVA-123')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh variable delete X')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r variable delete X')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh cache delete K')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands) (cmd='gh -R o/r cache delete K')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 203, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'gh in scrittura'
+
+======================================================================
+FAIL: test_text_effects_have_gh_ci_commands (tests.test_bash.EffectsTest.test_text_effects_have_gh_ci_commands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_bash.py", line 207, in test_text_effects_have_gh_ci_commands
+    self.assertEqual(bash.text_effect("glab ci run '"), "effetto esterno: glab")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'effetto esterno: glab'
+
+======================================================================
+FAIL: test_ci_commands_need_approval (tests.test_check_effects.EffectsTest.test_ci_commands_need_approval) (cmd='gh run rerun 1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_check_effects.py", line 117, in test_ci_commands_need_approval
+    self.assertEqual(r.exit, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_ci_commands_need_approval (tests.test_check_effects.EffectsTest.test_ci_commands_need_approval) (cmd='gh workflow enable ci.yml')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_check_effects.py", line 117, in test_ci_commands_need_approval
+    self.assertEqual(r.exit, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_ci_commands_need_approval (tests.test_check_effects.EffectsTest.test_ci_commands_need_approval) (cmd='glab ci run')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_check_effects.py", line 117, in test_ci_commands_need_approval
+    self.assertEqual(r.exit, 2)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+----------------------------------------------------------------------
+Ran 330 tests in 4.575s
+
+FAILED (failures=43)

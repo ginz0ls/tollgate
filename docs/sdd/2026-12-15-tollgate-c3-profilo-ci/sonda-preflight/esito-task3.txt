@@ -1,0 +1,69 @@
+VERSION: 0.4.0 | ci_globs predefinito: ['.github/workflows/**', '.github/actions/**']
+ok  effect_reason 'gh run rerun 1': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r run rerun 1': 'gh in scrittura'
+ok  effect_reason 'gh run cancel 1': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r run cancel 1': 'gh in scrittura'
+ok  effect_reason 'gh run delete 1': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r run delete 1': 'gh in scrittura'
+ok  effect_reason 'gh workflow enable ci.yml': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r workflow enable ci.yml': 'gh in scrittura'
+ok  effect_reason 'gh workflow disable ci.yml': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r workflow disable ci.yml': 'gh in scrittura'
+ok  effect_reason 'gh variable set X --body PROVA-123': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r variable set X --body PROVA-123': 'gh in scrittura'
+ok  effect_reason 'gh variable delete X': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r variable delete X': 'gh in scrittura'
+ok  effect_reason 'gh cache delete K': 'gh in scrittura'
+ok  effect_reason 'gh -R o/r cache delete K': 'gh in scrittura'
+ok  effect_reason 'gh run list': None
+ok  effect_reason 'gh -R o/r run list': None
+ok  effect_reason 'gh run view 1': None
+ok  effect_reason 'gh -R o/r run view 1': None
+ok  effect_reason 'gh variable list': None
+ok  effect_reason 'gh -R o/r variable list': None
+ok  effect_reason 'gh cache list': None
+ok  effect_reason 'gh -R o/r cache list': None
+ok  effect_reason 'gh workflow view ci.yml': None
+ok  effect_reason 'gh -R o/r workflow view ci.yml': None
+    effect_reason 'gh run watch 1': None
+    effect_reason 'gh run download 1': None
+    effect_reason 'gh workflow list': None
+    effect_reason 'gh variable get X': None
+    effect_reason 'gh pr list': None
+    effect_reason 'gh workflow run ci.yml': 'gh in scrittura'
+    effect_reason 'glab ci run': 'effetto esterno: glab'
+    effect_reason 'glab ci list': 'effetto esterno: glab'
+    effect_reason 'glab variable set X 1': 'effetto esterno: glab'
+    effect_reason 'npx glab ci run': 'effetto esterno: glab'
+    effect_reason '/usr/bin/glab ci run': 'effetto esterno: glab'
+    effect_reason 'env glab ci run': 'effetto esterno: glab'
+ok  text_effect "gh run rerun 1 '": 'gh in scrittura'
+ok  text_effect "gh -R o/r run rerun 1 '": 'gh in scrittura'
+ok  text_effect "gh run cancel 1 '": 'gh in scrittura'
+ok  text_effect "gh -R o/r run cancel 1 '": 'gh in scrittura'
+ok  text_effect "gh run delete 1 '": 'gh in scrittura'
+ok  text_effect "gh -R o/r run delete 1 '": 'gh in scrittura'
+ok  text_effect "gh workflow enable ci.yml '": 'gh in scrittura'
+ok  text_effect "gh -R o/r workflow enable ci.yml '": 'gh in scrittura'
+ok  text_effect "gh workflow disable ci.yml '": 'gh in scrittura'
+ok  text_effect "gh -R o/r workflow disable ci.yml '": 'gh in scrittura'
+ok  text_effect "gh variable set X --body PROVA-123 '": 'gh in scrittura'
+ok  text_effect "gh -R o/r variable set X --body PROVA-123 '": 'gh in scrittura'
+ok  text_effect "gh variable delete X '": 'gh in scrittura'
+ok  text_effect "gh -R o/r variable delete X '": 'gh in scrittura'
+ok  text_effect "gh cache delete K '": 'gh in scrittura'
+ok  text_effect "gh -R o/r cache delete K '": 'gh in scrittura'
+ok  text_effect "gh run list '": None
+ok  text_effect "gh -R o/r run list '": None
+ok  text_effect "gh run view 1 '": None
+ok  text_effect "gh -R o/r run view 1 '": None
+ok  text_effect "gh variable list '": None
+ok  text_effect "gh -R o/r variable list '": None
+ok  text_effect "gh cache list '": None
+ok  text_effect "gh -R o/r cache list '": None
+ok  text_effect "gh workflow view ci.yml '": None
+ok  text_effect "gh -R o/r workflow view ci.yml '": None
+    text_effect "glab ci run '": 'effetto esterno: glab'
+    text_effect "glab ci list '": 'effetto esterno: glab'
+    text_effect "glab variable set X 1 '": 'effetto esterno: glab'
+differenze dalle attese del Task 3: 0

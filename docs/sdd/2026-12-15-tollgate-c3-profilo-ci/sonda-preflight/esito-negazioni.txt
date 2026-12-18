@@ -1,0 +1,12 @@
+ok  ['.github/workflows/**'] -> ['!.github/workflows/tollgate-*.yml']
+ok  ['.github/actions/**'] -> ['!.github/actions/tollgate-*/**']
+ok  ['scripts/ci/**'] -> []
+ok  ['**/*.yml'] -> ['!.github/workflows/tollgate-*.yml']
+ok  ['.github/workflows/**', '!.github/workflows/tollgate-*.yml'] -> []
+ok  ['.github/workflows/**', '!.github/workflows/tollgate-*.yml', '.github/**'] -> ['!.github/workflows/tollgate-*.yml', '!.github/actions/tollgate-*/**', '!.github/tollgate/**']
+ok  ['/*.toml'] -> ['!/tollgate.toml']
+ok  ['**'] -> ['!/tollgate.toml', '!.github/workflows/tollgate-*.yml', '!.github/actions/tollgate-*/**', '!.github/tollgate/**']
+ok  ['.github/**'] -> ['!.github/workflows/tollgate-*.yml', '!.github/actions/tollgate-*/**', '!.github/tollgate/**']
+ok  ['**/*.css', '**/*.sql', '**/*.tsx'] -> []
+ok  ['/tollgate.toml'] -> ['!/tollgate.toml']
+globs.match_any(['/*.toml'], 'tollgate.toml') = True

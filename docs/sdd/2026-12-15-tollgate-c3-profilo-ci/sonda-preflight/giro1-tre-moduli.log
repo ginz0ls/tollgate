@@ -1,0 +1,117 @@
+.........................................................................................................F....................................................................................................F.......................................F....................F.............................................................F........F.............................
+======================================================================
+FAIL: test_real_precedence_p36 (tests.test_init.FrontendPrecedenceTest.test_real_precedence_p36)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 1533, in test_real_precedence_p36
+    self.check(files, {"frontend": ["**/*.css", "**/*.tsx"]}, {f: "frontend" for f in files})
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 1346, in check
+    self.assertEqual({a: sorted(p["paths"]) for a, p in declared.items()},
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     {a: sorted(p) for a, p in proposal.items()}, "Proposta")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'ci': ['!.github/actions/tollgate-*/**', '[54 chars]sx']} != {'frontend': ['**/*.css', '**/*.tsx']}
+- {'ci': ['!.github/actions/tollgate-*/**', '.github/actions/**'],
+-  'frontend': ['**/*.css', '**/*.tsx']}
+? ^
+
++ {'frontend': ['**/*.css', '**/*.tsx']}
+? ^
+ : Proposta
+
+======================================================================
+FAIL: test_real_trees_light_no_profile (tests.test_init.ProfileBlocksTest.test_real_trees_light_no_profile) [file spinti dalla CLI]
+I frammenti veri, con una skill finta approvata ciascuno, non accendono nessun profilo
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 1331, in test_real_trees_light_no_profile
+    self.assertEqual(got.text, "")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: '\n# profilo ci da templates/profiles/ci.t[499 chars]"]\n' != ''
+- 
+- # profilo ci da templates/profiles/ci.toml
+- [profiles.ci]
+- paths = [".github/workflows/**", "!.github/workflows/tollgate-*.yml"]
+- kind = "vertical"
+- min_level = "L2"
+- skills = []
+- reviewer_skills = []
+- commands = {}
+- dod = []
+- checklist = "workflow e CI: cosa ottiene dal cambio chi apre una PR, un'issue o un commento; permessi in scrittura solo nel job che li usa; azioni di terzi fissate a uno SHA; nessun dato non fidato dentro run; nessun passo di verifica spento o reso facoltativo"
+- rules = ["R-CI-01"]
+- blocking_rules = ["R-CI-01"]
+
+
+======================================================================
+FAIL: test_real_precedence_s25 (tests.test_init.SecurityPrecedenceTest.test_real_precedence_s25)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 2060, in test_real_precedence_s25
+    self.check(
+    ~~~~~~~~~~^
+        [".github/tollgate/bin/auth/x.py", ".github/workflows/security/a.yml",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        {".github/tollgate/bin/auth/x.py": None, ".github/workflows/security/a.yml": None,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         ".claude/auth/x.md": None, "src/main.py": None})
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 1346, in check
+    self.assertEqual({a: sorted(p["paths"]) for a, p in declared.items()},
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     {a: sorted(p) for a, p in proposal.items()}, "Proposta")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'ci': ['!.github/workflows/tollgate-*.yml', '.github/workflows/**']} != {}
+- {'ci': ['!.github/workflows/tollgate-*.yml', '.github/workflows/**']}
++ {} : Proposta
+
+======================================================================
+FAIL: test_real_precedence_s44 (tests.test_init.SecurityPrecedenceTest.test_real_precedence_s44)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 2162, in test_real_precedence_s44
+    self.check([".github/workflows/security.yml", ".github/security/policy.yml", "src/a.py"],
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+               {"security": [".github/security/**"]},
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+               {".github/security/policy.yml": "security"})
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_init.py", line 1346, in check
+    self.assertEqual({a: sorted(p["paths"]) for a, p in declared.items()},
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     {a: sorted(p) for a, p in proposal.items()}, "Proposta")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'ci': ['!.github/workflows/tollgate-*.yml'[58 chars]**']} != {'security': ['.github/security/**']}
+- {'ci': ['!.github/workflows/tollgate-*.yml', '.github/workflows/**'],
+-  'security': ['.github/security/**']}
+? ^
+
++ {'security': ['.github/security/**']}
+? ^
+ : Proposta
+
+======================================================================
+FAIL: test_load_rejects_other_pattern_forms (tests.test_fragments.FragmentsTest.test_load_rejects_other_pattern_forms) (pat='src/ai/**')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_fragments.py", line 98, in test_load_rejects_other_pattern_forms
+    with self.assertRaises(fragments.FragmentError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: FragmentError not raised
+
+======================================================================
+FAIL: test_parse_pattern_rejects (tests.test_fragments.FragmentsTest.test_parse_pattern_rejects) (pat='src/x/**')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_fragments.py", line 210, in test_parse_pattern_rejects
+    self.assertIsNone(fragments.parse_pattern(pat))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Pattern(kind='root_path', name='src/x') is not None
+
+----------------------------------------------------------------------
+Ran 368 tests in 58.020s
+
+FAILED (failures=6)
+exit 1

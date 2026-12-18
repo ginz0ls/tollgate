@@ -1,0 +1,71 @@
+........FF...........F.F......................F..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................ss.........s.s........................
+======================================================================
+FAIL: test_area_agents_name_area_rules (tests.test_manifest.ManifestTest.test_area_agents_name_area_rules) (agent='implementer-ci')
+Decisione 9: nella sezione «Area `<area>`» l'insieme degli id `R-<AREA>-nn` nominati è
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_manifest.py", line 282, in test_area_agents_name_area_rules
+    self.assertEqual(len(mine), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_area_agents_name_area_rules (tests.test_manifest.ManifestTest.test_area_agents_name_area_rules) (agent='reviewer-ci')
+Decisione 9: nella sezione «Area `<area>`» l'insieme degli id `R-<AREA>-nn` nominati è
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_manifest.py", line 285, in test_area_agents_name_area_rules
+    self.assertEqual(named(section), ids)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'R-CI-04'
+'R-CI-07'
+'R-CI-11'
+'R-CI-10'
+'R-CI-06'
+'R-CI-15'
+'R-CI-16'
+'R-CI-19'
+'R-CI-03'
+'R-CI-05'
+'R-CI-08'
+'R-CI-18'
+'R-CI-14'
+'R-CI-09'
+'R-CI-13'
+'R-CI-12'
+
+======================================================================
+FAIL: test_final_security_area_security_is_conditional (tests.test_manifest.ManifestTest.test_final_security_area_security_is_conditional)
+Decisione 10 di C3 (D4 b): la sezione «Area `security`» comincia con la frase di
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_manifest.py", line 523, in test_final_security_area_security_is_conditional
+    self.assertIn("Profili attivi con questo specialista", first)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Profili attivi con questo specialista' not found in '<!-- FABLE: frase di condizione, prima frase della sezione (decisione 10 di C3).'
+
+======================================================================
+FAIL: test_final_security_reviews_ci (tests.test_manifest.ManifestTest.test_final_security_reviews_ci)
+Decisione 10 di C3: `final-security` ha la sezione «Area `ci`» subito dopo «Area
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_manifest.py", line 511, in test_final_security_reviews_ci
+    self.assertTrue(named, "la sezione non nomina nessuna regola `R-CI-NN`")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: set() is not true : la sezione non nomina nessuna regola `R-CI-NN`
+
+======================================================================
+FAIL: test_real_ci_agent_names_forbidden_tools (tests.test_manifest.ManifestTest.test_real_ci_agent_names_forbidden_tools)
+Decisioni 9 e 11 di C3: la sezione «Area `ci`» dell'implementatore vieta i programmi
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/USER/MEGA/BIZ/VIBE/Plugin IT workflow/.claude/worktrees/c3/tests/test_manifest.py", line 537, in test_real_ci_agent_names_forbidden_tools
+    self.assertIn(f"`{prog}`", section)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '`actionlint`' not found in "<!-- FABLE: sezione «Area `ci`» dell'implementatore (decisioni 9 e 11 di C3), come «Area `security`» di implementer-security.md. Deve dire: come si riconosce un file di CI (i workflow sotto `.github/workflows/`, le azioni sotto `.github/actions/`, i file `.gitlab-ci.yml`, gli script sotto `scripts/ci/`); che `rules-ci` è nel contesto, con le `R-CI-…` da applicare prima di scrivere, con la stessa forza delle `R-BASE-…`, e le `[blocca]` che fermano il task; un difetto si segnala una volta sola, con la regola che viola. Test che la leggono: test_area_agents_name_area_rules vuole «rules-ci», il prefisso `R-CI-` e una sola frase con la formula dell'implementatore sul report (quella di «Area `security`» in implementer-security.md) che nomina esattamente, con il numero, le cinque regole che la skill segna «Si giudica su: report» (01, 02, 17, 20, 21), più cosa scrivere nel campo `done` per ciascuna. test_real_ci_agent_names_forbidden_tools vuole, ognuno tra accenti gravi, i tredici programmi di `CI_FORBIDDEN` in tests/test_manifest.py (actionlint, act, docker, node, npm, npx, pnpm, yarn, bun, bunx, deno, gitlab-runner, glab) e le quattro espressioni dell'elenco `word` di quel test: l'implementatore non lancia quei programmi, non usa credenziali che funzionano, non fa partire workflow né pipeline su un servizio (nessun push per provare), e le prove passano dal comando di verifica del brief (gate del progetto e comandi del `gate` del profilo; `dod` gira a `finish check`), oppure il report dice che non ha potuto provare. La sezione non nomina regole di altre aree con il numero. -->"
+
+----------------------------------------------------------------------
+Ran 774 tests in 88.736s
+
+FAILED (failures=5, skipped=4)

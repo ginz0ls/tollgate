@@ -1,0 +1,27 @@
+== corsa 1
+HEAD fac9f1b
+== Python 3.11.16
+Ran 5498 tests in 6172.268s
+OK (skipped=20)
+== Python 3.13.5
+Ran 5498 tests in 5051.785s
+OK (skipped=18)
+exit 0
+== corsa 2
+HEAD fac9f1b
+== Python 3.11.16
+Ran 5498 tests in 3386.170s
+OK (skipped=20)
+== Python 3.13.5
+Ran 5498 tests in 3363.666s
+OK (skipped=18)
+exit 0
+== corsa 3
+HEAD fac9f1b
+== Python 3.11.16
+Ran 5498 tests in 3380.920s
+OK (skipped=20)
+== Python 3.13.5
+Ran 5498 tests in 3327.035s
+OK (skipped=18)
+exit 0

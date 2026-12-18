@@ -1,0 +1,66 @@
+.........................................................................................................................................................................................................................................................................................................................................F........F...............................................................................................................................................................................................................................................................................................................................................................................................................................F.................F.....................................................................................................................................................................................................................................................................................................................................................s...s.............................s....s....................................ss.........s................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_load_rejects_other_pattern_forms (tests.test_fragments.FragmentsTest.test_load_rejects_other_pattern_forms) (pat='src/ai/**')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_fragments.py", line 98, in test_load_rejects_other_pattern_forms
+    with self.assertRaises(fragments.FragmentError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: FragmentError not raised
+
+======================================================================
+FAIL: test_parse_pattern_rejects (tests.test_fragments.FragmentsTest.test_parse_pattern_rejects) (pat='src/x/**')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_fragments.py", line 210, in test_parse_pattern_rejects
+    self.assertIsNone(fragments.parse_pattern(pat))
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Pattern(kind='root_path', name='src/x') is not None
+
+======================================================================
+FAIL: test_version_is_0_3_0 (tests.test_manifest.ManifestTest.test_version_is_0_3_0)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_manifest.py", line 100, in test_version_is_0_3_0
+    self.assertEqual((VERSION, p["version"]), ("0.3.0", "0.3.0"))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('0.4.0', '0.4.0') != ('0.3.0', '0.3.0')
+
+First differing element 0:
+'0.4.0'
+'0.3.0'
+
+- ('0.4.0', '0.4.0')
+?     ^        ^
+
++ ('0.3.0', '0.3.0')
+?     ^        ^
+
+
+======================================================================
+FAIL: test_version_in_docs_matches (tests.test_docs.DocsTest.test_version_in_docs_matches)
+C5, decisione 13 e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella del
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/tollgate-scan-O4Y0g3/b/tests/test_docs.py", line 478, in test_version_in_docs_matches
+    self.assertEqual(found, [VERSION])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['0.3.0'] != ['0.4.0']
+
+First differing element 0:
+'0.3.0'
+'0.4.0'
+
+- ['0.3.0']
+?     ^
+
++ ['0.4.0']
+?     ^
+
+
+----------------------------------------------------------------------
+Ran 1426 tests in 773.002s
+
+FAILED (failures=4, skipped=7)
+guard: la PR è avanzata dopo l'evento, nessuna scrittura (la rigiudica l'evento nuovo)
+exit 1
