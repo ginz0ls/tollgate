@@ -98,7 +98,7 @@ Solo documenti: nessun codice del plugin, nessun `claude -p`, nessun eval, nessu
 - **Modelli (22/11/2026).** Chi cerca i difetti usa Fable, chi scrive o corregge usa opus, mai sonnet né haiku.
 - **Le prove dal vivo le fa l'utente alla fine, con C6.** Il piano deve dire con precisione cosa fa l'utente, passo per passo, in parole semplici: l'utente non è del mestiere.
 - **I profili e le regole approvati non si toccano.**
-- **Il repo `ginz0ls/tollgate` è pubblico.** Nei file non vanno nomi di progetti privati, nome utente, host, login, id o token. Il repo di prova si scrive `REPO-DI-PROVA` e il login `OWNER`.
+- **Il repo `OWNER/tollgate` è pubblico.** Nei file non vanno nomi di progetti privati, nome utente, host, login, id o token. Il repo di prova si scrive `REPO-DI-PROVA` e il login `OWNER`.
 - **Non si tocca** `docs/trascrizione edo aws workflow.md`, che è dell'utente.
 
 ## Punti aperti da decidere nel piano
