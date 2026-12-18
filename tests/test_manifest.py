@@ -538,6 +538,15 @@ class ManifestTest(unittest.TestCase):
         for word in ("credenziali vere", "workflow veri", "<programma> verify", "Non lanci"):
             self.assertIn(word, section)
 
+    def test_real_ci_agent_registers_ci_waiver(self):
+        """Revisione finale di C3 (F1, w1 della prova): la sezione «Area `ci`»
+        dell'implementatore dice che il commit di un workflow o di un'azione si sblocca
+        registrando la proposta di deroga, che resta in attesa finché l'utente non la approva."""
+        text = (ROOT / "agents" / "implementer-ci.md").read_text()
+        section = " ".join(text.split("\n## Area `ci`\n")[1].split("\n## ")[0].split())
+        for word in ("waiver add ci", "in attesa", "/tollgate:approve waiver"):
+            self.assertIn(word, section)
+
     def test_final_reviewers_leave_report_rules_of_areas(self):
         for name in ("final-reviewer", "finding-verifier"):
             with self.subTest(agent=name):

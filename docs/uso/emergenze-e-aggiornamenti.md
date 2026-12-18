@@ -15,7 +15,7 @@ La versione corrente del plugin è la `0.4.0`. Rispetto alla 0.3.0 cambia questo
 - `init` non propone mai un profilo a partire da un file di tollgate e aggiunge ai blocchi proposti le negazioni dei file di tollgate che i loro percorsi coprono; le righe di deriva di `init --update` ti dicono di aggiungerle anche a un blocco già dichiarato di un profilo approvato.
 - Una modifica a un'azione scritta nel progetto (`.github/actions/`) chiede la deroga `ci`, come già una modifica a un workflow. Un `ci_globs` scritto nel tuo `tollgate.toml` resta com'è.
 - I comandi che fanno partire o cambiano la CI (`gh run rerun` e simili, ogni comando `glab`) chiedono il permesso come gli altri effetti esterni (vedi `/tollgate:approve effect <id>` in [comandi](comandi.md)).
-- Il profilo verticale `ci`, dopo la sua approvazione.
+- C'è il profilo verticale `ci`, già approvato: `init` lo propone quando il progetto ha workflow, azioni scritte nel progetto, file `.gitlab-ci.yml` o script sotto `scripts/ci/`.
 
 Dopo l'aggiornamento del plugin, in ogni repo con tollgate lancia una volta `/tollgate:init --update`, crea il ramo `tollgate-config/0.4.0`, apri la PR e uniscila con i controlli verdi: finché non lo fai, il gate di quel repo non chiede la deroga `ci` per le azioni. La 0.3.0 aveva cambiato il gate per la PR della prima fetta di un lavoro grande, che chiude la sua sotto-issue invece dell'issue del lavoro (vedi [Le fette di un lavoro grande](bacheche.md#le-fette-di-un-lavoro-grande)): finché un repo resta al gate 0.2.0, `/tollgate:start` lo ricorda, `finish open-pr` lo dice prima di aprire la PR della prima fetta, e quella PR lì è rossa (`closes_mismatch`).
 
