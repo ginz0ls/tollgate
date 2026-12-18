@@ -221,3 +221,8 @@ Memoria: riga «- C3 eseguito» in plugin-workflow-decisioni.md
 Trascrizioni: sessione avviata dalla radice, niente da spostare
 Chiusura di C3: consegnata
 Fermata aperta: worktree
+Push: 0ec612c e 1e4d535 in un solo push, ls-remote uguale a main
+CI di main: verde su 1e4d535
+Nota: fermati c3-preflight, c3-fonti-github, c3-fonti-gitlab, c3-fonti-terzi, c3-task1..c3-task10, c3-rev1..c3-rev10, c3-regole, c3-fonti-verifica, c3-pagina, c3-agenti-testo, c3-rerev4/5/6/8, c3-task9-grep, c3-task9-rapporto, c3-rev9-grep, c3-finale, c3-fix-finale, c3-rerev-finale (37, tutti già inattivi)
+Subagenti: nessuno in corso
+Fermata chiusa: worktree — rimuovi worktree e ramo
