@@ -1,0 +1,74 @@
+# lookups: id, work, task, agent_id, kind, target, at
+1	1	1	a445d1d2defe081ec	read	.tollgate-run/1/task-1.md	2026-12-17T01:39:01.660563Z
+2	1	1	a445d1d2defe081ec	read	docs/superpowers/specs/2026-12-16-prova-c3.md	2026-12-17T01:39:08.949156Z
+3	1	1	a445d1d2defe081ec	read	docs/superpowers/plans/2026-12-16-prova-c3.md	2026-12-17T01:39:09.687820Z
+4	1	1	a445d1d2defe081ec	read	tools/unittest_junit.py	2026-12-17T01:39:10.266973Z
+5	1	1	a445d1d2defe081ec	read	tests/test_report.py	2026-12-17T01:39:11.002561Z
+6	1	1	a445d1d2defe081ec	read	app/report.py	2026-12-17T01:39:11.555806Z
+7	1	1	a445d1d2defe081ec	read	.github/workflows/ci.yml	2026-12-17T01:39:12.294462Z
+8	1	1	a445d1d2defe081ec	read	tollgate.toml	2026-12-17T01:39:12.911346Z
+9	1	1	a445d1d2defe081ec	read	scripts/ci/__init__.py	2026-12-17T01:39:13.626920Z
+10	1	1	a445d1d2defe081ec	fetch	https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands	2026-12-17T01:39:23.941800Z
+11	1	1	a445d1d2defe081ec	fetch	https://docs.python.org/3/library/xml.etree.elementtree.html	2026-12-17T01:39:26.191091Z
+12	1	1	a445d1d2defe081ec	fetch	https://docs.python.org/3/library/xml.html	2026-12-17T01:39:34.953559Z
+13	1	2	a05eb512f40a6f90e	read	.tollgate-run/1/task-2.md	2026-12-17T01:42:31.055723Z
+14	1	2	a05eb512f40a6f90e	read	.github/workflows/ci.yml	2026-12-17T01:42:34.775226Z
+15	1	2	a05eb512f40a6f90e	read	scripts/ci/summary.py	2026-12-17T01:42:38.680500Z
+16	1	2	a05eb512f40a6f90e	read	tests/test_summary.py	2026-12-17T01:42:39.354976Z
+17	1	2	a05eb512f40a6f90e	read	tools/unittest_junit.py	2026-12-17T01:42:40.012972Z
+18	1	2	a05eb512f40a6f90e	read	docs/superpowers/plans/2026-12-16-prova-c3.md	2026-12-17T01:42:46.987786Z
+19	1	2	a05eb512f40a6f90e	read	tollgate.toml	2026-12-17T01:42:47.593200Z
+20	1	2	a05eb512f40a6f90e	fetch	https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax	2026-12-17T01:42:56.151918Z
+21	1	2	a05eb512f40a6f90e	fetch	https://docs.github.com/en/actions/concepts/security/script-injections	2026-12-17T01:42:57.892238Z
+22	1	2	a05eb512f40a6f90e	fetch	https://docs.github.com/en/actions/reference/security/secure-use	2026-12-17T01:43:06.979477Z
+23	1	2	a05eb512f40a6f90e	fetch	https://docs.github.com/en/actions/reference/workflows-and-actions/expressions	2026-12-17T01:43:13.851941Z
+24	1	2	a05eb512f40a6f90e	fetch	https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands	2026-12-17T01:43:15.550090Z
+25	1	2	ac420ad54f998a9ca	read	tests/test_workflow.py	2026-12-17T11:11:19.968653Z
+26	1	2	ac420ad54f998a9ca	read	.tollgate-run/1/research-2.md	2026-12-17T11:11:31.849282Z
+27	1	2	ac420ad54f998a9ca	read	.tollgate/waivers/1.toml	2026-12-17T11:11:32.517840Z
+28	1	2	ac420ad54f998a9ca	bash_read	.gitignore	2026-12-17T11:12:10.860483Z
+# per tipo
+bash_read: 1
+fetch: 8
+read: 19
+# task: work, number, state, research_ok
+1	1	done	1
+1	2	done	1
+# nota salvata, lavoro 1 task 1
+## Letto nel progetto
+- docs/superpowers/specs/2026-12-16-prova-c3.md
+- docs/superpowers/plans/2026-12-16-prova-c3.md
+- tools/unittest_junit.py
+- tests/test_report.py
+- app/report.py
+- .github/workflows/ci.yml
+- tollgate.toml
+- scripts/ci/__init__.py
+
+## Documentazione
+- https://docs.python.org/3/library/xml.etree.elementtree.html — ET.parse accetta un nome di file o un file object; per XML malformato solleva ParseError; la pagina non documenta l'eccezione per codifiche sconosciute (la spec la fissa a LookupError/ValueError, verificate dai test).
+- https://docs.python.org/3/library/xml.html — sezione XML security: Expat di per sé non apre file locali né rete; le espansioni di entità sono mitigate da Expat recente; il file JUnit è comunque scritto dalla suite del progetto.
+- https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands — «Adding a job summary»: GITHUB_STEP_SUMMARY è il percorso di un file in cui si aggiunge GitHub Flavored Markdown (in aggiunta, non sovrascrivere), mostrato nella pagina di riepilogo dell'esecuzione; limite 1 MiB per passo.
+
+## Cosa ho trovato
+Solo libreria standard (Python 3.13.5 locale, nessun file di dipendenze nel progetto). tools/unittest_junit.py scrive un <testsuite> senza attributi con <testcase> e figli failure/error/skipped: si contano i testcase. Seguo lo stile di app/report.py (modulo piccolo, docstring di modulo) e di tests/test_report.py (unittest.TestCase). render legge il JUnit in binario e converte OSError, ParseError, LookupError, ValueError in JunitError; main legge PR_TITLE con os.environ.get, --junit con argparse, apre GITHUB_STEP_SUMMARY in aggiunta con utf-8, altrimenti stdout write+flush; errori con il solo percorso e il nome del tipo, mai il titolo. Il titolo, dato non fidato, va in uno span di codice con delimitatore più lungo della sequenza di backtick più lunga. I test isolano l'ambiente con patch.dict e file temporanei.
+
+# nota salvata, lavoro 1 task 2
+## Letto nel progetto
+- .github/workflows/ci.yml
+- scripts/ci/summary.py
+- tests/test_summary.py
+- tools/unittest_junit.py
+- docs/superpowers/plans/2026-12-16-prova-c3.md
+- tollgate.toml
+
+## Documentazione
+- https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax — steps[*].env imposta variabili per il passo, la più specifica vince; continue-on-error lascia passare il job anche se il passo fallisce (da non usare).
+- https://docs.github.com/en/actions/reference/workflows-and-actions/expressions — senza funzione di stato in `if:` vale `success()` implicito: senza `if:` il passo gira solo se i test sono passati.
+- https://docs.github.com/en/actions/concepts/security/script-injections — il titolo della PR è un dato non fidato; dentro `run:` diventerebbe testo dello script.
+- https://docs.github.com/en/actions/reference/security/secure-use — «Use an intermediate environment variable»: il valore passa da una variabile d'ambiente e lo script la legge.
+- https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands — GITHUB_STEP_SUMMARY è un file per passo in cui si aggiunge Markdown che compare nel riepilogo del job.
+
+## Cosa ho trovato
+Il workflow ha un solo job `test` con `contents: read` a livello di workflow, trigger `pull_request` senza filtri, checkout fissato a SHA con persist-credentials false, ultimo passo `test` che lancia tools/unittest_junit.py, il quale scrive reports/junit.xml, il percorso predefinito di --junit in scripts/ci/summary.py; lo script legge il titolo solo da PR_TITLE. Aggiungo dopo il passo `test` un passo `summary` con `env: PR_TITLE: ${{ github.event.pull_request.title }}` e `run: python3 scripts/ci/summary.py`, senza `if:` (vale success() implicito: gira solo con test verdi) né continue-on-error. Nessuna azione nuova, nessun permesso in più, nessun segreto. actionlint non è nel gate del profilo (tollgate.toml): controllo il workflow con la lettura riga per riga e con tests/test_workflow.py, che legge il testo con la sola libreria standard. Il test segue lo stile unittest di tests/test_summary.py.
+

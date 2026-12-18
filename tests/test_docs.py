@@ -101,6 +101,46 @@ class DocsTest(unittest.TestCase):
                     self.assertNotIn("solo l'utente", body.casefold(),
                                      "la skill può essere lanciata dal modello")
 
+    def test_init_section_names_five_pattern_forms(self):
+        # C3, decisione 2: la forma `root_path` (una cartella alla radice con più livelli).
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        heading = "### `/tollgate:init`"
+        flat = " ".join(" ".join(section(comandi[comandi.index(heading):], heading)).split())
+        for needle in ("cinque forme", "una cartella alla radice con più livelli (`.github/workflows/`)",
+                       "per la cartella alla radice con più livelli scrive la cartella trovata nel repo",
+                       "per il nome di un file il percorso esatto", "per l'estensione il pattern stesso"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+        for gone in ("quattro forme", "per le prime due", "per la terza", "per l'ultima"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, flat)
+
+    def test_init_section_names_tollgate_negations(self):
+        # C3, decisione 4: i file di tollgate non fanno nascere una proposta e le negazioni restano.
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        heading = "### `/tollgate:init`"
+        flat = " ".join(" ".join(section(comandi[comandi.index(heading):], heading)).split())
+        for needle in ("`init` non propone mai un profilo a partire da un file di tollgate e "
+                       "aggiunge ai blocchi proposti le negazioni dei file di tollgate",
+                       "da tenere anche in un blocco scritto a mano",
+                       "`!.github/workflows/tollgate-*.yml`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+
+    def test_init_section_says_only_ci_takes_workflows(self):
+        # C3, Task 6: con `rules-ci` approvata i file di `.github/workflows/` e `.github/actions/`
+        # accendono solo `ci` (decisione 3), e `keep_paths` lo dichiarano `security` e `ci`.
+        comandi = (USO / "comandi.md").read_text(encoding="utf-8")
+        heading = "### `/tollgate:init`"
+        flat = " ".join(" ".join(section(comandi[comandi.index(heading):], heading)).split())
+        for needle in ("I file in `.github/workflows/` e `.github/actions/` accendono solo `ci`, che li "
+                       "ammette; gli altri profili no", "lo fanno `security` e `ci`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, flat)
+        for gone in ("non accendono nessun profilo", "lo fa solo `security`"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, flat)
+
     def test_limits_match_spec_1_2(self):
         in_spec = spec_limit_titles()
         self.assertGreater(len(in_spec), 20, "la lettura della spec non trova le voci di 1.2")
@@ -471,13 +511,13 @@ class DocsTest(unittest.TestCase):
         self.assertNotIn("`ready` scrive `Closes #S1`", closing)
 
     def test_version_in_docs_matches(self):
-        """C5, decisione 13 e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella del
-        plugin. Le righe «Dalla 0.2.0» di `limiti.md` sono storia e non si guardano."""
+        """C5 e C3, decisione 13, e D8: la frase di `emergenze-e-aggiornamenti.md` sulla versione corrente dice quella
+        del plugin. Le righe «Dalla 0.2.0» di `limiti.md` sono storia e non si guardano."""
         text = " ".join((USO / "emergenze-e-aggiornamenti.md").read_text(encoding="utf-8").split())
         found = re.findall(r"La versione corrente del plugin è la `(\d+\.\d+\.\d+)`", text)
         self.assertEqual(found, [VERSION])
-        self.assertEqual(VERSION, "0.3.0")
-        self.assertIn(f"tollgate-config/{VERSION}", text)
+        self.assertEqual(VERSION, "0.4.0")
+        self.assertIn("tollgate-config/0.4.0", text)
 
     def test_spec_event_types_match_registry(self):
         """L'elenco «Tipi:» di 18.4 nomina esattamente i tipi di `events.EVENT_TYPES`."""

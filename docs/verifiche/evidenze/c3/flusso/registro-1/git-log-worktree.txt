@@ -1,0 +1,23 @@
+6bf6a99 task #2: deroga ci per il passo summary in .github/workflows/ci.yml
+ca37b0b task #2: passo summary nel job test del workflow, titolo della PR solo da env, con tests/test_workflow.py
+881ba44 task #1: script del riepilogo dei test (scripts/ci/summary.py) con i suoi test
+c7dcd6b review #1: approvazione del piano
+12d2964 review #1: report del giro avversariale 3 del piano (nessun rilievo)
+5e24c1b plan #1: correzioni del giro avversariale 2 del piano (asserzioni di M5 e M6 strette come la spec)
+ce6a6b3 plan #1: correzioni del giro avversariale 1 del piano (allineato alla spec: M3-M6, titolo solo da PR_TITLE)
+ccc5869 review #1: report di approvazione della spec
+318a6f4 plan #1: piano di prova del riepilogo dei test
+8e9d866 review #1: report del giro avversariale 11 (nessun rilievo)
+08efd41 spec #1: correzione del giro avversariale 10 (caso surrogato indipendente dalla localizzazione)
+cdbdf53 spec #1: correzioni del giro avversariale 9 (messaggio senza carattere colpevole, flush su standard output)
+51a9e0a spec #1: correzione del giro avversariale 8 (messaggio d'errore su standard output)
+d513790 spec #1: correzioni del giro avversariale 7 (JUnit valido nei casi di scrittura, messaggio senza titolo verificato)
+5bd37e1 spec #1: correzioni del giro avversariale 6 (codifiche in M5, messaggio senza titolo, limite su edited)
+c9bf9b7 spec #1: correzioni del giro avversariale 5 (test di UnicodeError, render non pura)
+80ba984 spec #1: correzioni del giro avversariale 4 (niente reconfigure, eccezioni del parsing, ${{ unico)
+24a697c spec #1: correzioni del giro avversariale 3 (ambiente isolato nei test, codifica, OSError)
+ff45ac6 spec #1: correzioni del giro avversariale 2 (span di codice, test di main, errori, utf-8)
+4eed3cf spec #1: correzioni del giro avversariale 1 (titolo via env, neutralizzazione, interfaccia, errori)
+1336963 spec: riepilogo dei test nella pagina della PR (#1)
+3ffbe26 profilo ci proposto da init
+02c59c1 base

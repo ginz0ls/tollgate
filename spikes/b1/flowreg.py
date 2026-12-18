@@ -10,6 +10,7 @@
   trascrizioni <home> <stream.jsonl>...   (B3) i titoli delle regole nelle trascrizioni dei subagenti, cercate solo nelle cartelle
                               di sessione ricavate da `cwd` e `session_id` di ogni flusso; si stampano solo le righe col titolo
   tipi <tollgate.db>          (B3) agent_type e reviewer_type di ogni task (sola lettura)
+  sicurezza <tollgate.db>     (C3) le righe `Sicurezza:` dei report dei subagenti, con task, tipo e id (sola lettura)
   togli-pagine <stream.jsonl>...   (B3) UNICO comando che scrive: riscrive il flusso al suo posto, sostituendo il testo delle pagine dei
                               fornitori (risultati lunghi di WebFetch e WebSearch, e qualunque risultato di Read/Grep, o di un Bash che con cat, sed,
                               head, tail o grep legge una copia salvata in `tool-results/`, anche nel suo `stdout`), quello delle skill che non sono di tollgate
@@ -28,7 +29,7 @@ WANTED = ("research_note", "research_reminder", "veto")
 C1_WANTED = ("size_decided", "cost", "ruling")
 RULES_TITLE = "# Regole di base (versione 1)"
 AREA_TITLES = ("# Regole ai (versione 1)", "# Regole infra (versione 1)", "# Regole backend (versione 1)", "# Regole frontend (versione 1)",
-               "# Regole database (versione 1)", "# Regole security (versione 1)", RULES_TITLE)
+               "# Regole database (versione 1)", "# Regole security (versione 1)", "# Regole ci (versione 1)", RULES_TITLE)
 WEB_TOOLS = ("WebFetch", "WebSearch")
 SAVED_TOOLS = ("Read", "Grep", "Bash")  # su una copia salvata da Claude Code in tool-results/ portano lo stesso testo di terzi, a qualunque lunghezza
 SAVED_DIR = "tool-results"
@@ -260,6 +261,80 @@ def tipi(db):
         conn.close()
 
 
+SECURITY_LINE = re.compile(r"Sicurezza:[^\n]*")
+# in un JSON non leggibile la riga finisce alla prima virgoletta non preceduta da `\`, se dopo viene la fine di una stringa JSON
+# (`,`, `}`, `]` o la fine della riga); altrimenti la virgoletta è del testo e la riga va fino in fondo
+SECURITY_RAW = re.compile(r'Sicurezza:(?:[^"\n\\]|\\.)*')
+JSON_STRING_END = re.compile(r'"\s*(?:[,}\]]|$)')
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            yield from _strings(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            yield from _strings(value)
+
+
+def _found(pattern, text):
+    return [m.group(0).strip() for m in pattern.finditer(text)]
+
+
+def _raw_lines(text):
+    """Le righe `Sicurezza:` del testo grezzo di un report con una `{`, riga per riga: intere, salvo quelle di un JSON rotto, che
+    finiscono con la loro stringa JSON."""
+    found = []
+    for line in text.splitlines():
+        for m in SECURITY_RAW.finditer(line):
+            found.append((m.group(0) if JSON_STRING_END.match(line, m.end()) else line[m.start():]).strip())
+            break
+    return found
+
+
+def security_lines(text):
+    """Le righe `Sicurezza:` di un report: dalle stringhe del JSON (tutto il testo, anche una stringa sola, o dalla prima `{`
+    all'ultima `}`, per un report in un blocco di codice); altrimenti dal testo grezzo, riga per riga (`_raw_lines` se c'è una
+    `{`, per un JSON rotto)."""
+    text = text or ""
+    start, end = text.find("{"), text.rfind("}") + 1
+    inner = text[start:end] if 0 <= start < end else ""
+    for candidate in (text, inner):
+        try:
+            obj = json.loads(candidate)
+        except ValueError:
+            continue
+        if isinstance(obj, (dict, list, str)):
+            return [line for s in _strings(obj) for line in _found(SECURITY_LINE, s)]
+    return _raw_lines(text) if inner else _found(SECURITY_LINE, text)
+
+
+def sicurezza(db):
+    """Per ogni subagente con un report: le sue righe `Sicurezza:`, o «nessuna riga Sicurezza:»; in fondo il conto di tutti i
+    report, quello degli implementatori (gli unici che scrivono la riga) e quello per tipo."""
+    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        rows = conn.execute("SELECT task, type, id, report FROM subagents WHERE report IS NOT NULL ORDER BY task, started, id").fetchall()
+    finally:
+        conn.close()
+    print("# righe Sicurezza: dei report dei subagenti: task, tipo, id, riga")
+    by_type = {}
+    for task, kind, agent, report in rows:
+        lines = security_lines(report)
+        seen = by_type.setdefault(kind or "", [0, 0])
+        seen[0] += bool(lines)
+        seen[1] += 1
+        for line in lines or ["nessuna riga Sicurezza:"]:
+            print(f"{'' if task is None else task}\t{kind or ''}\t{agent}\t{line}")
+    impl = [v for k, v in by_type.items() if "implementer" in k]
+    print(f"report con la riga Sicurezza: {sum(v[0] for v in by_type.values())} di {len(rows)}")
+    print(f"report degli implementatori con la riga Sicurezza: {sum(v[0] for v in impl)} di {sum(v[1] for v in impl)}")
+    for kind in sorted(by_type):
+        print(f"per tipo\t{kind}\t{by_type[kind][0]} di {by_type[kind][1]}")
+
+
 def _content_text(content):
     if isinstance(content, str):
         return content
@@ -470,6 +545,8 @@ def main(argv):
         return trascrizioni(argv[1], argv[2:])
     elif len(argv) == 2 and argv[0] == "tipi":
         tipi(argv[1])
+    elif len(argv) == 2 and argv[0] == "sicurezza":
+        sicurezza(argv[1])
     elif len(argv) >= 2 and argv[0] == "togli-pagine":
         togli_pagine(argv[1:])
     else:

@@ -89,6 +89,18 @@ blocking_rules = ["R-SECURITY-01"]
 """
 SECURITY_TOML = DEFAULT_TOML + SECURITY_BLOCK
 BACKEND_SECURITY_TOML = DEFAULT_TOML + BACKEND_BLOCK + SECURITY_BLOCK
+CI_BLOCK = """
+[profiles.ci]
+paths = [".github/workflows/**", "scripts/ci/**"]
+skills = []
+reviewer_skills = []
+agent = "tollgate:implementer-ci"
+reviewer = "tollgate:reviewer-ci"
+rules = ["R-CI-01", "R-CI-08"]
+blocking_rules = ["R-CI-01"]
+"""
+CI_TOML = DEFAULT_TOML + CI_BLOCK
+CI_SECURITY_TOML = DEFAULT_TOML + CI_BLOCK + SECURITY_BLOCK
 BACKEND_FRONTEND_TOML = DEFAULT_TOML + BACKEND_BLOCK + FRONTEND_BLOCK
 BACKEND_INFRA_TOML = DEFAULT_TOML + BACKEND_BLOCK + INFRA_BLOCK.replace(
     'paths = ["vercel.json"]', 'paths = ["wrangler.jsonc"]')
@@ -412,6 +424,26 @@ class TaskStartTest(TaskCase):
         """Due aree nello stesso task: agenti generici (il task è da dividere)."""
         self.make(toml=BACKEND_SECURITY_TOML,
                   plan=plan_text("- Create: `server/app.py`\n- Create: `app/auth/login.py`"))
+        self.start(2)
+        row = self.row(2)
+        self.assertEqual((row["agent_type"], row["reviewer_type"]),
+                         ("tollgate:implementer", "tollgate:task-reviewer"))
+
+    def test_ci_task_routed_to_area_agents(self):
+        """Un blocco `ci` scritto nel test (regole di una skill finta, non i file veri)."""
+        self.make(toml=CI_TOML, plan=plan_text("- Create: `scripts/ci/summary.py`"))
+        _, summary = self.start(2)
+        row = self.row(2)
+        self.assertEqual((row["agent_type"], row["reviewer_type"]),
+                         ("tollgate:implementer-ci", "tollgate:reviewer-ci"))
+        self.assertIn("tollgate:implementer-ci", summary)
+        self.assertIn("revisore: tollgate:reviewer-ci", summary)
+
+    def test_ci_and_security_task_goes_generic(self):
+        """Due aree nello stesso task: agenti generici (il task è da dividere)."""
+        self.make(toml=CI_SECURITY_TOML,
+                  plan=plan_text("- Create: `scripts/ci/summary.py`\n"
+                                 "- Create: `app/auth/login.py`"))
         self.start(2)
         row = self.row(2)
         self.assertEqual((row["agent_type"], row["reviewer_type"]),

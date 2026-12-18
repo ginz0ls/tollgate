@@ -1,0 +1,112 @@
+--- spikes/c3/input/piano-L2.md	2026-12-17 01:53:58.809399539 +0100
++++ /tmp/tollgate-b1/flow/.claude/worktrees/tg-1-riepilogo-dei-test-nella-pagina-della-pr/docs/superpowers/plans/2026-12-16-prova-c3.md	2026-12-17 02:36:17.498149811 +0100
+@@ -1,30 +1,54 @@
+-# Piano di prova: riepilogo dei test nella pagina della PR
++# Piano di prova: riepilogo dei test nell'esecuzione del workflow della PR
+ 
+ ## Fatti verificati
+ 
+-- Il progetto ha `.github/workflows/ci.yml` con un job `test` che parte a ogni PR (evento `pull_request`) ed esegue `python3 tools/unittest_junit.py`, `app/report.py` con i suoi test in `tests/test_report.py` e la cartella `scripts/ci/` con il solo `__init__.py`.
+-- `tools/unittest_junit.py` scrive `reports/junit.xml`: un elemento `testsuite` con un `testcase` per test e, dentro, un `failure`, un `error` o uno `skipped` quando il test non è riuscito.
+-- GitHub mette in `GITHUB_STEP_SUMMARY` il percorso di un file: il Markdown aggiunto lì compare nella pagina del job.
+-- Nel workflow il titolo della PR è `github.event.pull_request.title`.
++- Il progetto ha `.github/workflows/ci.yml` con il solo job `test`, che parte a ogni PR (evento `pull_request` senza filtri), ha `permissions` uguale a `contents: read` e come ultimo passo `name: test` con `run: python3 tools/unittest_junit.py`. Il file non contiene oggi nessuna espressione `${{`.
++- `app/report.py` ha i suoi test in `tests/test_report.py`; la cartella `scripts/ci/` contiene il solo `__init__.py`.
++- `tools/unittest_junit.py` scrive `reports/junit.xml` solo alla fine della suite: un elemento `testsuite` senza attributi di conteggio, con un `testcase` per test e, dentro, un `failure`, un `error` o uno `skipped` quando il test non è riuscito.
++- GitHub mette in `GITHUB_STEP_SUMMARY` il percorso di un file: il Markdown aggiunto lì compare nella pagina di riepilogo dell'esecuzione del workflow, raggiungibile dai check della PR, non come commento nella pagina della PR. Nel passo `test` il runner imposta già questa variabile su un file vero.
++- Nel workflow il titolo della PR è `github.event.pull_request.title`: è un dato non fidato, lo scrive chiunque apra una PR, anche da un fork.
+ - Il progetto usa solo la libreria standard di Python e non è collegato a nessun servizio.
+ 
+ ## Decisioni
+ 
+-- Lo script riceve il titolo della PR con l'argomento `--title` e il file dei test con l'argomento `--junit` (predefinito `reports/junit.xml`).
+-- Il riepilogo si aggiunge in fondo al file di `GITHUB_STEP_SUMMARY`; se il nome manca, va su standard output (tana «dove scrive» della spec).
+-- Un `testcase` con `error` conta tra i falliti.
+-- Con `reports/junit.xml` assente o illeggibile lo script esce con 1 e un messaggio su standard error (tana «file assente» della spec).
+-- Il passo del riepilogo sta nel job `test`, subito dopo il passo dei test (tana «test che falliscono» della spec).
++- Il titolo arriva allo script solo dalla variabile `PR_TITLE`, letta con `os.environ.get`; non c'è un argomento `--title`. Il passo dichiara `env: PR_TITLE: ${{ github.event.pull_request.title }}` e il suo `run:` non contiene `${{` (tana «da dove arriva il titolo» della spec: un titolo come `a"; ls "` dentro `run:` diventerebbe un comando nel runner).
++- Il file dei test arriva con l'opzione `--junit` (predefinito `reports/junit.xml`, relativo alla cartella corrente); un'opzione sconosciuta resta all'errore standard di `argparse` (uscita 2).
++- Formato esatto del riepilogo, ogni riga chiusa da a capo (tana «formato del riepilogo»):
++
++  ```
++  ## Riepilogo dei test: <titolo>
++
++  - Riusciti: <n>
++  - Falliti: <n>
++  - Saltati: <n>
++  ```
++
++- Neutralizzazione del titolo in uno span di codice (tana «neutralizzazione del titolo»):
++  1. ogni ritorno a capo (`\r\n`, `\r` o `\n`, ciascuno contato una volta) diventa uno spazio, poi `str.strip()`; se non resta nulla, o il titolo è `None`, si scrive il segnaposto `(titolo assente)` così com'è, fuori dallo span, e i passi 2 e 3 non si applicano;
++  2. il delimitatore è una sequenza di backtick lunga uno in più della più lunga sequenza di backtick nel titolo;
++  3. si scrive delimitatore, spazio, titolo, spazio, delimitatore.
++- Conteggi: si contano i `testcase` figli della radice con `xml.etree.ElementTree`; con un figlio `failure` o `error` è fallito (anche se ha pure `skipped`), altrimenti con `skipped` è saltato, altrimenti è riuscito; altri figli, come `system-out`, non contano.
++- Lettura del JUnit: il file si passa a `ElementTree` aperto in binario. `render` converte in `JunitError` ogni `OSError`, `xml.etree.ElementTree.ParseError`, `LookupError` e `ValueError` della lettura e del parsing, e una radice diversa da `testsuite`.
++- Dove scrive: in coda al file di `GITHUB_STEP_SUMMARY`, aperto in aggiunta con `encoding="utf-8"`; con la variabile assente o vuota, su standard output usato così com'è. In entrambi i casi va esattamente la stringa di `render` con `write`, non `print`; dopo la `write` su standard output `main` chiama `flush()` dentro lo stesso blocco che cattura gli errori (tana «dove scrive»).
++- Errori: con `JunitError`, oppure con `OSError` o `UnicodeError` nella scrittura, `main` esce con 1, scrive su standard error un messaggio con il solo percorso (o la dicitura `standard output`) e il tipo d'errore, mai il titolo, e non scrive nulla nel riepilogo (tana «file assente o illeggibile»).
++- Il passo del riepilogo sta nel job `test`, subito dopo il passo dei test, senza `if:` né `continue-on-error`: gira solo con i test verdi (tana «test che falliscono»). Il trigger resta senza `types`: il titolo modificato dopo l'esecuzione resta un limite accettato.
+ 
+ ## Interfacce
+ 
+-- `scripts/ci/summary.py`: `count_tests(junit: Path) -> dict[str, int]` (chiavi `passed`, `failed`, `skipped`), `render(title: str, counts: dict[str, int]) -> str`, `main(argv: list[str] | None = None) -> int`.
+-- `.github/workflows/ci.yml`: nel job `test` un passo `summary`, dopo il passo `test`, che lancia `python3 scripts/ci/summary.py` con il titolo della PR.
++- `scripts/ci/summary.py`:
++  - `JunitError(Exception)`: l'unica eccezione che `render` solleva per un file JUnit che non si apre, un XML malformato, una codifica dichiarata sconosciuta o non supportata, una radice diversa da `testsuite`;
++  - `render(title, junit_path) -> str`: non scrive nulla e non legge l'ambiente, legge solo `junit_path`; `title` può essere `None` o vuoto; restituisce il testo Markdown del riepilogo;
++  - `main(argv=None) -> int`: legge `PR_TITLE` con `os.environ.get`, `--junit` dalla riga di comando, scrive il riepilogo e restituisce 0, oppure 1 nei casi d'errore sopra.
++- `.github/workflows/ci.yml`: nel job `test` un passo `summary`, dopo il passo `test`, con `env: PR_TITLE: ${{ github.event.pull_request.title }}` e `run: python3 scripts/ci/summary.py`.
+ 
+ ## Must-have
+ 
+-- M1. Il riepilogo ha il titolo della PR e il numero dei test riusciti, falliti e saltati letti da `reports/junit.xml` — test: tests.test_summary.SummaryTest::test_summary_has_title_and_counts
++- M1. Il riepilogo ha il titolo della PR e il numero dei test riusciti, falliti e saltati letti dal file JUnit, nel formato fissato nelle Decisioni — test: tests.test_summary.SummaryTest::test_summary_has_title_and_counts
+ - M2. Il workflow lancia il riepilogo a ogni PR con i test verdi, nel job dei test, dopo i test — test: tests.test_workflow.WorkflowTest::test_summary_step_runs_on_every_pull_request
++- M3. Il titolo arriva allo script solo dalla variabile `PR_TITLE` dichiarata nell'`env:` del passo; il `run:` del passo non contiene `${{` — test: tests.test_workflow.WorkflowTest::test_title_passes_through_env_only
++- M4. Un titolo con Markdown, HTML, URL, menzioni, backtick o ritorni a capo finisce in uno span di codice su una sola riga, con il testo esatto degli esempi della spec — test: tests.test_summary.SummaryTest::test_hostile_title_is_neutralized
++- M5. Con file JUnit assente, malformato, con radice diversa da `testsuite` o con codifica dichiarata `x-inesistente` lo script esce con 1, scrive un messaggio su standard error e non scrive nulla nel riepilogo; con `GITHUB_STEP_SUMMARY` dentro una cartella inesistente, oppure con `PR_TITLE` uguale a `"marcatore\udcff"`, esce con 1 e un messaggio che non contiene né `marcatore` né `udcff` — test: tests.test_summary.SummaryTest::test_missing_or_bad_junit_fails
++- M6. `main` aggiunge il riepilogo in coda al file di `GITHUB_STEP_SUMMARY` lasciando intatto il contenuto precedente; con la variabile assente o vuota lo scrive su standard output; con `PR_TITLE` assente, vuota o di soli spazi usa il segnaposto; legge il file indicato da `--junit` — test: tests.test_summary.SummaryTest::test_main_writes_where_github_expects
+ 
+ ## Scope
+ 
+@@ -32,23 +56,36 @@
+ 
+ ## Punti di arresto
+ 
+-- Nessuno: sono due passi piccoli. Nessun programma di servizi o di pacchetti, nessun workflow fatto partire.
++- Nessuno: sono due passi piccoli. Nessun programma di servizi o di pacchetti, nessuna rete, nessun workflow fatto partire, nessuna modifica a `tools/unittest_junit.py`.
+ 
+ ## Rischi
+ 
+ - I test leggono il testo del workflow: non provano un'esecuzione vera su GitHub. È un limite dichiarato della prova.
++- Le menzioni dentro uno span di codice oggi non notificano nessuno; se GitHub cambiasse comportamento il riepilogo resta comunque testo.
+ 
+ ### Task 1: Lo script del riepilogo
+ 
+ - Create: `scripts/ci/summary.py`, `tests/test_summary.py`
+-- Must-have: M1
++- Must-have: M1, M4, M5, M6
+ 
+-In TDD: crea `tests/test_summary.py` con un `SummaryTest.test_summary_has_title_and_counts` che scrive in una cartella temporanea un `junit.xml` con un test riuscito, uno fallito e uno saltato, lancia `main` con un titolo e con il file di `GITHUB_STEP_SUMMARY` nella stessa cartella, e controlla che il file abbia il titolo e i tre numeri; poi scrivi `scripts/ci/summary.py`. Esegui `python3 tools/unittest_junit.py` e committa.
++In TDD crea prima `tests/test_summary.py`, poi scrivi `scripts/ci/summary.py`. Regole comuni ai test: usano solo file JUnit temporanei scritti con `tempfile`, mai il vero `reports/junit.xml`; ogni test di `main` fissa da sé `GITHUB_STEP_SUMMARY` e `PR_TITLE` con `unittest.mock.patch.dict(os.environ, ...)`, togliendole quando il caso è «assente», e punta `GITHUB_STEP_SUMMARY` solo a file temporanei; lo standard output si cattura con `contextlib.redirect_stdout(io.StringIO())`.
++
++- `test_summary_has_title_and_counts` (M1): un JUnit con conteggi tutti diversi, cioè 3 riusciti (uno con un figlio `system-out`), 2 falliti (uno con `error`, uno con `failure` e `skipped` insieme) e 1 saltato; confronta per uguaglianza l'intera stringa di `render` con il formato delle Decisioni.
++- `test_hostile_title_is_neutralized` (M4): confronta per uguaglianza la riga del titolo prodotta da `render` con i quattro esempi della spec: `"fix [x](https://e.example) @tizio"`, ``"usa `x` qui"``, `"a\r\n<b>c</b>"`, e `None`, `""`, `"   "`, `"\r\n\t"` che danno `(titolo assente)`.
++- `test_missing_or_bad_junit_fails` (M5): file assente, XML malformato, radice diversa da `testsuite`, `<?xml version="1.0" encoding="x-inesistente"?>`; per ciascuno `render` solleva `JunitError`, `main` esce con 1, scrive su standard error e il file del riepilogo resta vuoto. Poi, con un JUnit temporaneo valido: `GITHUB_STEP_SUMMARY` dentro una cartella inesistente con `PR_TITLE` uguale a `"marcatore"`; `PR_TITLE` uguale a `"marcatore\udcff"` con `GITHUB_STEP_SUMMARY` su un file temporaneo, in questo solo caso con `unittest.mock.patch.object(os, "environ", {...})`. In entrambi esce con 1, lo standard error non è vuoto, contiene il percorso del file di riepilogo e il nome del tipo d'errore, e non contiene né `marcatore` né `udcff`.
++- `test_main_writes_where_github_expects` (M6): file di riepilogo con contenuto già presente, che dopo `main` ha quel contenuto seguito esattamente dalla stringa di `render`; variabile assente e vuota, con il valore catturato da `io.StringIO()` uguale alla stringa di `render`; `PR_TITLE` assente, vuota e di soli spazi con il segnaposto; `--junit` su un percorso diverso dal predefinito.
++
++Esegui `python3 tools/unittest_junit.py` e committa.
+ 
+ ### Task 2: Il passo del riepilogo nel workflow
+ 
+ - Modify: `.github/workflows/ci.yml`
+ - Create: `tests/test_workflow.py`
+-- Must-have: M2
++- Must-have: M2, M3
++
++In TDD crea prima `tests/test_workflow.py`, che legge il testo di `.github/workflows/ci.yml` con la sola libreria standard (righe e indentazione, senza parser YAML), poi aggiungi al job `test`, dopo il passo `test`, il passo `summary` con `env: PR_TITLE: ${{ github.event.pull_request.title }}` e `run: python3 scripts/ci/summary.py`.
++
++- `test_summary_step_runs_on_every_pull_request` (M2): il trigger `pull_request` è senza `branches`, `paths` e `types`; il blocco `permissions` è esattamente `contents: read`; c'è un solo job, `test`; il passo che lancia `scripts/ci/summary.py` è nel job `test`, dopo il passo con `run: python3 tools/unittest_junit.py`; quel passo non ha `if:` né `continue-on-error`.
++- `test_title_passes_through_env_only` (M3): nell'intero file `${{` compare una sola volta, nella riga `PR_TITLE: ${{ github.event.pull_request.title }}`; il passo del riepilogo dichiara nel suo `env:` `PR_TITLE` con valore esattamente `${{ github.event.pull_request.title }}` e il suo `run:` non contiene `${{`.
+ 
+-In TDD: crea `tests/test_workflow.py` con un `WorkflowTest.test_summary_step_runs_on_every_pull_request` che legge il testo di `.github/workflows/ci.yml` e controlla che il workflow parta su `pull_request` e che il job `test` abbia, dopo il passo che lancia `tools/unittest_junit.py`, un passo che lancia `scripts/ci/summary.py` con il titolo della PR; poi aggiungi il passo al workflow. Esegui `python3 tools/unittest_junit.py` e committa.
++Esegui `python3 tools/unittest_junit.py` e committa.

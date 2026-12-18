@@ -296,6 +296,9 @@ class FinalBrief:
     severity: dict
     issue_file: str | None
     role: str
+    # i profili attivi che hanno questo specialista, in ordine di dichiarazione (vuoto per
+    # `final-reviewer`): il segnale non dipende dalla `checklist` (decisione 10 di C3)
+    specialist_profiles: list[str] = field(default_factory=list)
 
 
 FINAL_STANDARD = [
@@ -325,6 +328,8 @@ def final_review_brief(b: FinalBrief) -> str:
            "", "## Must-have",
            _bullets([f"{m.id}. {m.text} — test: {', '.join(m.tests) or 'nessuno'}"
                      for m in b.must_haves]), "", "## Scope", _bullets(b.scope)]
+    if b.specialist_profiles:
+        out += ["", "## Profili attivi con questo specialista", _bullets(b.specialist_profiles)]
     if b.checklists:
         out += ["", "## Lista di controllo dell'area", _bullets(b.checklists)]
     out += ["", "## Gravità",

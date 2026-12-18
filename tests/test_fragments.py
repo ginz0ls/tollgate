@@ -91,8 +91,8 @@ class FragmentsTest(unittest.TestCase):
                 self.assertIn(name, str(cm.exception))
 
     def test_load_rejects_other_pattern_forms(self):
-        for pat in ("src/ai/**", "**/a/b/**", "**/**", "!**/ai/**",
-                    "**/a*/**", ""):
+        for pat in ("**/a/b/**", "**/**", "!**/ai/**", "**/a*/**", "", "src/*/x/**",
+                    "/src/x/**", "src//x/**", "a/../b/**", "./a/b/**"):
             with self.subTest(pat=pat):
                 self.put("ai.toml", f'[profile]\npaths = [{self.q(pat)}]\n')
                 with self.assertRaises(fragments.FragmentError):
@@ -203,11 +203,60 @@ class FragmentsTest(unittest.TestCase):
 
     def test_parse_pattern_rejects(self):
         for pat in ("**/*", "**/**", "**", "**/a*b",
-                    "**/a*", "**/Dockerfile**", "**/x", "**/a/b", "src/x/**", "/infra/**",
+                    "**/a*", "**/Dockerfile**", "**/x", "**/a/b", "/infra/**", "src/*/x/**",
+                    "/src/x/**", "src//x/**", "a/../b/**", "./a/b/**", "a/./b/**", "a/b/../**",
                     "vercel.json", "**/.", "**/..", "**/./**", "**/a?b", "**/a[b]", "**/a\\b",
                     "!**/x/**", "**/*.{tsx,jsx}", "**/", "**/ x", "**/\u00e8.json", "**/a*/**"):
             with self.subTest(pat=pat):
                 self.assertIsNone(fragments.parse_pattern(pat))
+
+    def test_parse_pattern_root_path(self):
+        # C3, decisione 2: una cartella alla radice con più livelli; `name` è il tratto intero.
+        P = fragments.Pattern
+        for pat, want in ((".github/workflows/**", P("root_path", ".github/workflows")),
+                          ("scripts/ci/**", P("root_path", "scripts/ci")),
+                          ("src/x/**", P("root_path", "src/x")),
+                          ("a/b/c/**", P("root_path", "a/b/c")),
+                          ("server/**", P("root_folder", "server"))):
+            with self.subTest(pat=pat):
+                self.assertEqual(fragments.parse_pattern(pat), want)
+        self.put("ci.toml", '[profile]\npaths = [".github/workflows/**", "src/ai/**"]\n')
+        (f,) = fragments.load(self.root)
+        self.assertEqual(f.patterns, (P("root_path", ".github/workflows"),
+                                      P("root_path", "src/ai")))
+
+    def test_allow_prefixes_default_empty(self):
+        self.put("ai.toml", GOOD)
+        self.assertEqual(fragments.load(self.root)[0].allow_prefixes, ())
+
+    def test_allow_prefixes_loaded(self):
+        self.put("ci.toml", '[profile]\npaths = [".github/workflows/**"]\n'
+                            '[detect]\nallow_prefixes = [".github/workflows/"]\n')
+        self.assertEqual(fragments.load(self.root)[0].allow_prefixes, (".github/workflows/",))
+        self.put("ci.toml", '[profile]\npaths = [".github/workflows/**"]\n[detect]\n'
+                            'allow_prefixes = [".github/workflows/", ".github/actions/"]\n')
+        self.assertEqual(fragments.load(self.root)[0].allow_prefixes,
+                         (".github/workflows/", ".github/actions/"))
+
+    def test_allow_prefixes_rejects_other_prefixes(self):
+        from tollgate_flow import init
+        for value in ('[".claude/"]', '[".github/tollgate/"]', '["docs/"]',
+                      f'["{init.FOLDER}/"]', '[".github/workflows"]',
+                      '".github/workflows/"', '[1]', '3'):
+            with self.subTest(value=value):
+                self.put("ci.toml", '[profile]\npaths = [".github/workflows/**"]\n'
+                                    f'[detect]\nallow_prefixes = {value}\n')
+                with self.assertRaises(fragments.FragmentError) as cm:
+                    fragments.load(self.root)
+                self.assertIn("ci.toml", str(cm.exception))
+                self.assertIn("allow_prefixes", str(cm.exception))
+                self.assertNotIn("sconosciuta", str(cm.exception))
+
+    def test_allowable_prefixes_are_excluded_by_init(self):
+        # Decisione 3: si può ammettere solo un prefisso che `init` altrimenti scarta.
+        from tollgate_flow import init
+        self.assertEqual(fragments.ALLOWABLE_PREFIXES, (".github/workflows/", ".github/actions/"))
+        self.assertLessEqual(set(fragments.ALLOWABLE_PREFIXES), set(init.EXCLUDED_PREFIXES))
 
     def test_ext_pattern_parsed(self):
         P = fragments.Pattern
@@ -237,7 +286,8 @@ class FragmentsTest(unittest.TestCase):
             fragments.load(self.root)
         self.assertEqual(str(cm.exception),
                          "ai.toml: i pattern di paths devono avere la forma **/<cartella>/**, "
-                         "<cartella>/**, **/<nome-file> o **/*.<estensione>")
+                         "<cartella>/**, <cartella>/<cartella>/**, **/<nome-file> o "
+                         "**/*.<estensione>")
 
     def test_load_accepts_three_forms(self):
         self.put("infra.toml", '[profile]\npaths = ["**/ai/**", "infra/**", "**/vercel.json"]\n')
@@ -305,6 +355,20 @@ class RealFragmentsTest(unittest.TestCase):
         self.assertEqual(found["security"].exclude, ("supabase/",))
         self.assertTrue(found["security"].keep_paths)
         self.assertEqual(found["security"].patterns[1], fragments.Pattern("name", "middleware.*"))
+        # C3: `ci` si riconosce dal percorso (decisione 6), vede i due prefissi di GitHub
+        # (decisione 3) e tiene i suoi percorsi anche per i file trovati da altri (decisione 6).
+        self.assertIn("ci", found)
+        self.assertEqual(found["ci"].profile["agent"], "tollgate:implementer-ci")
+        self.assertEqual(found["ci"].profile["final_specialist"], "tollgate:final-security")
+        self.assertFalse(found["ci"].detect)
+        self.assertEqual(found["ci"].exclude, ())
+        self.assertTrue(found["ci"].keep_paths)
+        self.assertEqual(found["ci"].allow_prefixes, fragments.ALLOWABLE_PREFIXES)
+        self.assertEqual(found["ci"].patterns[0],
+                         fragments.Pattern("root_path", ".github/workflows"))
+        for area in ("ai", "infra", "backend", "frontend", "database", "security"):
+            with self.subTest(area=area):
+                self.assertEqual(found[area].allow_prefixes, ())
         for area in ("ai", "infra", "backend", "frontend", "database"):
             with self.subTest(area=area):
                 self.assertFalse(found[area].keep_paths)
@@ -332,6 +396,10 @@ class RealFragmentsTest(unittest.TestCase):
     def test_real_security_fragment_approved(self):
         found = {f.area: f for f in fragments.load(ROOT)}
         self.assertTrue(fragments.approved(found["security"]))
+
+    def test_real_ci_fragment_approved(self):
+        found = {f.area: f for f in fragments.load(ROOT)}
+        self.assertTrue(fragments.approved(found["ci"]))
 
 
 if __name__ == "__main__":

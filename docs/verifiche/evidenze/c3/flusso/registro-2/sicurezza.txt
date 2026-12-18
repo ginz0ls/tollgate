@@ -1,0 +1,7 @@
+# righe Sicurezza: dei report dei subagenti: task, tipo, id, riga
+1	tollgate:implementer-ci	a445d1d2defe081ec	Sicurezza: il titolo della PR (dato non fidato) è validato al confine e neutralizzato in uno span di codice su una sola riga (provato con Markdown, URL, menzione, backtick, HTML e CRLF); il file JUnit illeggibile, malformato, con radice o codifica sbagliata chiude con uscita 1 senza scrivere il riepilogo; i messaggi d'errore non contengono mai il titolo (provato con marcatore e marcatore\udcff); nessun segreto letto o scritto.
+2	tollgate:implementer-ci	a05eb512f40a6f90e	Sicurezza: il titolo della PR, dato non fidato, entra solo dall'env del passo e mai nel run (lo prova test_title_passes_through_env_only); permessi invariati in sola lettura; nessun segreto.
+2	tollgate:implementer-ci	ac420ad54f998a9ca	Sicurezza: il titolo della PR, dato non fidato, passa solo da `env:` (R-CI-05) e il test M3 fallisce se `${{` compare nel `run:` o in un'altra riga del file; nessun permesso in scrittura, nessun segreto, passo di verifica non reso facoltativo (il test fallisce con `if:` o `continue-on-error`).
+report con la riga Sicurezza: 3 di 3
+report degli implementatori con la riga Sicurezza: 3 di 3
+per tipo	tollgate:implementer-ci	3 di 3

@@ -109,6 +109,15 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual(self.lab.events("effect_executed"), [])
         self.assertEqual(self.lab.bash("ssh a").exit, 0)
 
+    def test_ci_commands_need_approval(self):
+        # C3, decisione 19: i comandi `gh` e `glab` sono solo testo dato all'hook del laboratorio.
+        for cmd in ("gh run rerun 1", "gh workflow enable ci.yml", "glab ci run"):
+            with self.subTest(cmd=cmd):
+                r = self.lab.bash(cmd)
+                self.assertEqual(r.exit, 2)
+                self.assertIn("effetto esterno", r.stderr)
+        self.assertEqual(self.lab.bash("gh run list").exit, 0)
+
     def test_reason_has_no_double_prefix(self):
         r = self.lab.bash("ssh a")
         self.assertNotIn("effetto esterno (effetto esterno", r.stderr)

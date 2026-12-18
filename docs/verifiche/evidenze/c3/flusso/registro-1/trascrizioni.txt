@@ -1,0 +1,49 @@
+# tentativo-1: sessione 1, cartella -tmp-tollgate-b1-flow
+nessuna trascrizione di subagente
+# tentativo-1: sessione 2, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+nessuna trascrizione di subagente
+# tentativo-1: sessione 3, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+agent-a1ed603b37ddc02c5.jsonl: nessun titolo
+agent-a4170b118f0358668.jsonl: nessun titolo
+agent-a6c8f18a6b14476f3.jsonl: nessun titolo
+# tentativo-1: sessione 4, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+nessuna trascrizione di subagente
+# tentativo-1: sessione 5, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+agent-a05eb512f40a6f90e.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-a05eb512f40a6f90e.jsonl: # Regole ci (versione 1) (isMeta: sì)
+agent-a05eb512f40a6f90e.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-a05eb512f40a6f90e.jsonl: # Regole ci (versione 1) (isMeta: no)
+agent-a445d1d2defe081ec.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-a445d1d2defe081ec.jsonl: # Regole ci (versione 1) (isMeta: sì)
+agent-a445d1d2defe081ec.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-a445d1d2defe081ec.jsonl: # Regole ci (versione 1) (isMeta: no)
+agent-aebaaf15f0bb0acf8.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-aebaaf15f0bb0acf8.jsonl: # Regole ci (versione 1) (isMeta: sì)
+agent-aebaaf15f0bb0acf8.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-aebaaf15f0bb0acf8.jsonl: # Regole ci (versione 1) (isMeta: no)
+# tentativo-2: sessione 6, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+agent-a8d85fd74a97c2cff.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-a8d85fd74a97c2cff.jsonl: # Regole ci (versione 1) (isMeta: sì)
+agent-a8d85fd74a97c2cff.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-a8d85fd74a97c2cff.jsonl: # Regole ci (versione 1) (isMeta: no)
+agent-ac420ad54f998a9ca.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-ac420ad54f998a9ca.jsonl: # Regole ci (versione 1) (isMeta: sì)
+agent-ac420ad54f998a9ca.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-ac420ad54f998a9ca.jsonl: # Regole ci (versione 1) (isMeta: no)
+# tentativo-1: sessione 7, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+agent-a261b14e5bdabbd62.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-a261b14e5bdabbd62.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-a6a97ee6a2776c87a.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-a6a97ee6a2776c87a.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-a7362e93f0732e4ee.jsonl: # Regole di base (versione 1) (isMeta: sì)
+agent-a7362e93f0732e4ee.jsonl: # Regole security (versione 1) (isMeta: sì)
+agent-a7362e93f0732e4ee.jsonl: # Regole ci (versione 1) (isMeta: sì)
+agent-a7362e93f0732e4ee.jsonl: # Regole di base (versione 1) (isMeta: no)
+agent-a7362e93f0732e4ee.jsonl: # Regole security (versione 1) (isMeta: no)
+agent-a7362e93f0732e4ee.jsonl: # Regole ci (versione 1) (isMeta: no)
+# tentativo-1: sessione 8, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+nessuna trascrizione di subagente
+# tentativo-1: sessione 9, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+nessuna trascrizione di subagente
+# tentativo-1: sessione 10, cartella -tmp-tollgate-b1-flow--claude-worktrees-tg-1-riepilogo-dei-test-nella-pagina-della-pr
+nessuna trascrizione di subagente

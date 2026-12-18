@@ -173,6 +173,39 @@ class EffectsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(self.eff(text))
 
+    # C3, decisione 19: i comandi che fanno partire o cambiano la CI chiedono il permesso.
+    GH_CI_WRITES = ["gh run rerun 1", "gh run cancel 1", "gh run delete 1",
+                    "gh workflow enable ci.yml", "gh workflow disable ci.yml",
+                    "gh variable set X --body PROVA-123", "gh variable delete X", "gh cache delete K"]
+    GH_CI_READS = ["gh run list", "gh run view 1", "gh variable list", "gh cache list",
+                   "gh workflow view ci.yml"]
+
+    def test_gh_ci_commands_are_writes(self):
+        for text in self.GH_CI_WRITES:
+            for cmd in (text, text.replace("gh ", "gh -R o/r ", 1)):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(self.eff(cmd), "gh in scrittura")
+        for text in self.GH_CI_READS:
+            for cmd in (text, text.replace("gh ", "gh -R o/r ", 1)):
+                with self.subTest(cmd=cmd):
+                    self.assertIsNone(self.eff(cmd))
+
+    def test_glab_is_external(self):
+        for text in ["glab ci run", "glab ci list", "glab variable set X 1"]:
+            with self.subTest(text=text):
+                self.assertEqual(self.eff(text), "effetto esterno: glab")
+
+    def test_text_effects_have_gh_ci_commands(self):
+        # Un apice non chiuso in coda: `shlex` non legge la riga, che passa da `text_effect`.
+        for text in self.GH_CI_WRITES:
+            for cmd in (text, text.replace("gh ", "gh -R o/r ", 1)):
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(bash.text_effect(cmd + " '"), "gh in scrittura")
+        for text in self.GH_CI_READS:
+            with self.subTest(text=text):
+                self.assertIsNone(bash.text_effect(text + " '"))
+        self.assertEqual(bash.text_effect("glab ci run '"), "effetto esterno: glab")
+
     def check_effects(self, texts, expected):
         for text in texts:
             with self.subTest(text=text):

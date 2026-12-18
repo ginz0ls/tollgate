@@ -208,10 +208,13 @@ def _final_brief(conn, work, cfg, cycle, wt, base, head, diff, run_dir, agent, n
         mine = names
     else:
         mine = [n for n in names if cfg.profiles[n].get("final_specialist") == agent]
-    checklists = [cfg.profiles[n]["checklist"] for n in mine if cfg.profiles[n].get("checklist")]
+    # ogni voce dice il suo profilo (decisione 10 di C3): uno specialista può averne più d'uno
+    checklists = [f"`{n}`: {cfg.profiles[n]['checklist']}" for n in mine
+                  if cfg.profiles[n].get("checklist")]
     return briefs.FinalBrief(
         issue=work["issue"], cycle=cycle["number"], sha=cycle["sha"], code=cycle["code"],
         base=base, head=head, diff_path=str(diff), plan_path=work["plan_path"] or "",
         plan_sha=work["plan_sha"] or "", must_haves=must_haves,
         scope=sorted(scope.paths(conn, work["id"])), checklists=checklists,
-        severity=cfg.get("severity"), issue_file=_issue_file(run_dir), role=agent)
+        severity=cfg.get("severity"), issue_file=_issue_file(run_dir), role=agent,
+        specialist_profiles=[] if agent == REVIEWER else mine)

@@ -59,7 +59,7 @@ DEFAULTS: dict = {
     "test_guard": {
         "test_globs": [],
         "fixture_globs": ["**/fixtures/**/*.json", "**/__snapshots__/**"],
-        "ci_globs": [".github/workflows/**"],
+        "ci_globs": [".github/workflows/**", ".github/actions/**"],
         "verification_globs": [
             "**/vitest.config.*", "**/vitest.setup.*", "**/jest.config.*", "**/playwright.config.*",
             "**/.mocharc.*", "**/conftest.py", "**/pytest.ini", "**/tox.ini", "**/setupTests.*",
@@ -78,7 +78,7 @@ DEFAULTS: dict = {
         "readonly_agents": ["tollgate:task-reviewer", "tollgate:reviewer-ai",
                             "tollgate:reviewer-infra", "tollgate:reviewer-backend",
                             "tollgate:reviewer-frontend", "tollgate:reviewer-database",
-                            "tollgate:reviewer-security",
+                            "tollgate:reviewer-security", "tollgate:reviewer-ci",
                             "tollgate:final-reviewer", "tollgate:final-database",
                             "tollgate:final-security",
                             "tollgate:finding-verifier",

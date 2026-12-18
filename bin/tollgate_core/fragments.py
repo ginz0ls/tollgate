@@ -13,10 +13,15 @@ from tollgate_core import config
 FRAGMENTS_DIR = ("templates", "profiles")
 RESERVED = ("base", "active")
 _AREA = re.compile(r"[a-z0-9-]+")
-# Le quattro forme di pattern di un frammento (B4, decisione 2; B6, decisione 2): una regex per forma.
-_SEGMENT = r"(?!\.{1,2}/)([^/*?\[\]!\\]+)"
+# Le cinque forme di pattern di un frammento (B4, decisione 2; B6, decisione 2; C3, decisione 2):
+# una regex per forma.
+# Un segmento letterale di cartella (niente `*?[]!\`, né `.` o `..`); `_SEGMENT` lo cattura.
+_PLAIN_SEGMENT = r"(?!\.{1,2}/)[^/*?\[\]!\\]+"
+_SEGMENT = "(" + _PLAIN_SEGMENT + ")"
 _FOLDER = re.compile(r"\*\*/" + _SEGMENT + r"/\*\*")
 _ROOT_FOLDER = re.compile(_SEGMENT + r"/\*\*")
+# Cartella alla radice con più livelli: almeno due segmenti come `_SEGMENT`; `name` è il tratto intero.
+_ROOT_PATH = re.compile("(" + _PLAIN_SEGMENT + "(?:/" + _PLAIN_SEGMENT + r")+)/\*\*")
 # Nome di file: tratto letterale ASCII di almeno 2 caratteri con una lettera, al più un `*` finale.
 _NAME = re.compile(r"\*\*/(?=[A-Za-z0-9._-]*[A-Za-z])(?=[A-Za-z0-9._-]{2})([A-Za-z0-9._-]+\*?)")
 # Estensione: `**/*.<estensione>`, di sole lettere e cifre ASCII (maiuscole e minuscole contano).
@@ -24,6 +29,9 @@ _EXT = re.compile(r"\*\*/\*\.([A-Za-z0-9]+)")
 # Un prefisso di `[detect] exclude`: una o più cartelle letterali, con `/` finale.
 _EXCLUDE = re.compile(r"(?:" + _SEGMENT + r"/)+")
 _FORBIDDEN_KEYS = ("rules", "blocking_rules")
+# I prefissi di `init.EXCLUDED_PREFIXES` che un frammento può ammettere con `[detect]
+# allow_prefixes` (C3, decisione 3); `.claude/`, la copia di tollgate e la proposta mai.
+ALLOWABLE_PREFIXES = (".github/workflows/", ".github/actions/")
 
 
 class FragmentError(ValueError):
@@ -32,14 +40,16 @@ class FragmentError(ValueError):
 
 @dataclass(frozen=True)
 class Pattern:
-    kind: str  # "folder" | "root_folder" | "name" | "ext" (`**/*.<estensione>`)
+    kind: str  # "folder" | "root_folder" | "root_path" | "name" | "ext" (`**/*.<estensione>`)
     name: str
 
 
 def parse_pattern(pattern: str) -> Pattern | None:
-    """La forma di un pattern di frammento, o `None` se non è una delle quattro ammesse."""
-    for kind, regex in (("folder", _FOLDER), ("root_folder", _ROOT_FOLDER), ("name", _NAME),
-                        ("ext", _EXT)):
+    """La forma di un pattern di frammento, o `None` se non è una delle cinque ammesse:
+    `**/<cartella>/**`, `<cartella>/**`, `<cartella>/<cartella>[/…]/**` (`root_path`),
+    `**/<nome-file>` e `**/*.<estensione>`."""
+    for kind, regex in (("folder", _FOLDER), ("root_folder", _ROOT_FOLDER),
+                        ("root_path", _ROOT_PATH), ("name", _NAME), ("ext", _EXT)):
         if m := regex.fullmatch(pattern):
             return Pattern(kind, m.group(1))
     return None
@@ -55,6 +65,7 @@ class Fragment:
     patterns: tuple[Pattern, ...]
     exclude: tuple[str, ...] = ()
     keep_paths: bool = False
+    allow_prefixes: tuple[str, ...] = ()
 
 
 def _parse(path: Path, plugin_root: Path) -> Fragment:
@@ -91,8 +102,9 @@ def _parse(path: Path, plugin_root: Path) -> Fragment:
               for p in (paths if isinstance(paths, list) else [None])]
     if not isinstance(paths, list) or None in parsed:
         raise FragmentError(f"{name}: i pattern di paths devono avere la forma **/<cartella>/**, "
-                            "<cartella>/**, **/<nome-file> o **/*.<estensione>")
-    extra = sorted(set(detect) - {"content", "exclude", "keep_paths"})
+                            "<cartella>/**, <cartella>/<cartella>/**, **/<nome-file> o "
+                            "**/*.<estensione>")
+    extra = sorted(set(detect) - {"content", "exclude", "keep_paths", "allow_prefixes"})
     if extra:
         raise FragmentError(f"{name}: chiave sconosciuta in [detect]: {', '.join(extra)}")
     content = detect.get("content", [])
@@ -106,12 +118,17 @@ def _parse(path: Path, plugin_root: Path) -> Fragment:
     keep_paths = detect.get("keep_paths", False)
     if not isinstance(keep_paths, bool):  # `1 == True` in Python: si controlla il tipo
         raise FragmentError(f"{name}: [detect] keep_paths deve essere true o false")
+    allow = detect.get("allow_prefixes", [])
+    if not isinstance(allow, list) or not all(
+            isinstance(a, str) and a in ALLOWABLE_PREFIXES for a in allow):
+        raise FragmentError(f"{name}: [detect] allow_prefixes deve essere una lista di prefissi "
+                            f"tra {', '.join(ALLOWABLE_PREFIXES)}")
     if not paths:
         raise FragmentError(f"{name}: [profile] paths è obbligatorio e non vuoto "
                             f"(senza, il profilo si accenderebbe su ogni file)")
     skill = plugin_root / "skills" / f"rules-{area}" / "SKILL.md"
     return Fragment(area, profile, tuple(content), skill, path, tuple(parsed),
-                    tuple(exclude), keep_paths)
+                    tuple(exclude), keep_paths, tuple(allow))
 
 
 def load(plugin_root) -> list[Fragment]:

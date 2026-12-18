@@ -1,6 +1,7 @@
 import json
 import shutil
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from datetime import timedelta
@@ -20,6 +21,18 @@ paths = ["src/**"]
 final_specialist = "probe:final-security"
 checklist = "nessun segreto nel codice"
 """
+# Due profili con lo stesso specialista, `ci` senza lista di controllo (decisione 10 di C3).
+CI_SEC_TOML = DEFAULT_TOML + """
+[profiles.ci]
+paths = ["src/**"]
+final_specialist = "probe:final-security"
+
+[profiles.security]
+paths = ["src/**"]
+final_specialist = "probe:final-security"
+checklist = "nessun segreto nel codice"
+"""
+PROFILES_HEADING = "## Profili attivi con questo specialista"
 
 
 class FinalCase(unittest.TestCase):
@@ -136,21 +149,28 @@ class PrepareNewCycleTest(FinalCase):
 
     def real_toml(self, areas, files):
         """I frammenti veri di `areas`, come li propone `init` in un repo temporaneo con i file
-        `files` e le skill e gli agenti veri del plugin (decisione 10 di C2)."""
+        `files` e le skill e gli agenti veri del plugin (decisione 10 di C2). Di ogni area si
+        copiano `final-<area>.md` se esiste e l'agente che il frammento dichiara in
+        `final_specialist` (`ci` usa `final-security`: decisione 10 di C3)."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         (root / "templates" / "profiles").mkdir(parents=True)
         (root / "agents").mkdir()
         for area in areas:
-            shutil.copy(ROOT / "templates" / "profiles" / f"{area}.toml",
-                        root / "templates" / "profiles" / f"{area}.toml")
+            fragment = ROOT / "templates" / "profiles" / f"{area}.toml"
+            shutil.copy(fragment, root / "templates" / "profiles" / f"{area}.toml")
             (root / "skills" / f"rules-{area}").mkdir(parents=True)
             shutil.copy(ROOT / "skills" / f"rules-{area}" / "SKILL.md",
                         root / "skills" / f"rules-{area}" / "SKILL.md")
-            for kind in ("implementer", "reviewer", "final"):
-                shutil.copy(ROOT / "agents" / f"{kind}-{area}.md",
-                            root / "agents" / f"{kind}-{area}.md")
+            agents = [f"implementer-{area}", f"reviewer-{area}"]
+            if (ROOT / "agents" / f"final-{area}.md").is_file():
+                agents.append(f"final-{area}")
+            specialist = tomllib.loads(fragment.read_text())["profile"].get("final_specialist")
+            if specialist:
+                agents.append(specialist.partition(":")[2])
+            for name in dict.fromkeys(agents):
+                shutil.copy(ROOT / "agents" / f"{name}.md", root / "agents" / f"{name}.md")
         got = init.profile_blocks({f: 10 for f in files}, DEFAULT_TOML, root)
         for area in areas:
             self.assertIn(f"[profiles.{area}]", got.text)
@@ -192,6 +212,54 @@ class PrepareNewCycleTest(FinalCase):
         general = (self.run_dir() / "final-1.md").read_text()
         self.assertIn("migrazioni reversibili e dati esistenti", general)
         self.assertIn("accesso negato provato da un test", general)
+
+    WORKFLOW = {".github/workflows/ci.yml": "name: ci\non: pull_request\npermissions:\n"
+                                            "  contents: read\njobs: {}\n"}
+    CI_CHECKLIST = "`ci`: workflow e CI:"
+    SEC_CHECKLIST = "`security`: chi arriva al codice cambiato"
+
+    def test_real_ci_specialist_in_l2(self):
+        """Decisione 10 di C3: con il frammento vero di `ci` lo specialista è `final-security`,
+        con il brief `final-1-security.md`, la riga dei profili e la voce «`ci`: …»."""
+        self.lab(toml=self.real_toml(("ci",), self.WORKFLOW), level="L2", extra=self.WORKFLOW)
+        r = self.prepare()
+        specialist = "tollgate:final-security"
+        self.assertEqual([x.agent_type for x in r.launches], [REVIEWER, specialist])
+        self.assertIn(specialist, json.loads(self.cycle()["reviewers"]))
+        brief = self.run_dir() / "final-1-security.md"
+        self.assertEqual(r.launches[1].brief, brief)
+        text = brief.read_text()
+        self.assertIn(PROFILES_HEADING, text)
+        self.assertIn("- ci\n", text.split(PROFILES_HEADING)[1])
+        self.assertIn("- " + self.CI_CHECKLIST, text)
+
+    def test_real_ci_only_final_brief_has_ci_checklist_only(self):
+        self.lab(toml=self.real_toml(("ci",), self.WORKFLOW), level="L2", extra=self.WORKFLOW)
+        self.prepare()
+        text = (self.run_dir() / "final-1-security.md").read_text()
+        self.assertIn(self.CI_CHECKLIST, text)
+        self.assertNotIn("`security`:", text)
+        self.assertNotIn("- security\n", text)
+
+    def test_real_ci_and_security_one_specialist_two_checklists(self):
+        """Un lavoro che tocca un workflow e un file di `security`: `final-security` una volta
+        sola, con i due profili e le due voci."""
+        files = {**self.WORKFLOW, **self.AUTH}
+        self.lab(toml=self.real_toml(("ci", "security"), files), level="L2", extra=files)
+        r = self.prepare()
+        specialist = "tollgate:final-security"
+        self.assertEqual([x.agent_type for x in r.launches], [REVIEWER, specialist])
+        self.assertEqual(json.loads(self.cycle()["reviewers"]).count(specialist), 1)
+        text = (self.run_dir() / "final-1-security.md").read_text()
+        profiles = text.split(PROFILES_HEADING)[1]
+        self.assertIn("- ci\n", profiles)
+        self.assertIn("- security\n", profiles)
+        self.assertIn("- " + self.CI_CHECKLIST, text)
+        self.assertIn("- " + self.SEC_CHECKLIST, text)
+
+    def test_real_ci_specialist_not_in_l1(self):
+        self.lab(toml=self.real_toml(("ci",), self.WORKFLOW), extra=self.WORKFLOW)
+        self.assertEqual([x.agent_type for x in self.prepare().launches], [REVIEWER])
 
     def test_l1_has_no_specialists(self):
         self.lab(toml=SEC_TOML)
@@ -249,6 +317,36 @@ class PrepareNewCycleTest(FinalCase):
 
 
 class PrepareBriefTest(FinalCase):
+    def test_final_brief_names_checklist_profile(self):
+        """Decisione 10 di C3: ogni voce della lista di controllo è «`<profilo>`: <testo>»."""
+        self.lab(toml=DEFAULT_TOML + '[profiles.x]\npaths = ["src/**"]\n'
+                                     'checklist = "controlla x"\n')
+        self.prepare()
+        text = (self.run_dir() / "final-1.md").read_text()
+        self.assertIn("\n- `x`: controlla x\n", text)
+
+    def test_final_brief_lists_specialist_profiles_without_checklist(self):
+        """Decisione 10 di C3: il segnale dei profili attivi non dipende dalla `checklist`; il
+        brief dello specialista nomina `ci` (senza lista) e `security`, in ordine di
+        dichiarazione, e ha la sola voce «`security`: …»."""
+        self.lab(toml=CI_SEC_TOML, level="L2")
+        self.prepare()
+        text = (self.run_dir() / "final-1-security.md").read_text()
+        self.assertIn(PROFILES_HEADING + "\n```\n- ci\n- security\n```\n", text)
+        checklist = text.split("## Lista di controllo dell'area")[1].split("\n## ")[0]
+        self.assertIn("- `security`: nessun segreto nel codice", checklist)
+        self.assertNotIn("`ci`:", checklist)
+        self.assertLess(text.index(PROFILES_HEADING), text.index("## Lista di controllo"))
+
+    def test_reviewer_brief_has_no_specialist_profiles(self):
+        """Il brief di `final-reviewer` non ha la riga dei profili (lista vuota); le voci delle
+        liste di controllo di tutti i profili attivi sì (D5)."""
+        self.lab(toml=CI_SEC_TOML, level="L2")
+        self.prepare()
+        text = (self.run_dir() / "final-1.md").read_text()
+        self.assertNotIn(PROFILES_HEADING, text)
+        self.assertIn("- `security`: nessun segreto nel codice", text)
+
     def test_issue_file_named_only_if_start_wrote_it(self):
         self.lab()
         self.assertFalse((self.run_dir() / "issue.md").exists())     # il banco non lo scrive

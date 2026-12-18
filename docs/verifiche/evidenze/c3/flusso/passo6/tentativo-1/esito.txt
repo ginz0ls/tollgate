@@ -1,0 +1,6 @@
+passo: passo6
+tentativo: 1
+inizio: 2026-12-17T12:14:13
+fine: 2026-12-17T12:16:54
+uscita: 0
+esito: claude uscito con 0 (l'esito del prodotto lo dice registra)

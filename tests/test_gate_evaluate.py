@@ -1,14 +1,17 @@
 import dataclasses
 import io
 import sys
+import tomllib
 import unittest
 from unittest import mock
 
 from tests.flowkit import PLAN, plan_text, spec_text
 from tests.gatekit import BRANCH, DEFAULT_IDS, GATE_TOML, ISSUE, GateLab
 from tests.helpers import git
-from tests.hookkit import DEFAULT_FILES
-from tollgate_analysis import approvals, waivers
+from tests.hookkit import DEFAULT_FILES, DEFAULT_TOML
+from tests.test_init import _real_fragments_root
+from tollgate_analysis import approvals, profiles as profmod, waivers
+from tollgate_flow import init
 from tollgate_gate import attention, evaluate as evaluate_module
 from tollgate_gate.evaluate import base_path, tollgate_files_changed, tollgate_files_in_work
 from tollgate_gate.model import (BASE_FROM_RUN, LOCAL, CommandResult, Evaluation, IssueFacts,
@@ -31,6 +34,13 @@ test = "true"
 """
 PROFILE_REPORT_TOML = PROFILE_TOML.replace(
     '[profiles.web.commands]', 'report = "junit:reports/web.xml"\n[profiles.web.commands]')
+# Il blocco `ci` come lo propone `init` (C3, decisione 4): percorsi e negazioni dei file di tollgate.
+CI_BLOCK_TOML = GATE_TOML + """
+[profiles.ci]
+paths = [".github/actions/**", ".github/workflows/**", "!.github/workflows/tollgate-*.yml",
+         "!.github/actions/tollgate-*/**"]
+min_level = "L2"
+"""
 # `unverified` lo scrive il CLI solo per un comando non configurato (`run.py`, `verify.py`)
 UNCONFIGURED_TOML = GATE_TOML.replace('verify = "true"', 'verify = ""')
 SOMMA, ZERO = DEFAULT_IDS
@@ -1276,6 +1286,45 @@ class TollgateFilesTest(LabCase):
         changes = git_changes(self.lab)
         self.assertEqual(tollgate_files_in_work(changes), ["tollgate.toml"])
         self.assertEqual(tollgate_files_in_work([]), [])
+
+    def test_real_ci_block_is_the_init_proposal(self):
+        # Minore n4 del Task 2 (C3, Task 4): `CI_BLOCK_TOML` è il blocco che `init` propone con il
+        # frammento vero di `ci`, per un workflow e un'azione del progetto.
+        files = [".github/workflows/ci.yml", ".github/actions/x/action.yml"]
+        got = init.profile_blocks({f: 10 for f in files}, DEFAULT_TOML,
+                                  _real_fragments_root(self, areas={"ci"}))
+        proposed = tomllib.loads(DEFAULT_TOML + got.text)["profiles"]["ci"]
+        written = tomllib.loads(CI_BLOCK_TOML)["profiles"]["ci"]
+        self.assertEqual(written["paths"], proposed["paths"])
+        self.assertEqual(written["min_level"], proposed["min_level"])
+
+    def test_proposed_block_activates_nothing_on_update_pr(self):
+        # C3, decisione 4: con il blocco `ci` che `init` propone (con le negazioni), il PR di
+        # `/tollgate:init --update` non accende nessun profilo verticale.
+        lab = GateLab(toml=CI_BLOCK_TOML)
+        self.addCleanup(lab.close)
+        for rel in (".github/workflows/tollgate-run.yml", ".github/actions/tollgate-x/action.yml",
+                    ".github/tollgate/VERSION"):
+            lab.commit(rel, "x\n", rel)
+        ctx = evaluate_module.Context(lab.inputs(pr=lab.with_pr(head_ref="tollgate-config/9.9.9")))
+        self.assertEqual(sorted(ctx.files), [".github/actions/tollgate-x/action.yml",
+                                             ".github/tollgate/VERSION",
+                                             ".github/workflows/tollgate-run.yml", PLAN])
+        self.assertEqual(profmod.active_profiles(ctx.files, lab.cfg.profiles,
+                                                 lab.cfg.get("profiles.active")), [])
+
+    def test_project_workflow_still_raises_level(self):
+        lab = GateLab(toml=CI_BLOCK_TOML)
+        self.addCleanup(lab.close)
+        lab.commit(".github/workflows/ci.yml", WORKFLOW_OK, "workflow")
+        self.assertEqual(profmod.active_profiles([".github/workflows/ci.yml"], lab.cfg.profiles,
+                                                 lab.cfg.get("profiles.active")), ["ci"])
+        ctx = evaluate_module.Context(lab.inputs())
+        self.assertTrue(ctx.is_work)
+        self.assertEqual(ctx.min_level, "L2")
+        ev = evaluate(lab.inputs())
+        self.assertEqual(keys(ev.red, "level"), ["level_below_minimum"])
+        self.assertIn("minimo L2", only(ev.red, "level").text)
 
 
 def git_changes(lab):

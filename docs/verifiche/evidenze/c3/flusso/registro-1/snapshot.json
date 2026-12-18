@@ -1,0 +1,51 @@
+{
+  "at": "2026-12-17T11:17:07.245078Z",
+  "host": "HOST",
+  "queue": {
+    "abandoned": 0,
+    "due": 0,
+    "last_done_at": null,
+    "notify": {
+      "abandoned": 0,
+      "pending": 0
+    },
+    "pending": 0,
+    "reason": "no_token",
+    "state": "off",
+    "until": null
+  },
+  "v": 1,
+  "works": [
+    {
+      "branch": "tg/1-riepilogo-dei-test-nella-pagina-della-pr",
+      "cost": {
+        "by_task": {
+          "1": 156683,
+          "2": 230046
+        },
+        "tokens": 1189487
+      },
+      "created": "2026-12-17T01:09:27.802679Z",
+      "depends_on": [],
+      "issue": 1,
+      "last_event_at": "2026-12-17T11:16:38.733100Z",
+      "level": "L2",
+      "level_cap": null,
+      "phase": "pr_open",
+      "phase_before_block": null,
+      "pr_number": 1,
+      "repo_key": "/tmp/tollgate-b1/origin",
+      "size": "medium",
+      "size_by": "rules",
+      "slice_of": null,
+      "slices": 1,
+      "tasks": {
+        "done": 2
+      },
+      "turn": "user",
+      "updated": "2026-12-17T11:16:38.733100Z",
+      "waiting": [],
+      "waiting_user": 1
+    }
+  ]
+}
