@@ -196,7 +196,7 @@ Vanno copiate **nel brief di ogni subagente, al lancio**. Si parte da `docs/sdd/
    - `tollgate board status`, `board sync`, `board align`, `board history`;
    - `tollgate board slices rebuild` solo se la prova lo richiede, con la fermata `scelta`.
 
-   Mai una lettura diretta dei file dello stato, mai `sqlite3` sul DB vero.
+   Mai una lettura diretta dei file dello stato, mai `sqlite3` sul DB vero. L'unica eccezione è la guardia, che legge i file `--input` sotto `<stato>/tmp` (decisione 23) senza registrarli.
 8. **La storia di tollgate:** dopo la fermata `github storia tollgate`, solo con `prova.py storia-tollgate` (decisione 32): anteprima di `board history --slug OWNER/tollgate` dalla radice del repo, poi `--apply`, poi `board sync` fino a «0 in attesa», con il `gh` del profilo `c6`. L'anteprima va nel ledger solo dopo l'anonimizzazione.
 9. **I passi dell'utente:** il controller gli dà le righe esatte da scrivere (percorsi compresi, che non vanno nei file del repo) e non le esegue al posto suo.
 
@@ -277,7 +277,7 @@ Con `R` = il registro della parte (tabella in testa).
    4. memoria: una riga che comincia con `- C6a eseguito`, `- C6b eseguito` o `- C6b non riuscita`;
    5. trascrizioni;
    6. il rapporto all'utente, che comincia con «Chiusura di C6a», oppure «Chiusura di C6b», con i passi per l'utente del Task 13. Poi `Chiusura di C6a: consegnata` (o `C6b`) e `Fermata aperta: worktree`;
-   7. **la copia del registro in `R`**, senza `.diff`, log della suite e copie di `C6_DIR`. Poi, in quest'ordine:
+   7. **la copia del registro in `R`**, senza `.diff`, log della suite e copie di `C6_DIR`. Il `README.md` del registro ha nella testata la frase «unito su `main` …» con lo SHA e la data, perché il recupero della storia riconosce un registro solo così (decisione 3b). Poi, in quest'ordine:
       - `python3 -B evals/scrub.py anonymize "R" "$(id -un)" "$(hostname)"`;
       - con una sostituzione Python che non stampa niente, il login (da `git config user.name`) diventa `OWNER`, il nome del repo di prova diventa `REPO-DI-PROVA` e le forme di chiave diventano `[chiave di prova]`;
       - il controllo: `/usr/bin/grep -rlaiF -e "$(git config user.name)" -e "$(id -un)" -e "$(hostname)" -e "tollgate-prova-c6-" "R"` dà 0 file, e la ricerca delle forme di token dà 0 file.
