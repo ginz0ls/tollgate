@@ -181,7 +181,7 @@ Vanno copiate **nel brief di ogni subagente, al lancio**. Si parte da `docs/sdd/
 
 **Solo C6b**
 
-5. **GitHub vero per la prova**, sul solo repo `OWNER/tollgate-c6-<parola>` (nei file `REPO-DI-PROVA`), creato dal controller:
+5. **GitHub vero per la prova**, sul solo repo `OWNER/tollgate-prova-c6-<parola>` (nei file `REPO-DI-PROVA`), creato dal controller:
    - solo con `spikes/c6/prova.py` e `C6_REAL=1`, `C6_DIR` e `C6_REPO`;
    - i modi sono `repo`, `gate`, `lavoro`, `giu`, `su`, `chiudi-issue`, `madre`, `storia`, `registra`, `rapporto`, `pulisci`;
    - il `gh` della guardia con il profilo `c6` in testa al `PATH` (lo mette `prova.py`), per ogni chiamata: dello script, di tollgate, degli hook e di `claude -p`;
@@ -216,7 +216,7 @@ L'elenco è chiuso; i nomi tra parentesi sono i casi del ledger.
 **Solo C6b, prima di ogni contatto con GitHub vero e nei casi della prova**
 - **Il token** (`token`): `board token status` non dà «presente», oppure la coda apre un blocco `auth`. L'utente rinnova il token con i passi di `bacheche.md`; il controller non lo tocca.
 - **Lo stato non vuoto** (`stato non vuoto`): lo stato vero ha già lavori. Le strade: andare avanti comunque, con i lavori vecchi accanto a quelli di prova; oppure fermarsi.
-- **Il repo** (`github repo`): «Sto per creare su GitHub un repo privato nuovo e vuoto, `tollgate-c6-…`, e metterci i file di tollgate. È gratis. Posso?»
+- **Il repo** (`github repo`): «Sto per creare su GitHub un repo privato nuovo e vuoto, `tollgate-prova-c6-…`, e metterci i file di tollgate. È gratis. Posso?»
 - **I lavori** (`github lavori`): «Faccio girare i tre lavori di prova con Claude sul repo di prova, con la caduta finta di GitHub, l'issue chiusa a mano e il recupero della storia. Costa quota dell'abbonamento, da 55 a 85 dollari equivalenti, nessun addebito; dura alcune ore. A metà ti chiederò 5 minuti per una prova a mano. Posso?»
 - **La domanda dal vivo** (`domanda dal vivo`): i passi dell'utente del Task 12, scritti uno per uno; la fermata si chiude con «fatto».
 - **La prova** (`prova`): più di tre tentativi di un passo.
@@ -279,7 +279,7 @@ Con `R` = il registro della parte (tabella in testa).
    7. **la copia del registro in `R`**, senza `.diff`, log della suite e copie di `C6_DIR`. Poi, in quest'ordine:
       - `python3 -B evals/scrub.py anonymize "R" "$(id -un)" "$(hostname)"`;
       - con una sostituzione Python che non stampa niente, il login (da `git config user.name`) diventa `OWNER`, il nome del repo di prova diventa `REPO-DI-PROVA` e le forme di chiave diventano `[chiave di prova]`;
-      - il controllo: `/usr/bin/grep -rlaiF -e "$(git config user.name)" -e "$(id -un)" -e "$(hostname)" -e "tollgate-c6-" "R"` dà 0 file, e la ricerca delle forme di token dà 0 file.
+      - il controllo: `/usr/bin/grep -rlaiF -e "$(git config user.name)" -e "$(id -un)" -e "$(hostname)" -e "tollgate-prova-c6-" "R"` dà 0 file, e la ricerca delle forme di token dà 0 file.
 
       Lo stesso vale per `docs/verifiche/` in C6b, prima del commit del rapporto. Commit `tollgate C6a: registro dell'esecuzione` (o `C6b`);
    8. **un solo push** per i commit dei passi 3 e 7;

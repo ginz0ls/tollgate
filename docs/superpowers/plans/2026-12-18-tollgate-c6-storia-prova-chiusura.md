@@ -208,7 +208,7 @@ Ogni decisione ha il costo se si rivela sbagliata.
 21. **I documenti di `bacheche.md`:** M2 (`board notify-wait` va nel gruppo «quando il token c'è») e «una domanda» allineata a «Quando la scheda resta indietro». Nella stessa pagina entra la sezione nuova «Recuperare la storia».
 22. **`fakegh` ha l'elenco chiuso degli otto colori** (F7): un colore fuori elenco dà l'errore GraphQL che GitHub dà a un valore d'enum sbagliato. La prova di C6b vede dal vivo che le colonne nascono senza errori.
 23. **Il profilo `c6` della guardia e lo script della prova (C6a, Task 8):**
-    - il repo di prova ha nome `tollgate-c6-<parola>`, con `<parola>` in `[a-z0-9-]{1,20}`, e lo dà la variabile `C6_REPO`; la guardia lo confronta con l'elenco dei creati;
+    - il repo di prova ha nome `tollgate-prova-c6-<parola>`, con `<parola>` in `[a-z0-9-]{1,20}`, e lo dà la variabile `C6_REPO`; la guardia lo confronta con l'elenco dei creati;
     - il proprietario viene da `git config user.name`.
 
     Il profilo ammette solo:
@@ -501,7 +501,7 @@ C6b non scrive codice del plugin, salvo una correzione trovata dalla prova, con 
 
 ### Task 11: repo di prova e gate
 
-- [ ] **Fermata `github repo`**. La domanda all'utente: «Sto per creare su GitHub un repo privato nuovo e vuoto, con il nome `tollgate-c6-…`, e metterci i file di tollgate. È gratis. Posso?»
+- [ ] **Fermata `github repo`**. La domanda all'utente: «Sto per creare su GitHub un repo privato nuovo e vuoto, con il nome `tollgate-prova-c6-…`, e metterci i file di tollgate. È gratis. Posso?»
 - [ ] `prova.py repo`, poi `prova.py gate`. Il repo è privato con GitHub Free, quindi la modalità è `detect`, ed è un fatto da scrivere nel rapporto.
 - [ ] Controllo: il workflow `tollgate-base` è verde (`gh run list` dalla guardia, ogni 90 secondi, mai `gh run watch`). Se GitHub ferma le Actions per quota, la prova va avanti senza gate e il rapporto lo dice (progetto, scelta del 18/12/2026).
 
@@ -557,7 +557,7 @@ Passi, nell'ordine:
 | Cosa | Come |
 |---|---|
 | Chi | Il controller della sessione d'esecuzione di C6b fa tutto, salvo i passi «Cosa fa l'utente» del Task 12 |
-| Dove | Un repo privato nuovo dell'utente, `OWNER/REPO-DI-PROVA` (nome reale `tollgate-c6-<parola>`), creato dal controller; il clone e la copia del plugin in `C6_DIR`, fuori dal repo |
+| Dove | Un repo privato nuovo dell'utente, `OWNER/REPO-DI-PROVA` (nome reale `tollgate-prova-c6-<parola>`), creato dal controller; il clone e la copia del plugin in `C6_DIR`, fuori dal repo |
 | Comandi verso GitHub vero | Solo da `spikes/c6/prova.py` (modi `repo`, `gate`, `lavoro`, `chiudi-issue`, `madre`, `storia`, `registra`, `pulisci`), con il `gh` della guardia profilo `c6` in testa al `PATH`, e il push di `main` del progetto con `gitcheck` del profilo `p5`. `claude -p` e gli hook usano lo stesso `PATH` |
 | Stato di tollgate | Quello vero, vuoto all'inizio (decisione 25) |
 | GitHub giù | Il file interruttore (decisione 24), solo nel passo 3 |
