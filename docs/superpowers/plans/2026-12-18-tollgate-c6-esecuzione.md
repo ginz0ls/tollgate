@@ -74,9 +74,9 @@ Prima del primo task un analista **Fable** scrive `W/preflight-scan.md`. Il brie
 - i conflitti con il progetto, con la spec e con il codice, a partire da ogni riga dei «Fatti verificati».
 
 **Punti da guardare apposta:**
-- il comando che rigenera la copia del gate, `VERSION` e `FINGERPRINT` (Task 7), da scrivere in `carry.md`;
+- i punti della versione (Task 7): `bin/tollgate_core/__init__.py`, `.claude-plugin/plugin.json`, `docs/uso/emergenze-e-aggiornamenti.md` e i test che la leggono, da scrivere in `carry.md`;
 - i test che fissano `0.4.0`;
-- `json_extract` su `meta` (decisione 15) con il SQLite di `python3.11`;
+- `json_valid` e `json_array_length` (decisione 15) con il SQLite di `python3.11`, di `python3` e della CI;
 - se una voce `draft` può esistere in un DB vero, cioè se un produttore o un test la crea (decisione 6);
 - i chiamanti di `github.parent` e di `ghops.repo_counts`;
 - il file di test che oggi prova il wrapper `hooks/run` (Task 6);
@@ -220,7 +220,7 @@ L'elenco è chiuso; i nomi tra parentesi sono i casi del ledger.
 - **Il repo** (`github repo`): «Sto per creare su GitHub un repo privato nuovo e vuoto, `tollgate-prova-c6-…`, e metterci i file di tollgate. È gratis. Posso?»
 - **I lavori** (`github lavori`): «Faccio girare i lavori di prova con Claude sul repo di prova (uno piccolo, uno medio, uno grande a tre fette e uno piccolo per la tua domanda), con la caduta finta di GitHub, l'issue chiusa a mano e il recupero della storia. Costa quota dell'abbonamento, da 55 a 85 dollari equivalenti, nessun addebito; se arrivo a 110 mi fermo e ti chiedo. Dura alcune ore. A metà ti chiederò 5 minuti per una prova a mano. Posso?»
 - **La domanda dal vivo** (`domanda dal vivo`): i passi dell'utente del Task 12, scritti uno per uno; la fermata si chiude con «fatto».
-- **La prova** (`prova`): più di tre tentativi di un passo.
+- **La prova** (`prova`): più di tre tentativi di un passo (un passo ucciso dal tetto di tempo conta come tentativo), oppure oltre 110 USD equivalenti spesi nella prova (decisione 31).
 - **La prova non riuscita** (`prova non riuscita`): un passo non dà il risultato atteso per un difetto. Le strade: «correggi» (un test e una correzione, poi si ripete il passo; quota dell'abbonamento) oppure «chiudi senza» (si unisce il solo rapporto con lo stato «non riuscita», e C resta aperta). Consiglio: correggi.
 - **Il repo sparito** (`repo sparito`) (decisione 28).
 - **La storia di tollgate** (`github storia tollgate`): «Ora porto sulla bacheca del progetto tollgate i lavori già fatti (circa 25 schede, nessuna issue nuova sul repo pubblico). È gratis. Posso?» Con il no: `Storia di tollgate: rinviata dall'utente`.
