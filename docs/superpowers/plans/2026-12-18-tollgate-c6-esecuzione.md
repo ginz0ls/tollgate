@@ -86,7 +86,7 @@ Prima del primo task un analista **Fable** scrive `W/preflight-scan.md`. Il brie
 
 Ogni conflitto diventa una `Ruling:` nel ledger e una voce in `carry.md`, prima dei task che ne dipendono. Poi la riga `Scan pre-flight: chiuso su main <sha> — …`.
 
-**In C6b** lo scan si riduce a una riga: `Scan pre-flight: chiuso su main <sha> — controlli di C6b`, scritta dopo il Task 10 (presenze, stato vuoto, `prova.py controlla` verde), che fissa il punto di `main` da cui lo script cerca il merge.
+**In C6b** lo scan si riduce a una riga: `Scan pre-flight: chiuso su main <sha> — controlli di C6b`, scritta dopo i controlli del Task 10 (presenze, stato vuoto, `prova.py controlla` verde) e **prima** della riga `Task 10: complete`, che fissa il punto di `main` da cui lo script cerca il merge.
 
 ## Ordine
 
@@ -183,20 +183,21 @@ Vanno copiate **nel brief di ogni subagente, al lancio**. Si parte da `docs/sdd/
 
 5. **GitHub vero per la prova**, sul solo repo `OWNER/tollgate-prova-c6-<parola>` (nei file `REPO-DI-PROVA`), creato dal controller:
    - solo con `spikes/c6/prova.py` e `C6_REAL=1`, `C6_DIR` e `C6_REPO`;
-   - i modi sono `repo`, `gate`, `lavoro`, `giu`, `su`, `chiudi-issue`, `madre`, `storia`, `registra`, `rapporto`, `pulisci`;
-   - il `gh` della guardia con il profilo `c6` in testa al `PATH` (lo mette `prova.py`), per ogni chiamata: dello script, di tollgate, degli hook e di `claude -p`;
+   - i modi di rete sono quelli del Task 8 del piano: `repo`, `gate`, `issue`, `lavoro`, `merge`, `giu`, `su`, `stato`, `sync`, `align`, `chiudi-issue`, `riapri-issue`, `madre`, `storia`, `storia-tollgate`, `registra`, `rapporto`, `pulisci`;
+   - il `gh` della guardia in testa al `PATH` (lo mette `prova.py`): profilo `c6` per le chiamate del controller, profilo `c6-flusso` per tollgate, gli hook, lo svuotatore, `claude -p` e la sessione interattiva dell'utente (decisione 23);
    - i push e i clone verso quel repo con `P4_PROFILE=c6 … gitcheck`;
-   - **ogni gruppo di contatti comincia dopo la sua fermata:** `github repo` (modi `repo` e `gate`), `github lavori` (modi `lavoro`, `giu`, `su`, `chiudi-issue`, `madre`, `storia`, `registra`), `github pulizia` (modo `pulisci`);
+   - **ogni gruppo di contatti comincia dopo la sua fermata:** `github repo` (modi `repo` e `gate`), `github lavori` (modi `issue`, `lavoro`, `merge`, `giu`, `su`, `stato`, `sync`, `align`, `chiudi-issue`, `riapri-issue`, `madre`, `storia`, `registra`, `rapporto`), `github storia tollgate` (modo `storia-tollgate`), `github pulizia` (modo `pulisci`, solo con zero voci in attesa per il repo di prova);
+   - oltre 110 USD equivalenti di quota spesi nella prova (somma dei `result` dei passi), fermata `prova` (decisione 31);
    - un rifiuto della guardia non si aggira: è la fermata `scelta`.
 6. **`claude -p` vero**, solo da `prova.py lavoro`, con `--plugin-dir` sulla copia in `C6_DIR/plugin`. Prima: nell'ambiente non ci sono `ANTHROPIC_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`, `CLAUDE_CODE_SUBAGENT_MODEL` e `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` (si controlla solo se sono impostate), altrimenti fermata `ambiente`. Alla domanda dell'audit a lenti (uscita 3) si conferma, per la scelta dell'utente del 18/12/2026 (riga `Nota:`). Più di tre tentativi di un passo: fermata `prova`. Un passo ripetuto rende l'esito «composito».
 7. **Lo stato vero di tollgate** (scelta dell'utente del 18/12/2026). Con il codice del ramo `c6b-prova`, solo questi comandi:
-   - `tollgate snapshot --json`;
-   - `tollgate events`;
+   - `tollgate snapshot` (senza opzioni);
+   - `tollgate events --after-seq <n>`;
    - `tollgate board status`, `board sync`, `board align`, `board history`;
-   - `tollgate board slices forget` solo se la prova lo richiede, con la fermata `scelta`.
+   - `tollgate board slices rebuild` solo se la prova lo richiede, con la fermata `scelta`.
 
    Mai una lettura diretta dei file dello stato, mai `sqlite3` sul DB vero.
-8. **La storia di tollgate:** dopo la fermata `github storia tollgate`, dalla radice del repo, `bin/tollgate board history --slug "$(git config user.name)/tollgate"`, poi con `--apply`, poi `board sync` fino a «0 in attesa». L'anteprima va nel ledger solo dopo l'anonimizzazione.
+8. **La storia di tollgate:** dopo la fermata `github storia tollgate`, solo con `prova.py storia-tollgate` (decisione 32): anteprima di `board history --slug OWNER/tollgate` dalla radice del repo, poi `--apply`, poi `board sync` fino a «0 in attesa», con il `gh` del profilo `c6`. L'anteprima va nel ledger solo dopo l'anonimizzazione.
 9. **I passi dell'utente:** il controller gli dà le righe esatte da scrivere (percorsi compresi, che non vanno nei file del repo) e non le esegue al posto suo.
 
 **Non sono eccezioni:** cancellare repo o issue; cambiare la visibilità di un repo; scrivere su un repo diverso da quello di prova (salvo il push di `main`); creare un Project a mano; Telegram vero (lo manda tollgate da sé, se l'utente l'ha attivato); leggere il valore di un token.
@@ -217,7 +218,7 @@ L'elenco è chiuso; i nomi tra parentesi sono i casi del ledger.
 - **Il token** (`token`): `board token status` non dà «presente», oppure la coda apre un blocco `auth`. L'utente rinnova il token con i passi di `bacheche.md`; il controller non lo tocca.
 - **Lo stato non vuoto** (`stato non vuoto`): lo stato vero ha già lavori. Le strade: andare avanti comunque, con i lavori vecchi accanto a quelli di prova; oppure fermarsi.
 - **Il repo** (`github repo`): «Sto per creare su GitHub un repo privato nuovo e vuoto, `tollgate-prova-c6-…`, e metterci i file di tollgate. È gratis. Posso?»
-- **I lavori** (`github lavori`): «Faccio girare i tre lavori di prova con Claude sul repo di prova, con la caduta finta di GitHub, l'issue chiusa a mano e il recupero della storia. Costa quota dell'abbonamento, da 55 a 85 dollari equivalenti, nessun addebito; dura alcune ore. A metà ti chiederò 5 minuti per una prova a mano. Posso?»
+- **I lavori** (`github lavori`): «Faccio girare i lavori di prova con Claude sul repo di prova (uno piccolo, uno medio, uno grande a tre fette e uno piccolo per la tua domanda), con la caduta finta di GitHub, l'issue chiusa a mano e il recupero della storia. Costa quota dell'abbonamento, da 55 a 85 dollari equivalenti, nessun addebito; se arrivo a 110 mi fermo e ti chiedo. Dura alcune ore. A metà ti chiederò 5 minuti per una prova a mano. Posso?»
 - **La domanda dal vivo** (`domanda dal vivo`): i passi dell'utente del Task 12, scritti uno per uno; la fermata si chiude con «fatto».
 - **La prova** (`prova`): più di tre tentativi di un passo.
 - **La prova non riuscita** (`prova non riuscita`): un passo non dà il risultato atteso per un difetto. Le strade: «correggi» (un test e una correzione, poi si ripete il passo; quota dell'abbonamento) oppure «chiudi senza» (si unisce il solo rapporto con lo stato «non riuscita», e C resta aperta). Consiglio: correggi.
@@ -248,7 +249,7 @@ Con `R` = il registro della parte (tabella in testa).
    - in C6b il rapporto della prova.
 
    Deve cercare in particolare:
-   - in C6a: doppioni del recupero; dati inventati; scritture fuori da `submit`; il profilo `c6` più largo della decisione 23; un modo di `prova.py` che parte senza `C6_REAL=1`; un valore di token letto;
+   - in C6a: doppioni del recupero; dati inventati; scritture fuori da `submit`; i profili `c6` e `c6-flusso` più larghi della decisione 23; un comando del flusso che `c6-flusso` rifiuta; un modo di `prova.py` che parte senza `C6_REAL=1`; un valore di token letto;
    - in C6b: un passo della prova senza misura; un'affermazione del rapporto senza evidenza; valori vietati nelle evidenze.
 
    La tabella di triage ha l'esito nell'ultima cella: `da correggere`, `nessuna azione` o `rinviato`.
@@ -268,7 +269,7 @@ Con `R` = il registro della parte (tabella in testa).
    1. push di `main` (eccezione 1) e `git ls-remote` uguale a `git rev-parse main`;
    2. la CI verde sul commit del merge, a blocchi (eccezione 1), poi `CI di main: verde su <sha>`;
    3. lo stato nel piano principale:
-      - nella riga che comincia con `| **C6` della sezione 2, `C6a unita su \`main\` il <data> (\`<sha>\`)` oppure `C6b unita su \`main\` il <data> (\`<sha>\`)`; con la prova non riuscita, `C6b unita (prova non riuscita) su \`main\` il <data> (\`<sha>\`)`;
+      - nella riga che comincia con `| **C6` della sezione 2, `C6a unita su \`main\` il <data> (\`<sha>\`)` oppure `C6b unita su \`main\` il <data> (\`<sha>\`)`, aggiunta senza togliere il testo di C6a; con la prova non riuscita, `C6b unita (prova non riuscita) su \`main\` il <data> (\`<sha>\`)`;
       - lo stato in testa;
       - i minori rinviati nella sezione 8.
 
@@ -289,7 +290,7 @@ Con `R` = il registro della parte (tabella in testa).
 
 ## Lezioni da C2, C3 e C5
 
-- **Ogni atto dell'utente nella prova è previsto e scritto** (lezione della deroga di C3): in C6b sono le risposte alle fermate, la sessione interattiva del passo 8 e lo sguardo alle bacheche. Gli atti di tollgate che la prova richiede (`approve spec`, `approve plan`, la conferma dell'audit a lenti, il merge delle PR di prova) li fa il controller per la scelta dell'utente del 18/12/2026 («modo automatico»), e li scrive nel rapporto.
+- **Ogni atto dell'utente nella prova è previsto e scritto** (lezione della deroga di C3): in C6b sono le risposte alle fermate, la sessione interattiva del passo 7 (lavoro `domanda`) e lo sguardo alle bacheche. Gli atti di tollgate che la prova richiede (`approve spec`, `approve plan`, la conferma dell'audit a lenti, il merge delle PR di prova) li fa il controller per la scelta dell'utente del 18/12/2026 («modo automatico»), e li scrive nel rapporto.
 - Prima del merge si lanciano `board token status` e `board telegram status`, con la riga delle presenze.
 - La suite dura da 1 a 2,5 ore; tre corse da 3 a 5 ore. I file nuovi vanno in git prima.
 - La CI di `main` dura circa 40 minuti: `gh run view` ogni 90 secondi, mai `gh run watch`.

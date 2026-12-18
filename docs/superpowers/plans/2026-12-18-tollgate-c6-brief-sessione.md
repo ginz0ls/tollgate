@@ -13,10 +13,10 @@ Esegui il piano `docs/superpowers/plans/2026-12-18-tollgate-c6-storia-prova-chiu
 **C6a consegna:**
 - il comando `tollgate board history`. Senza opzioni mostra l'anteprima; con `--apply` mette in coda le schede dei lavori già fatti, lette da tre fonti: le PR unite con il blocco di tollgate, i registri `docs/sdd/` e i commit `merge <ramo>: …`. Si ripete senza doppioni e non inventa niente;
 - le chiavi della coda con `slot` per le bozze, i titoli senza i caratteri di direzione, i colori chiusi in `fakegh`;
-- le correzioni delle fette: il costo per hook, il piano guasto con `board slices forget`, la fetta vecchia dopo una nuova approvazione, `adopt`, `start` e `advance`;
+- le correzioni delle fette: il costo per hook, il piano guasto con `board slices rebuild`, la fetta vecchia dopo una nuova approvazione, `adopt`, `start` e `advance`;
 - `tool_name` letto solo al primo livello, il notificatore con una voce illeggibile, la pagina delle bacheche;
 - il gate che confronta anche il repo della madre, e la versione 0.5.0;
-- il profilo `c6` della guardia e lo script della prova `spikes/c6/prova.py`;
+- i profili `c6` e `c6-flusso` della guardia, lo script della prova `spikes/c6/prova.py` e i materiali del repo di prova in `spikes/c6/`;
 - la revisione 43 della spec.
 
 **C6b consegna:**
@@ -122,7 +122,7 @@ Nel primo messaggio, in parole semplici e in poche righe.
 - **Lo stato vero in C6b:** se non è vuoto, ci si ferma. Il controller non legge mai i file dello stato, solo i comandi dell'eccezione 7.
 - **La guardia `c6`:** un rifiuto non si aggira, si chiede.
 - **«GitHub giù»** è un file interruttore che fa uscire il `gh` della prova con 1 e senza testo. Si accende solo a lavoro avviato.
-- **I passi dell'utente** (Task 12, passo 8): il controller gli dà le righe esatte e aspetta «fatto».
+- **I passi dell'utente** (Task 12, passo 7): il controller gli dà le righe esatte e aspetta «fatto».
 
 ## Stato al momento di questo brief (18/12/2026)
 
