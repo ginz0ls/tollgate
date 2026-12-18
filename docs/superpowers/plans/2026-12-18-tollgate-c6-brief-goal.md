@@ -117,3 +117,14 @@ Lo script è stato provato a secco su repo git finti: worktree veri, `git merge 
 Opzioni per le prove: `--repo`, `--home`, `--remote` (un repo nudo locale), `--utente`, `--host`, `--senza-rete`.
 
 ### Situazioni provate
+
+Banchi a secco del 18/12/2026, su repo git finti, con `--repo`, `--home` (cartella vuota), `--remote` (nudo locale) e `--senza-rete`: **150 situazioni, 150 con l'esito atteso** (uscita e situazione). Due difetti trovati al primo giro e corretti nello script prima del commit: la parte b ora riconosce C6a unita anche dal commit del suo merge su `main` (la riga C6 può essere riscritta da C6b), e il rapporto del merge di una prova riuscita non deve dire «non riuscita».
+
+| Gruppo | Situazioni | Cosa si prova |
+|---|---|---|
+| Parte a | 79 | non cominciato; più workspace; fermate sconosciute, aperte, chiuse e riaperte, con il trattino corto; in corso; scan mancante, dopo un `Task N: complete`, con uno SHA che non esiste; task mancanti; revisione e suite; rapporto del merge senza sezioni o senza le parole; presenze prima del merge |; fermata `merge` aperta, «no», riga non riconosciuta; merge con l'oggetto sbagliato, in avanti veloce, fuori da `scan..main`; push non fatto; CI; riga C6, stato, memoria, chiusura; valori vietati nel registro; le risposte sul worktree, coerenti e incoerenti con worktree e ramo; la copia del ledger su `main` |
+| Parte b, ingresso e fermate | 13 | C6a non unita; fermate che aspettano l'utente (situazione C) e altre fermate (situazione D) |
+| Parte b, prova riuscita (A) | 50 | presenze e stato vero; riga C6 riscritta con solo «C6b unita su»; i 18 passi `Prova:`; un solo rapporto in `docs/verifiche/`, con `Esito:` nelle prime 5 righe uguale a `Esito della prova:`; `Storia di tollgate`; login o nome del repo di prova nel rapporto; una o tre corse della suite secondo `code_changed`; rapporto del merge che dice «non riuscita»; merge con l'oggetto di B |
+| Parte b, prova non riuscita (B) | 8 | chiusura completa e worktree in attesa; esito «riuscita» nel ledger; passi `pulisci` e `rapporto` mancanti; merge con l'oggetto di A; rapporto senza «non riuscita»; «correggi» che riporta ad A |
+
+Sulla storia vera di `main` (sola lettura): `--parte a --senza-rete` dà «nessuna: lavoro non cominciato», `--parte b --senza-rete` dà «nessuna: C6a non ancora unita su main (C6b non comincia)», tutte e due con uscita 1.

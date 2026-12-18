@@ -95,6 +95,7 @@ class Variant:
     row_words: str
     memory: str
     closing: str
+    absent: tuple[tuple[str, str], ...] = ()
 
 
 A6A = Variant(
@@ -115,7 +116,8 @@ A6B = Variant(
     label="A", tasks=tuple(f"Task {n}: complete" for n in range(10, 14)), sections=B_SECTIONS,
     words=(("La prova vera", ("riuscita",)),),
     merge_full="tollgate C6b: prova vera riuscita e chiusura di C",
-    row_words="C6b unita su", memory="- C6b eseguito", closing="Chiusura di C6b: consegnata")
+    row_words="C6b unita su", memory="- C6b eseguito", closing="Chiusura di C6b: consegnata",
+    absent=(("La prova vera", "non riuscita"),))
 
 B6B = Variant(
     label="B", tasks=("Task 10: complete", "Task 11: complete"), sections=B_SECTIONS,
@@ -328,6 +330,15 @@ def row_c6(repo: Path) -> str:
     return next((l for l in plan.splitlines() if l.startswith(ROW_PREFIX)), "")
 
 
+def c6a_on_main(repo: Path) -> bool:
+    """C6a è unita se la riga C6 lo dice o se `main` ha il commit del suo merge (la riga può essere riscritta
+    da C6b)."""
+    if A6A.row_words in row_c6(repo):
+        return True
+    subjects = git(repo, "log", "--first-parent", "--format=%s", "main") or ""
+    return A6A.merge_full in subjects.splitlines()
+
+
 # ---------------------------------------------------------------- condizioni comuni
 
 
@@ -386,6 +397,9 @@ def check_merge_report(c: Check, lines: list[str], ws: Workspace, v: Variant) ->
         body = (section(report, title) or "").lower()
         c(any(w.lower() in body for w in words),
           f"6 la sezione «{title}» del rapporto del merge dice «{' » o «'.join(words)}»")
+    for title, word in v.absent:
+        body = (section(report, title) or "").lower()
+        c(word not in body, f"6 la sezione «{title}» del rapporto del merge non dice «{word}»")
     marker = index_of(lines, "Rapporto del merge: consegnato")
     if marker is not None:
         rulings = sum(1 for line in lines[:marker] if line.startswith("Ruling:"))
@@ -466,7 +480,8 @@ def check_worktree(c: Check, repo: Path, lines: list[str], from_main: bool) -> s
     if not from_main and "worktree" in open_stops(lines):
         c(listed, f"8.9 domanda «worktree» fatta e senza risposta, worktree {P.wt} presente: "
                   f"finito per ora")
-        return "unita su main, domanda sul worktree in attesa (finito per ora)"
+        return ("unita su main, domanda sul worktree in attesa (finito per ora)" if listed
+                else f"unita su main, domanda sul worktree in attesa ma {P.wt} assente")
     given = answers(lines, "worktree")
     if not given:
         c(False, "8.9 ledger: «Fermata chiusa: worktree — <risposta>»"
@@ -638,10 +653,10 @@ def main(argv: list[str] | None = None) -> int:
     login = (git(repo, "config", "user.name") or "").strip()
     c = Check()
     print(f"Lavoro: {P.name}")
-    if P is PART_B and A6A.row_words not in row_c6(repo):
+    if P is PART_B and not c6a_on_main(repo):
         print("Ledger: non letto")
         situation = "nessuna: C6a non ancora unita su main (C6b non comincia)"
-        c(False, f"il piano principale su main ha «{A6A.row_words}» nella riga «{ROW_PREFIX}»")
+        c(False, f"main ha il merge «{A6A.merge_full}» o «{A6A.row_words}» nella riga «{ROW_PREFIX}»")
     else:
         text, ws_path, origin = ledger(repo)
         print(f"Ledger: {origin}")
